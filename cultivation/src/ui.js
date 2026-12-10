@@ -6,7 +6,9 @@ import { kitFor } from './kits.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const h = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
-const chip = el => `<span class="glyph" style="--c:${ELEMENTS[el].css}">${ELEMENTS[el].glyph}</span>`;
+// First form, second form, ultimate form.
+const FORM = { primary: '一式', secondary: '二式', ultimate: '绝式' };
+const chip = el => `<span class="glyph" style="--c:${ELEMENTS[el].ink}">${ELEMENTS[el].glyph}</span>`;
 const gradient = roots => roots.length === 1 ? ELEMENTS[roots[0]].css : `conic-gradient(${roots.map((e, i) => `${ELEMENTS[e].css} ${i / roots.length * 360}deg ${(i + 1) / roots.length * 360}deg`).join(',')})`;
 
 export class UI {
@@ -20,7 +22,8 @@ export class UI {
           <div class="bars"><div class="bar hp"><i></i><span></span></div><div class="bar qi"><i></i><span></span></div><div class="bar shield"><i></i></div></div>
           <div class="slots"></div>
         </div>
-        <div class="hud-help">WASD move · Left click · Right click · Q · <b>Esc</b> spirit roots</div>
+        <div class="crosshair"><i></i></div>
+        <div class="hud-help"><b>WASD</b> move · <b>Space</b> jump ×2 · <b>Shift</b> dash · <b>LMB</b> <b>RMB</b> techniques · hold <b>Q</b> to charge · <b>V</b> view · <b>R</b> mend the valley · <b>Tab</b>/<b>Esc</b> roots</div>
       </div>
       <div id="nums"></div>
       <div id="flash"></div>
@@ -42,11 +45,11 @@ export class UI {
       const rel = pairRelation(a, b), [x1, y1] = pt(rel.from), [x2, y2] = pt(rel.to);
       edges += `<line data-a="${a}" data-b="${b}" class="edge ${rel.kind}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
     }
-    const nodes = CYCLE.map(el => { const [x, y] = pt(el); return `<g class="node" data-el="${el}" transform="translate(${x},${y})" style="--c:${ELEMENTS[el].css}"><circle r="30"/><text class="g" y="4">${ELEMENTS[el].glyph}</text><text class="n" y="47">${ELEMENTS[el].name}</text></g>`; }).join('');
-    const byTier = [1, 2, 3, 4, 5].map(n => `<div class="tier-row"><span class="tier-label">${TIERS[n].cn}</span>${allRoots().filter(r => r.length === n).map(r => `<button class="root-chip" data-key="${rootKey(r)}" title="${describeRoot(r).label}">${r.map(e => `<b style="color:${ELEMENTS[e].css}">${ELEMENTS[e].glyph}</b>`).join('')}</button>`).join('')}</div>`).join('');
+    const nodes = CYCLE.map(el => { const [x, y] = pt(el); return `<g class="node" data-el="${el}" transform="translate(${x},${y})" style="--c:${ELEMENTS[el].ink}"><circle r="30"/><text class="g" y="4">${ELEMENTS[el].glyph}</text><text class="n" y="47">${ELEMENTS[el].name}</text></g>`; }).join('');
+    const byTier = [1, 2, 3, 4, 5].map(n => `<div class="tier-row"><span class="tier-label">${TIERS[n].cn}</span>${allRoots().filter(r => r.length === n).map(r => `<button class="root-chip" data-key="${rootKey(r)}" title="${describeRoot(r).label}">${r.map(e => `<b style="color:${ELEMENTS[e].ink}">${ELEMENTS[e].glyph}</b>`).join('')}</button>`).join('')}</div>`).join('');
     this.selectEl.innerHTML = `
       <div class="sel-wrap">
-        <header><h1>灵根觉醒 <small>Spirit Root Awakening</small></h1><p>Choose one to five spirit roots. Fewer roots are purer; more roots react with one another.</p></header>
+        <header><div class="seal">灵根</div><div><h1>Spirit Root Awakening</h1><p>Choose one to five spirit roots. Fewer roots are purer; more roots react with one another, and with the valley: fire spreads through grass, water quenches and frosts it, wood grows it back.</p></div></header>
         <div class="sel-main">
           <section class="sel-left">
             <svg viewBox="0 0 ${S} ${S}" class="wuxing"><defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0,0L10,5L0,10z" fill="currentColor"/></marker></defs>${edges}${nodes}</svg>
@@ -58,7 +61,7 @@ export class UI {
         </div>
         <footer>
           <button class="btn" id="go-waves">Beast Tide</button>
-          <button class="btn" id="go-train">Training Grounds</button>
+          <button class="btn primary" id="go-train">Wander the Valley</button>
           <button class="btn primary" id="go-resume" hidden>Resume with these roots</button>
         </footer>
       </div>`;
@@ -70,7 +73,7 @@ export class UI {
     this.selectEl.querySelectorAll('.root-chip').forEach(b => b.addEventListener('click', () => { this.selected = b.dataset.key.split('+'); this.renderSelect(); }));
     $('#fate').addEventListener('click', () => this.fateTest());
     $('#go-waves').addEventListener('click', () => this.g.start('waves', this.selected));
-    $('#go-train').addEventListener('click', () => this.g.start('training', this.selected));
+    $('#go-train').addEventListener('click', () => this.g.start('sandbox', this.selected));
     $('#go-resume').addEventListener('click', () => this.g.resume(this.selected));
     this.renderSelect();
   }
@@ -115,7 +118,7 @@ export class UI {
     $('.hud-root', this.hud).innerHTML = `<div class="badge" style="--g:${gradient(kit.roots)}"></div><div><div class="tier">${desc.tier.cn} · ${desc.tier.name}</div><b>${kit.title}</b><div class="passive-line">${desc.passive.name}: ${desc.passive.desc}</div></div>`;
     const slots = $('.slots', this.hud); slots.innerHTML = '';
     this.slotEls = kit.slots.map(s => {
-      const el = h('div', 'slot', `<div class="icon" style="--g:${gradient(kit.roots)}"><span>${s.name.split(/[\s-]/).map(w => w[0]).join('').slice(0, 3)}</span></div><div class="cd"></div><kbd>${s.input}</kbd><div class="name">${s.name}</div>${s.qi ? `<div class="cost">${s.qi}</div>` : ''}`);
+      const el = h('div', 'slot', `<div class="icon" style="--g:${gradient(kit.roots)}"><span>${FORM[s.slot]}</span></div><div class="cd"></div><kbd>${s.input}</kbd><div class="name">${s.name}</div>${s.qi ? `<div class="cost">${s.qi}</div>` : ''}`);
       slots.appendChild(el); return el;
     });
   }
@@ -132,8 +135,9 @@ export class UI {
         el.classList.toggle('noqi', p.qi < s.qi); el.classList.toggle('cooling', cd > 0); el.classList.toggle('ready', cd <= 0 && p.qi >= s.qi);
       });
       const st = g.stats;
-      $('.hud-stats', this.hud).innerHTML = g.mode === 'training'
-        ? `<b>Training Grounds</b><span>Damage ${Math.round(st.damage)}</span><span>DPS ${Math.round(st.dps)}</span><span>Reactions ${st.reactions}</span>`
+      const ws = g.world.stats;
+      $('.hud-stats', this.hud).innerHTML = g.mode === 'sandbox'
+        ? `<b>The Valley</b><span>DPS ${Math.round(st.dps)} · Reactions ${st.reactions}</span><span>${ws.burning ? `🔥 ${ws.burning} patches burning` : 'Press R to mend it'}</span>`
         : `<b>Beast Tide · Wave ${g.wave}</b><span>Slain ${st.kills}</span><span>Reactions ${st.reactions}</span><span>${g.aliveCount()} remain</span>`;
     }
     // Floating numbers.
@@ -141,6 +145,7 @@ export class UI {
     for (let i = this.nums.length - 1; i >= 0; i--) {
       const n = this.nums[i]; n.t += dt;
       this.v.set(n.x, n.y + n.t * n.rise, n.z).project(cam);
+      if (this.v.z > 1) { n.el.style.opacity = 0; if ((n.t += 0) >= n.life) { n.el.remove(); this.nums.splice(i, 1); } continue; }
       n.el.style.transform = `translate(${(this.v.x * 0.5 + 0.5) * W + n.dx}px, ${(-this.v.y * 0.5 + 0.5) * H}px) translate(-50%,-50%) scale(${n.t < 0.12 ? 0.6 + n.t / 0.12 * 0.6 : 1.2 - Math.min(0.2, n.t)})`;
       n.el.style.opacity = Math.min(1, (n.life - n.t) * 3);
       if (n.t >= n.life) { n.el.remove(); this.nums.splice(i, 1); }
@@ -152,12 +157,12 @@ export class UI {
     if (this.nums.length > 90) { const old = this.nums.shift(); old.el.remove(); }
     const el = h('div', `num ${kind}`, Math.round(dmg)); el.style.color = css;
     this.numLayer.appendChild(el);
-    this.nums.push({ el, x: pos.x, y: 2.2, z: pos.z, t: 0, life: kind === 'dot' ? 0.6 : 0.8, rise: 1.6, dx: (Math.random() - 0.5) * 30 });
+    this.nums.push({ el, x: pos.x, y: (pos.y || 0) + 2.2, z: pos.z, t: 0, life: kind === 'dot' ? 0.6 : 0.8, rise: 1.6, dx: (Math.random() - 0.5) * 30 });
   }
   reaction(pos, name, css) {
     const el = h('div', 'num reaction', name); el.style.color = css;
     this.numLayer.appendChild(el);
-    this.nums.push({ el, x: pos.x, y: 3, z: pos.z, t: 0, life: 1.1, rise: 1, dx: 0 });
+    this.nums.push({ el, x: pos.x, y: (pos.y || 0) + 3, z: pos.z, t: 0, life: 1.1, rise: 1, dx: 0 });
   }
   flash(color = 0xffffff, k = 0.3) { this.flashEl.style.background = `#${new THREE.Color(color).getHexString()}`; this.flashEl.style.opacity = k; }
   hurt() { this.vignette.style.opacity = 0.8; }
@@ -167,7 +172,7 @@ export class UI {
   }
   death(stats, wave) {
     this.deathEl.hidden = false;
-    this.deathEl.innerHTML = `<div class="box"><h2>Your cultivation has crumbled</h2><p>Wave ${wave} · ${stats.kills} beasts slain · ${stats.reactions} reactions</p><button class="btn primary" id="again">Try again</button><button class="btn" id="roots">Choose roots</button></div>`;
+    this.deathEl.innerHTML = `<div class="box"><h2>Your cultivation has crumbled</h2><p>${wave ? `Wave ${wave} · ` : ''}${stats.kills} beasts slain · ${stats.reactions} reactions</p><button class="btn primary" id="again">Try again</button><button class="btn" id="roots">Choose roots</button></div>`;
     $('#again').onclick = () => { this.deathEl.hidden = true; this.g.start(this.g.mode, this.g.roots); };
     $('#roots').onclick = () => { this.deathEl.hidden = true; this.showSelect(false); };
   }

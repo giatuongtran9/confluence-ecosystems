@@ -6,7 +6,8 @@ import { ELEMENTS, CYCLE, reactionOf, reactionOrder, sortRoots } from './element
 import { rootKey, isHarmonious, pairRelation } from './roots.js';
 
 // --- small vector helpers on {x, z} -------------------------------------------------------------------------------
-export const rot = (d, deg) => { const a = deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a); return { x: d.x * c - d.z * s, z: d.x * s + d.z * c }; };
+// Rotates the horizontal part of a direction; a 3D aim keeps its pitch (y).
+export const rot = (d, deg) => { const a = deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a); return { x: d.x * c - d.z * s, z: d.x * s + d.z * c, y: d.y }; };
 const add = (p, d, k = 1) => ({ x: p.x + d.x * k, z: p.z + d.z * k });
 const fan = (dir, count, spread) => Array.from({ length: count }, (_, i) => rot(dir, count === 1 ? 0 : -spread / 2 + spread * i / (count - 1)));
 const ring = count => Array.from({ length: count }, (_, i) => ({ x: Math.cos(i / count * Math.PI * 2), z: Math.sin(i / count * Math.PI * 2) }));

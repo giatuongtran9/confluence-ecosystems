@@ -17,20 +17,24 @@ npm run preview   # serve dist/
 
 ## Spirit Root Trial (Three.js)
 
-A second, separate game lives in `cultivation/`: a top-down cultivation action arena built with [Three.js](https://threejs.org). In development it runs at http://localhost:5173/cultivation/, and the build publishes it to `dist/cultivation/`.
+A second, separate game lives in `cultivation/`: a third-person cultivation sandbox built with [Three.js](https://threejs.org), set in a mountain-sect valley you can break apart. In development it runs at http://localhost:5173/cultivation/, and the build publishes it to `dist/cultivation/`.
 
 - Awaken **one to five spirit roots** (金 Metal, 木 Wood, 水 Water, 火 Fire, 土 Earth): all 31 combinations are playable.
-- Every root has three techniques: **left click** (primary), **right click** (secondary) and **Q** (ultimate). Move with WASD; Esc reopens the root screen.
+- Every root has three techniques: **left click** (primary), **right click** (secondary) and **Q** (ultimate). **Hold Q** to charge the ultimate: up to five formation circles stack over the target, for up to ×1.6 damage and a wider reach.
+- Controls: mouse to look, WASD to move, **Space** to jump (twice for a double jump), **Shift** to dash, **V** for first person, **R** to mend the valley, **Tab** or **Esc** for the root screen.
+- **The valley is destructible.** Halls, the pagoda, the gate, houses, walls, lanterns and trees are built from pieces that break off, topple when what holds them up is gone, and fly as rubble that hurts beasts. Big blasts leave craters.
+- **The valley reacts to the elements.** Fire sets the grass alight, and the blaze spreads and chars timber. Water puts it out and frosts the grass. Wood grows burnt ground back and makes the meadow bloom. Burning grass hurts you unless Fire is one of your roots.
 - **Heavenly roots** (one phase) and **dual roots** have hand-built kits. Generating pairs (相生) restore qi on reactions; overcoming pairs (相克) hit harder. **Triple, quad and five-phase roots** compose their kits from their phases: Three Talents formations, the Four Symbols, and Primordial Chaos.
 - Hits leave an element **mark**. A hit of another phase on a marked enemy sets off one of ten **reactions** (Wildfire, Magma, Ore Vein, Frost Edge, Bloom, Steam Burst, Felling, Uproot, Mudslide, Molten). Every pair of phases reacts in exactly one direction, so multi-root kits react with themselves.
 - Fewer roots are purer: potency runs from ×1.5 (heavenly) down to ×0.9 (five-phase).
-- Two modes: **Beast Tide** (endless waves) and **Training Grounds** (unkillable dummies with a DPS readout).
+- Two modes: **Wander the Valley** (a sandbox with practice dummies) and **Beast Tide** (endless waves).
 
 | Path | Purpose |
 | --- | --- |
 | `cultivation/src/elements.js` | The five phases, both cycles and the reaction table (no Three.js) |
 | `cultivation/src/roots.js` | The 31 roots, tiers and passives (no Three.js) |
 | `cultivation/src/kits.js` | Every technique, written against the combat `api` (no Three.js) |
+| `cultivation/src/world.js` | Terrain and craters, the grass field and its fire, frost and growth, the valley's buildings as breakable pieces with support and debris physics |
 | `cultivation/src/combat.js` | Projectiles, explosions, zones, waves, strikes, dashes, shields, orbiters, summons; hits and reactions |
 | `cultivation/src/actors.js`, `vfx.js`, `ui.js`, `main.js` | Player and beasts, particles and effect meshes, the DOM interface, the renderer and game loop |
 

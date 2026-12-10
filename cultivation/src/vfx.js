@@ -40,7 +40,9 @@ export class Particles {
     this.s0[i] = size; this.s1[i] = sizeEnd; this.size[i] = size; this.alpha[i] = 1;
   }
   // A radial burst on the ground plane (plus upward spread).
-  burst(p, color, count = 20, speed = 6, { y = 0.6, size = 0.7, life = 0.6, up = 0.5, grav = -4, drag = 2, spread = 0.3 } = {}) {
+  // Heights are measured from the ground under p unless abs is set.
+  burst(p, color, count = 20, speed = 6, { y = 0.6, size = 0.7, life = 0.6, up = 0.5, grav = -4, drag = 2, spread = 0.3, abs = false } = {}) {
+    if (!abs && this.ground) y += this.ground(p.x, p.z);
     for (let k = 0; k < count; k++) {
       const a = Math.random() * Math.PI * 2, s = speed * (0.35 + Math.random() * 0.65);
       this.emit(p.x + (Math.random() - 0.5) * spread, y, p.z + (Math.random() - 0.5) * spread, Math.cos(a) * s, (Math.random() * up + up * 0.3) * s, Math.sin(a) * s,
@@ -135,6 +137,21 @@ export function groundTexture() {
   return t;
 }
 
+// A disc that drapes over the terrain (for zones, telegraphs and impact glows). Call conform() after moving it.
+export function groundDecal(material, radius, ground, x, z, seg = 18) {
+  const g = new THREE.PlaneGeometry(2, 2, seg, seg).rotateX(-Math.PI / 2);
+  const m = new THREE.Mesh(g, material); m.renderOrder = 2;
+  m.userData.conform = (cx, cz, r = radius) => {
+    const pos = g.attributes.position, base = ground(cx, cz);
+    for (let i = 0; i < pos.count; i++) { const u = (i % (seg + 1)) / seg * 2 - 1, v = Math.floor(i / (seg + 1)) / seg * 2 - 1; pos.setXYZ(i, u * r, ground(cx + u * r, cz + v * r) - base + 0.1, v * r); }
+    pos.needsUpdate = true; g.computeBoundingSphere(); m.position.set(cx, base, cz);
+  };
+  m.userData.conform(x, z);
+  return m;
+}
+// A per-decal copy of a texture, so each can rotate on its own.
+export function spinTexture(tex) { const t = tex.clone(); t.center.set(0.5, 0.5); t.needsUpdate = true; return t; }
+
 // --- materials and transient meshes --------------------------------------------------------------------------------
 const matCache = new Map();
 export function glowMat(hex, k = 2.2, opacity = 1) {
@@ -157,38 +174,39 @@ const G = {
 export { G as GEO };
 
 export class Transients {
-  constructor(scene) { this.scene = scene; this.list = []; }
-  add(obj, life, update, { dispose = false } = {}) { this.scene.add(obj); this.list.push({ obj, life, t: 0, update, dispose }); return obj; }
+  constructor(scene) { this.scene = scene; this.list = []; this.ground = () => 0; }
+  add(obj, life, update, { dispose = false, geo = false } = {}) { this.scene.add(obj); this.list.push({ obj, life, t: 0, update, dispose, geo }); return obj; }
   update(dt) {
     for (let i = this.list.length - 1; i >= 0; i--) {
       const it = this.list[i]; it.t += dt; const k = Math.min(1, it.t / it.life);
       it.update?.(k, it.obj, dt);
-      if (k >= 1) { this.scene.remove(it.obj); if (it.dispose) it.obj.traverse(o => o.material?.dispose?.()); this.list.splice(i, 1); }
+      if (k >= 1) { this.scene.remove(it.obj); if (it.dispose) it.obj.traverse(o => o.material?.dispose?.()); if (it.geo) it.obj.geometry.dispose(); this.list.splice(i, 1); }
     }
   }
   // Expanding ring on the ground.
   shockwave(p, color, radius, life = 0.45, y = 0.08) {
     const m = new THREE.Mesh(G.ring, new THREE.MeshBasicMaterial({ color: hdr(color, 2.5), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
-    m.position.set(p.x, y, p.z);
+    m.position.set(p.x, y + this.ground(p.x, p.z), p.z);
     return this.add(m, life, (k, o) => { const s = 0.3 + radius * (1 - (1 - k) ** 3); o.scale.set(s, 1, s); o.material.opacity = 1 - k; }, { dispose: true });
   }
   // Flat disc flash (an impact glow on the ground).
   groundFlash(p, color, radius, life = 0.35) {
     const m = new THREE.Mesh(G.plane, new THREE.MeshBasicMaterial({ map: softTexture(), color: hdr(color, 1.2), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-    m.position.set(p.x, 0.06, p.z); m.scale.setScalar(radius);
-    return this.add(m, life, (k, o) => { o.material.opacity = (1 - k) * 0.6; }, { dispose: true });
+    const d = groundDecal(m.material, radius, this.ground, p.x, p.z);
+    return this.add(d, life, (k, o) => { o.material.opacity = (1 - k) * 0.6; }, { dispose: true, geo: true });
   }
   // A spike (cone) that bursts out of the ground and sinks back.
   spike(p, color, h = 1.8, w = 0.35, life = 0.8, mat = null, geo = G.cone) {
     const m = new THREE.Mesh(geo, mat || solidMat(color, color, 0.35));
     m.position.set(p.x + (Math.random() - 0.5) * 0.6, 0, p.z + (Math.random() - 0.5) * 0.6);
+    const gy = this.ground(m.position.x, m.position.z);
     m.rotation.set((Math.random() - 0.5) * 0.5, Math.random() * 6, (Math.random() - 0.5) * 0.5); m.castShadow = true;
-    return this.add(m, life, k => { const up = k < 0.15 ? k / 0.15 : k > 0.7 ? 1 - (k - 0.7) / 0.3 : 1; const e = 1 - (1 - up) ** 3; m.scale.set(w, h * e, w); m.position.y = h * e / 2 - 0.05; });
+    return this.add(m, life, k => { const up = k < 0.15 ? k / 0.15 : k > 0.7 ? 1 - (k - 0.7) / 0.3 : 1; const e = 1 - (1 - up) ** 3; m.scale.set(w, h * e, w); m.position.y = gy + h * e / 2 - 0.05; });
   }
   // Vertical beam of light.
   pillar(p, color, h = 8, r = 0.6, life = 0.5) {
     const m = new THREE.Mesh(G.cyl, new THREE.MeshBasicMaterial({ color: hdr(color, 2.5), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-    m.position.set(p.x, h / 2, p.z);
+    m.position.set(p.x, h / 2 + this.ground(p.x, p.z), p.z);
     return this.add(m, life, (k, o) => { const s = r * (1 - k * 0.7); o.scale.set(s, h, s); o.material.opacity = 1 - k; }, { dispose: true });
   }
 }

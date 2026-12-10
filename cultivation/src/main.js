@@ -1,92 +1,66 @@
-// Spirit Root Trial: a Three.js top-down action arena for testing the techniques of every spirit root.
+// Spirit Root Trial: a third-person cultivation sandbox in a destructible mountain valley, built with Three.js.
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { Particles, Transients, groundTexture, formationTexture, solidMat, glowMat, GEO } from './vfx.js';
+import { Particles, Transients, formationTexture, spinTexture, GEO, hdr } from './vfx.js';
 import { createPlayer, setPlayerRoots, updatePlayerVisuals, createEnemy, updateEnemy, ARENA_RADIUS } from './actors.js';
+import { World, WATER } from './world.js';
 import { Combat } from './combat.js';
 import { UI } from './ui.js';
 import { kitFor } from './kits.js';
 import { describeRoot } from './roots.js';
-import { sortRoots } from './elements.js';
+import { ELEMENTS, sortRoots } from './elements.js';
 
-const MAX_CAST_RANGE = 18;
-const CAM_OFFSET = new THREE.Vector3(0, 23, 14);
+const MAX_CAST_RANGE = 30, CHARGE_TIME = 1.2;
+const V = new THREE.Vector3();
 
 class Game {
   constructor() {
     const renderer = this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(innerWidth, innerHeight);
     renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
     document.getElementById('app').appendChild(renderer.domElement);
 
     const scene = this.scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x0b1414); scene.fog = new THREE.Fog(0x0b1414, 38, 85);
-    this.camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 200);
+    scene.fog = new THREE.Fog(0xdfe2d2, 70, 290);
+    this.camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 900);
     this.composer = new EffectComposer(renderer);
     this.composer.addPass(new RenderPass(scene, this.camera));
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.7, 0.5, 0.92);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.45, 0.45, 1.0);
     this.composer.addPass(this.bloom); this.composer.addPass(new OutputPass());
 
+    scene.add(new THREE.HemisphereLight(0xdcebf5, 0x6b6a48, 1.25));
+    const sun = this.sun = new THREE.DirectionalLight(0xfff0d6, 2.5); sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -45, right: 45, top: 45, bottom: -45, near: 1, far: 160 }); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.04;
+    scene.add(sun, sun.target);
+
+    this.world = new World(scene);
     this.particles = new Particles(scene); this.transients = new Transients(scene);
-    this.buildArena();
+    this.particles.ground = this.transients.ground = (x, z) => this.world.floorAt(x, z);
     this.player = createPlayer(scene);
     this.enemies = [];
     this.ui = new UI(this);
+    this.aim3 = { x: 0, y: 0, z: -1 };
     this.combat = new Combat(this);
-    this.target = { x: 0, z: -6 }; this.targetClamped = { x: 0, z: -6 };
+    this.target = { x: 0, z: -8 }; this.targetClamped = { x: 0, z: -8 };
     this.cooldowns = { primary: 0, secondary: 0, ultimate: 0 };
-    this.input = { keys: new Set(), lmb: false, rmb: false, q: false, mouse: new THREE.Vector2(0, 0.3) };
-    this.ray = new THREE.Raycaster(); this.groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    this.input = { keys: new Set(), lmb: false, rmb: false };
+    this.yaw = 0; this.pitch = -0.12; this.firstPerson = false;
     this.time = 0; this.shakeAmt = 0; this.paused = true; this.mode = null; this.wave = 0;
-    this.stats = { kills: 0, reactions: 0, damage: 0, dps: 0 };
-    this.dpsWindow = [];
+    this.stats = { kills: 0, reactions: 0, damage: 0, dps: 0 }; this.dpsWindow = [];
+    this.reticle = new THREE.Mesh(GEO.ring, new THREE.MeshBasicMaterial({ color: new THREE.Color(1.4, 1.3, 1.1), transparent: true, opacity: 0.7, depthWrite: false }));
+    this.reticle.scale.setScalar(0.5); scene.add(this.reticle);
+    this.chargeRings = [];
     this.setRoots(['fire']);
+    this.player.pos.set(0, this.world.floorAt(0, 6), 6);
     this.bindInput(); this.resize();
     addEventListener('resize', () => this.resize());
     this.ui.showSelect(false);
     this.last = performance.now();
     renderer.setAnimationLoop(() => this.frame());
-  }
-
-  buildArena() {
-    const s = this.scene;
-    s.add(new THREE.HemisphereLight(0x9cc4d8, 0x1a1410, 1.1));
-    const sun = new THREE.DirectionalLight(0xfff0d8, 2.2); sun.position.set(-14, 30, 10); sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -36, right: 36, top: 36, bottom: -36, near: 1, far: 80 }); sun.shadow.bias = -0.0008;
-    s.add(sun); this.sun = sun;
-    const ground = new THREE.Mesh(new THREE.CircleGeometry(ARENA_RADIUS + 30, 96).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: groundTexture(), roughness: 0.95 }));
-    ground.receiveShadow = true; s.add(ground);
-    // Inscribed formation in the middle of the arena and a stone rim.
-    const seal = new THREE.Mesh(GEO.plane, new THREE.MeshBasicMaterial({ map: formationTexture(5), color: new THREE.Color(0.022, 0.045, 0.04), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-    seal.scale.setScalar(12); seal.position.y = 0.02; s.add(seal); this.seal = seal;
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(ARENA_RADIUS + 0.6, 0.35, 8, 120).rotateX(Math.PI / 2), solidMat(0x3a4440)); rim.position.y = 0.1; rim.receiveShadow = true; s.add(rim);
-    const glowRim = new THREE.Mesh(new THREE.TorusGeometry(ARENA_RADIUS + 0.6, 0.05, 6, 160).rotateX(Math.PI / 2), glowMat(0x58e2c0, 1.2)); glowRim.position.y = 0.42; s.add(glowRim);
-    // Pillars with lanterns around the rim, rocks and distant peaks.
-    for (let i = 0; i < 16; i++) {
-      const a = i / 16 * Math.PI * 2, r = ARENA_RADIUS + 2.2, x = Math.cos(a) * r, z = Math.sin(a) * r;
-      const p = new THREE.Mesh(GEO.box, solidMat(0x4a4a48)); p.scale.set(0.8, 4, 0.8); p.position.set(x, 2, z); p.castShadow = true; s.add(p);
-      const cap = new THREE.Mesh(GEO.box, solidMat(0x6a2a24)); cap.scale.set(1.3, 0.3, 1.3); cap.position.set(x, 4.1, z); s.add(cap);
-      const lamp = new THREE.Mesh(GEO.sphere, glowMat(0xffb060, 2.2)); lamp.scale.setScalar(0.28); lamp.position.set(x, 4.6, z); s.add(lamp);
-    }
-    for (let i = 0; i < 40; i++) {
-      const a = Math.random() * Math.PI * 2, r = ARENA_RADIUS + 5 + Math.random() * 18;
-      const rock = new THREE.Mesh(GEO.dode, solidMat(0x2e3634)); rock.scale.set(1 + Math.random() * 2, 0.6 + Math.random() * 2, 1 + Math.random() * 2);
-      rock.position.set(Math.cos(a) * r, 0.3, Math.sin(a) * r); rock.rotation.y = Math.random() * 6; rock.castShadow = true; s.add(rock);
-    }
-    for (let i = 0; i < 18; i++) {
-      const a = i / 18 * Math.PI * 2 + Math.random() * 0.2, r = 70 + Math.random() * 15, h = 14 + Math.random() * 22;
-      const peak = new THREE.Mesh(GEO.cone, new THREE.MeshStandardMaterial({ color: 0x1a2a2a, roughness: 1, flatShading: true }));
-      peak.scale.set(8 + Math.random() * 8, h, 8 + Math.random() * 8); peak.position.set(Math.cos(a) * r, h / 2 - 1, Math.sin(a) * r); s.add(peak);
-    }
-    // Aim reticle.
-    this.reticle = new THREE.Mesh(GEO.ring, new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 1.6, 1.6), transparent: true, opacity: 0.6, depthWrite: false }));
-    this.reticle.scale.setScalar(0.6); this.reticle.position.y = 0.08; s.add(this.reticle);
-    // Drifting spirit motes for atmosphere.
-    this.ambientAcc = 0;
   }
 
   setRoots(roots) {
@@ -102,96 +76,177 @@ class Game {
 
   start(mode, roots) {
     for (const e of this.enemies) this.scene.remove(e.mesh);
-    this.enemies = []; this.combat.reset(); this.ui.clearNumbers();
+    this.enemies = []; this.combat.reset(); this.ui.clearNumbers(); this.endCharge(false);
+    this.world.reset();
     this.setRoots(roots);
     const p = this.player;
-    Object.assign(p, { hp: p.maxHp, qi: p.maxQi, shield: 0, shieldT: 0, shieldEnd: null, invuln: 0, dash: null, dead: false });
-    p.pos.set(0, 0, 0); p.mesh.visible = true;
-    this.mode = mode; this.wave = 0; this.nextWaveT = 1.2; this.spawnQueue = []; this.spawnT = 0;
+    Object.assign(p, { hp: p.maxHp, qi: p.maxQi, shield: 0, shieldT: 0, shieldEnd: null, invuln: 0, dash: null, moveDash: null, dead: false });
+    p.pos.set(0, this.world.floorAt(0, 6), 6); p.vel.set(0, 0, 0); p.mesh.visible = true; this.yaw = 0; this.pitch = -0.12;
+    this.mode = mode; this.wave = 0; this.nextWaveT = 3; this.spawnQueue = []; this.spawnT = 0;
     this.stats = { kills: 0, reactions: 0, damage: 0, dps: 0 }; this.dpsWindow = [];
-    if (mode === 'training') {
-      [[0, -9], [-6, -7], [6, -7], [-3, -13], [3, -13], [0, -17], [-10, -12], [10, -12]].forEach(([x, z]) => this.enemies.push(createEnemy(this.scene, 'dummy', x, z)));
-    }
-    this.ui.hideSelect(); this.paused = false;
-    this.ui.toast(mode === 'training' ? 'Training Grounds: the dummies never fall' : 'Beast Tide: survive the waves');
+    if (mode === 'sandbox') for (const [x, z] of [[-6, -4], [6, -4], [-11, -11], [11, -11], [0, -9]]) this.addEnemy('dummy', x, z);
+    this.ui.hideSelect(); this.paused = false; this.lock();
+    this.ui.toast(mode === 'sandbox' ? 'The valley is yours. Break it, burn it, grow it back.' : 'Beast Tide: survive the waves');
   }
   resume(roots) {
     if (sortRoots(roots).join() !== this.roots.join()) { this.setRoots(roots); this.combat.reset(); }
-    this.ui.hideSelect(); this.paused = false;
+    this.ui.hideSelect(); this.paused = false; this.lock();
   }
-  openSelect() { if (this.player.dead) return; this.paused = true; this.input.lmb = this.input.rmb = this.input.q = false; this.ui.showSelect(this.mode != null); this.ui.selected = [...this.roots]; this.ui.renderSelect(); }
+  openSelect() {
+    if (this.player.dead) return;
+    this.paused = true; this.input.lmb = this.input.rmb = false; this.endCharge(false);
+    if (document.pointerLockElement) document.exitPointerLock();
+    this.ui.showSelect(this.mode != null); this.ui.selected = [...this.roots]; this.ui.renderSelect();
+  }
+  lock() { this.renderer.domElement.requestPointerLock?.()?.catch?.(() => {}); }
+  addEnemy(type, x, z, scale) { const e = createEnemy(this.scene, type, x, z, scale); e.floor = this.world.floorAt(x, z); e.pos.y = e.floor; this.enemies.push(e); return e; }
 
   // --- input ------------------------------------------------------------------------------------------------------
   bindInput() {
     const cv = this.renderer.domElement, I = this.input;
     addEventListener('keydown', e => {
-      if (e.code === 'Escape' || e.code === 'Tab') { e.preventDefault(); if (this.ui.selectOpen) { if (this.mode) this.resume(this.ui.selected); } else this.openSelect(); return; }
+      if (e.code === 'Tab') { e.preventDefault(); if (this.ui.selectOpen) { if (this.mode) this.resume(this.ui.selected); } else this.openSelect(); return; }
+      if (this.paused) return;
       I.keys.add(e.code);
-      if (e.code === 'KeyQ' && !e.repeat) { I.q = true; this.tryCast('ultimate', true); }
+      if (e.repeat) return;
+      if (e.code === 'KeyQ') this.beginCharge();
+      if (e.code === 'Space') { e.preventDefault(); this.jump(); }
+      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') this.dodge();
+      if (e.code === 'KeyV') { this.firstPerson = !this.firstPerson; this.player.firstPerson = this.firstPerson; }
+      if (e.code === 'KeyR') { this.world.reset(); this.ui.toast('The valley mends itself'); }
     });
-    addEventListener('keyup', e => { I.keys.delete(e.code); if (e.code === 'KeyQ') I.q = false; });
-    addEventListener('blur', () => { I.keys.clear(); I.lmb = I.rmb = I.q = false; });
+    addEventListener('keyup', e => { I.keys.delete(e.code); if (e.code === 'KeyQ') this.endCharge(true); });
+    addEventListener('blur', () => { I.keys.clear(); I.lmb = I.rmb = false; this.endCharge(false); });
+    document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && !this.paused && !this.player.dead) this.openSelect(); });
     cv.addEventListener('contextmenu', e => e.preventDefault());
-    cv.addEventListener('pointermove', e => { I.mouse.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); });
+    addEventListener('mousemove', e => {
+      if (document.pointerLockElement !== cv) return;
+      this.yaw -= e.movementX * 0.0023; this.pitch = Math.max(-1.25, Math.min(1.0, this.pitch - e.movementY * 0.0023));
+    });
     cv.addEventListener('pointerdown', e => {
-      I.mouse.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+      if (this.paused) return;
+      if (document.pointerLockElement !== cv) { this.lock(); return; }
       if (e.button === 0) I.lmb = true;
       if (e.button === 2) { I.rmb = true; this.tryCast('secondary', true); }
     });
     addEventListener('pointerup', e => { if (e.button === 0) I.lmb = false; if (e.button === 2) I.rmb = false; });
   }
 
-  tryCast(slot, pressed = false) {
-    if (this.paused || this.player.dead) return;
+  tryCast(slot, pressed = false, mult = 1) {
+    if (this.paused || this.player.dead) return false;
     const s = this.kit.slots.find(x => x.slot === slot), p = this.player;
-    if (this.cooldowns[slot] > 0) return;
-    if (p.qi < s.qi) { if (pressed) this.ui.toast('Not enough qi'); return; }
+    if (this.cooldowns[slot] > 0) return false;
+    if (p.qi < s.qi) { if (pressed) this.ui.toast('Not enough qi'); return false; }
     p.qi -= s.qi; this.cooldowns[slot] = s.cd;
-    s.cast(this.combat.api, this.kitState);
-    if (slot !== 'primary') this.particles.burst(p.pos, this.kit.roots.map(e => ({ metal: 0xf3e2a6, wood: 0x58e27a, water: 0x4fb6ff, fire: 0xff6a2b, earth: 0xd8a157 })[e]), 16, 4, { y: 1.2, up: 0.6, size: 0.6 });
+    s.cast(mult === 1 ? this.combat.api : this.scaledApi(mult), this.kitState);
+    if (slot !== 'primary') this.particles.burst(p.pos, this.kit.roots.map(e => ELEMENTS[e].color), 16, 4, { y: p.pos.y + 1.2, abs: true, up: 0.6, size: 0.6 });
+    return true;
+  }
+  // A charged ultimate: the same technique with more damage and a wider reach.
+  scaledApi(m) {
+    const base = this.combat.api, api = Object.create(base);
+    const sc = o => ({ ...o, dmg: o.dmg != null ? o.dmg * m : o.dmg, radius: o.radius ? o.radius * (1 + (m - 1) * 0.4) : o.radius,
+      explode: o.explode && { ...o.explode, dmg: (o.explode.dmg || 0) * m }, shot: o.shot && { ...o.shot, dmg: o.shot.dmg * m } });
+    for (const k of ['projectile', 'explode', 'zone', 'wave', 'strike', 'line', 'orbiters']) api[k] = o => base[k](sc(o));
+    api.after = (t, fn) => base.after(t, () => fn(api));
+    return api;
+  }
+  beginCharge() {
+    const s = this.kit.slots[2];
+    if (this.paused || this.player.dead || this.charge || this.cooldowns.ultimate > 0) return;
+    if (this.player.qi < s.qi) { this.ui.toast('Not enough qi'); return; }
+    this.charge = { t: 0 };
+  }
+  endCharge(cast) {
+    if (!this.charge) return;
+    const k = Math.min(1, this.charge.t / CHARGE_TIME); this.charge = null;
+    for (const r of this.chargeRings) { this.scene.remove(r); r.material.map.dispose(); r.material.dispose(); }
+    this.chargeRings = [];
+    if (cast && this.tryCast('ultimate', true, 1 + k * 0.6) && k > 0.5) { this.shake(0.3 * k); this.ui.flash(0xfff4d0, 0.12 * k); }
+  }
+  updateCharge(dt) {
+    if (!this.charge) return;
+    this.charge.t += dt;
+    const k = Math.min(1, this.charge.t / CHARGE_TIME), want = 1 + Math.floor(k * 4.99), t = this.targetClamped;
+    const cols = this.kit.roots.map(e => ELEMENTS[e].color);
+    while (this.chargeRings.length < want) {
+      const i = this.chargeRings.length, map = spinTexture(formationTexture(this.kit.roots.length > 2 ? this.kit.roots.length : 0));
+      const m = new THREE.Mesh(GEO.plane, new THREE.MeshBasicMaterial({ map, color: hdr(cols[i % cols.length], 1.5), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+      this.scene.add(m); this.chargeRings.push(m);
+      this.particles.burst({ x: t.x, z: t.z }, cols, 14, 3, { y: 1 + i * 1.3, up: 0.3 });
+    }
+    const gy = this.world.floorAt(t.x, t.z);
+    this.chargeRings.forEach((m, i) => { m.position.set(t.x, gy + 0.6 + i * 1.3, t.z); m.scale.setScalar(2.2 + i * 0.5 + Math.sin(this.time * 4 + i) * 0.08); m.material.map.rotation += dt * (i % 2 ? -1.5 : 1.5); m.material.opacity = 0.6 + 0.4 * k; });
+    if (Math.random() < 0.6) this.particles.emit(t.x + (Math.random() - 0.5) * 3, gy + 0.2, t.z + (Math.random() - 0.5) * 3, 0, 4 + k * 6, 0, cols[Math.floor(Math.random() * cols.length)], 0.5, 0.6);
+  }
+  jump() {
+    const p = this.player; if (p.dead) return;
+    if (p.onGround) { p.vel.y = 9.5; p.onGround = false; p.jumps = 1; }
+    else if (p.jumps < 2) { p.vel.y = 8.5; p.jumps = 2; this.particles.burst(p.pos, this.kit.roots.map(e => ELEMENTS[e].color), 14, 3, { y: p.pos.y + 0.2, abs: true, up: 0.1 }); this.transients.shockwave(p.pos, ELEMENTS[this.roots[0]].color, 1.6, 0.3, p.pos.y - this.world.floorAt(p.pos.x, p.pos.z) + 0.1); }
+  }
+  dodge() {
+    const p = this.player; if (p.dead || p.dashCd > 0 || p.dash) return;
+    const w = this.wishDir(); const d = w.lengthSq() > 0 ? w : new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+    p.moveDash = { t: 0.18 }; p.vel.x = d.x * 26; p.vel.z = d.z * 26; p.dashCd = 0.75; p.invuln = Math.max(p.invuln, 0.25);
+  }
+  wishDir() {
+    const K = this.input.keys, f = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)), r = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw)), w = new THREE.Vector3();
+    if (K.has('KeyW') || K.has('ArrowUp')) w.add(f); if (K.has('KeyS') || K.has('ArrowDown')) w.sub(f);
+    if (K.has('KeyD') || K.has('ArrowRight')) w.add(r); if (K.has('KeyA') || K.has('ArrowLeft')) w.sub(r);
+    return w.lengthSq() ? w.normalize() : w;
   }
 
   // --- gameplay ---------------------------------------------------------------------------------------------------
   hurtPlayer(dmg, src) {
     const p = this.player;
     if (p.dead || p.invuln > 0 || this.paused) return;
-    if (p.shield > 0) { const a = Math.min(p.shield, dmg); p.shield -= a; dmg -= a; this.particles.burst(p.pos, 0xffffff, 6, 3, { y: 1 }); }
+    if (p.shield > 0) { const a = Math.min(p.shield, dmg); p.shield -= a; dmg -= a; this.particles.burst(p.pos, 0xffffff, 6, 3, { y: p.pos.y + 1, abs: true }); }
     if (dmg <= 0) return;
     p.hp -= dmg; p.invuln = 0.2; this.ui.hurt(); this.shake(0.25);
     this.ui.number(p.pos, dmg, '#ff5050', 'hurt');
-    if (p.hp <= 0) { p.hp = 0; p.dead = true; p.mesh.visible = false; this.particles.burst(p.pos, [0xffffff, 0xff5050], 60, 8, { y: 1 }); setTimeout(() => this.ui.death(this.stats, this.wave), 900); }
+    if (p.hp <= 0) this.die();
+  }
+  die() {
+    const p = this.player; p.hp = 0; p.dead = true; p.mesh.visible = false; this.endCharge(false);
+    this.particles.burst(p.pos, [0xffffff, 0xff5050], 60, 8, { y: p.pos.y + 1, abs: true });
+    if (document.pointerLockElement) document.exitPointerLock();
+    setTimeout(() => this.ui.death(this.stats, this.wave), 900);
   }
   healPlayer(n, silent = false) {
     const p = this.player; if (p.dead || n <= 0) return;
     p.hp = Math.min(p.maxHp, p.hp + n);
-    if (!silent && Math.random() < 0.3) this.particles.emit(p.pos.x + (Math.random() - 0.5), 1 + Math.random(), p.pos.z + (Math.random() - 0.5), 0, 2, 0, 0x7aff9a, 0.5, 0.6);
+    if (!silent && Math.random() < 0.3) this.particles.emit(p.pos.x + (Math.random() - 0.5), p.pos.y + 1 + Math.random(), p.pos.z + (Math.random() - 0.5), 0, 2, 0, 0x7aff9a, 0.5, 0.6);
   }
   killEnemy(e) {
     e.alive = false; this.stats.kills++;
     this.player.qi = Math.min(this.player.maxQi, this.player.qi + 2);
-    this.particles.burst(e.pos, [0x9a4aff, 0x2a1a3a, 0xff3030], e.T.xp * 14 + 10, 6, { y: 0.8, up: 0.8, size: 0.9 });
+    this.particles.burst(e.pos, [0x9a4aff, 0x2a1a3a, 0xff3030], e.T.xp * 14 + 10, 6, { y: e.pos.y + 0.8, abs: true, up: 0.8, size: 0.9 });
     this.transients.shockwave(e.pos, 0x9a4aff, e.radius * 2.5, 0.35);
     this.scene.remove(e.mesh);
   }
-  aliveCount() { return this.enemies.filter(e => e.alive).length + (this.spawnQueue?.length || 0); }
+  aliveCount() { return this.enemies.filter(e => e.alive && !e.T.dummy).length + (this.spawnQueue?.length || 0); }
   shake(k) { this.shakeAmt = Math.min(1.6, this.shakeAmt + k); }
 
   updateSpawner(dt) {
     if (this.mode !== 'waves') return;
+    const p = this.player.pos;
     if (this.spawnQueue.length) {
       this.spawnT -= dt;
       if (this.spawnT <= 0) {
-        this.spawnT = 0.22;
-        const [type, scale] = this.spawnQueue.shift(), a = Math.random() * Math.PI * 2, r = ARENA_RADIUS - 1;
-        const e = createEnemy(this.scene, type, Math.cos(a) * r, Math.sin(a) * r, scale);
-        this.enemies.push(e); this.particles.burst(e.pos, 0x9a4aff, 16, 4, { y: 0.5 });
+        this.spawnT = 0.25;
+        for (let tries = 0; tries < 12; tries++) {
+          const a = Math.random() * Math.PI * 2, r = 24 + Math.random() * 10, x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r;
+          if (Math.hypot(x, z) > ARENA_RADIUS - 2 || this.world.isWater(x, z)) continue;
+          const [type, scale] = this.spawnQueue.shift(), e = this.addEnemy(type, x, z, scale);
+          this.particles.burst(e.pos, 0x9a4aff, 16, 4, { y: 0.5 }); break;
+        }
       }
       return;
     }
-    if (this.enemies.some(e => e.alive)) return;
+    if (this.enemies.some(e => e.alive && !e.T.dummy)) return;
     this.nextWaveT -= dt;
     if (this.nextWaveT > 0) return;
-    this.wave++; this.nextWaveT = 2.5;
+    this.wave++; this.nextWaveT = 3;
     const w = this.wave, scale = 1 + (w - 1) * 0.14, q = [];
     for (let i = 0; i < Math.min(26, 5 + w * 2); i++) q.push(['wolf', scale]);
     for (let i = 0; i < (w >= 2 ? Math.min(10, Math.floor(w * 0.8)) : 0); i++) q.push(['spitter', scale]);
@@ -201,67 +256,104 @@ class Game {
     if (w > 1) this.healPlayer(25);
   }
 
-  update(dt) {
-    const p = this.player, I = this.input;
-    this.time += dt;
-    // Aim at the ground point under the cursor.
-    this.ray.setFromCamera(I.mouse, this.camera);
-    const hit = new THREE.Vector3();
-    if (this.ray.ray.intersectPlane(this.groundPlane, hit)) { this.target.x = hit.x; this.target.z = hit.z; }
-    const dx = this.target.x - p.pos.x, dz = this.target.z - p.pos.z, d = Math.hypot(dx, dz) || 1;
-    if (d > 0.3) p.aim = { x: dx / d, z: dz / d };
-    const k = Math.min(d, MAX_CAST_RANGE) / d;
-    this.targetClamped = { x: p.pos.x + dx * k, z: p.pos.z + dz * k };
-    this.reticle.position.set(this.targetClamped.x, 0.08, this.targetClamped.z);
-
-    if (!p.dead) {
-      // Movement.
-      let mx = 0, mz = 0;
-      if (I.keys.has('KeyW') || I.keys.has('ArrowUp')) mz -= 1; if (I.keys.has('KeyS') || I.keys.has('ArrowDown')) mz += 1;
-      if (I.keys.has('KeyA') || I.keys.has('ArrowLeft')) mx -= 1; if (I.keys.has('KeyD') || I.keys.has('ArrowRight')) mx += 1;
-      if (!p.dash && (mx || mz)) {
-        const l = Math.hypot(mx, mz); p.pos.x += mx / l * p.speed * dt; p.pos.z += mz / l * p.speed * dt;
-        if (Math.random() < 0.3) this.particles.emit(p.pos.x, 0.1, p.pos.z, 0, 0.4, 0, 0x8aa8a0, 0.5, 0.4);
-      }
-      const r = Math.hypot(p.pos.x, p.pos.z); if (r > ARENA_RADIUS - 0.6) { p.pos.x *= (ARENA_RADIUS - 0.6) / r; p.pos.z *= (ARENA_RADIUS - 0.6) / r; }
-      p.qi = Math.min(p.maxQi, p.qi + p.qiRegen * dt);
-      p.invuln = Math.max(0, p.invuln - dt);
-      for (const s in this.cooldowns) this.cooldowns[s] = Math.max(0, this.cooldowns[s] - dt);
-      if (I.lmb) this.tryCast('primary');
-      if (I.rmb) this.tryCast('secondary');
-      if (I.q) this.tryCast('ultimate');
+  // Camera basis and aim: a ray from the camera through the crosshair into the valley.
+  updateAim() {
+    const p = this.player, cp = Math.cos(this.pitch);
+    const fwd = new THREE.Vector3(-Math.sin(this.yaw) * cp, Math.sin(this.pitch), -Math.cos(this.yaw) * cp);
+    const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
+    const head = new THREE.Vector3(p.pos.x, p.pos.y + 1.65, p.pos.z);
+    const cam = this.camPos = this.firstPerson ? head.clone().addScaledVector(fwd, 0.25)
+      : head.clone().addScaledVector(fwd, -6.2).addScaledVector(right, 1.35).add(V.set(0, 0.8, 0));
+    if (!this.firstPerson) cam.y = Math.max(cam.y, this.world.floorAt(cam.x, cam.z) + 0.6);
+    this.camFwd = fwd;
+    let hit = this.world.raycast(cam, fwd, 160), best = hit ? hit.dist : Infinity;
+    for (const e of this.enemies) {
+      if (!e.alive) continue;
+      const c = V.set(e.pos.x, e.pos.y + e.height * 0.5, e.pos.z).sub(cam), t = c.dot(fwd);
+      if (t > 0 && t < best && c.lengthSq() - t * t < (e.radius + 0.35) ** 2) { best = t; hit = { point: cam.clone().addScaledVector(fwd, t), dist: t, kind: 'enemy' }; }
     }
+    const aimPoint = hit ? hit.point : cam.clone().addScaledVector(fwd, 90);
+    const hand = this.firstPerson ? head : new THREE.Vector3(p.pos.x, p.pos.y + 1.45, p.pos.z).addScaledVector(right, 0.3);
+    const a = aimPoint.clone().sub(hand).normalize();
+    this.aim3 = { x: a.x, y: a.y, z: a.z };
+    const fh = Math.hypot(fwd.x, fwd.z) || 1; p.aim = { x: fwd.x / fh, z: fwd.z / fh };
+    let tx = hit ? aimPoint.x : p.pos.x + p.aim.x * MAX_CAST_RANGE, tz = hit ? aimPoint.z : p.pos.z + p.aim.z * MAX_CAST_RANGE;
+    this.target = { x: tx, z: tz };
+    const d = Math.hypot(tx - p.pos.x, tz - p.pos.z); if (d > MAX_CAST_RANGE) { tx = p.pos.x + (tx - p.pos.x) / d * MAX_CAST_RANGE; tz = p.pos.z + (tz - p.pos.z) / d * MAX_CAST_RANGE; }
+    this.targetClamped = { x: tx, z: tz };
+    this.reticle.position.set(tx, this.world.floorAt(tx, tz) + 0.12, tz);
+  }
 
+  updatePlayer(dt) {
+    const p = this.player, I = this.input;
+    p.invuln = Math.max(0, p.invuln - dt); p.dashCd = Math.max(0, p.dashCd - dt);
+    if (p.moveDash) {
+      p.moveDash.t -= dt; if (p.moveDash.t <= 0) p.moveDash = null;
+      for (let k = 0; k < 3; k++) this.particles.emit(p.pos.x + (Math.random() - 0.5) * 0.6, p.pos.y + 0.3 + Math.random() * 1.4, p.pos.z + (Math.random() - 0.5) * 0.6, 0, 0.3, 0, ELEMENTS[this.roots[k % this.roots.length]].color, 0.6, 0.35);
+    } else if (!p.dash) {
+      const w = this.wishDir(), speed = 9, k = 1 - Math.exp(-dt * (p.onGround ? 14 : 4));
+      p.vel.x += (w.x * speed - p.vel.x) * k; p.vel.z += (w.z * speed - p.vel.z) * k;
+    }
+    p.vel.y -= 26 * dt;
+    p.pos.addScaledVector(p.vel, dt);
+    const r = Math.hypot(p.pos.x, p.pos.z); if (r > ARENA_RADIUS) { p.pos.x *= ARENA_RADIUS / r; p.pos.z *= ARENA_RADIUS / r; }
+    const floor = this.world.resolve(p.pos, p.radius, 1.8);
+    const wasGround = p.onGround;
+    if (p.pos.y <= floor || (wasGround && p.vel.y <= 0 && p.pos.y - floor < 0.45)) { p.pos.y = floor; p.vel.y = 0; p.onGround = true; p.jumps = 0; }
+    else p.onGround = false;
+    // Walking on water leaves ripples; standing in flames burns unless Fire is one of your roots.
+    if (p.onGround && this.world.isWater(p.pos.x, p.pos.z) && Math.hypot(p.vel.x, p.vel.z) > 2 && Math.random() < 0.3) this.transients.shockwave(p.pos, 0xcfe8f0, 1.2, 0.6, 0.02);
+    const cell = this.world.cellAt(p.pos.x, p.pos.z);
+    if (p.onGround && cell?.state === 1 && !this.roots.includes('fire') && p.invuln <= 0) { p.hp -= 6 * dt; if (Math.random() < 0.05) this.ui.hurt(); if (p.hp <= 0) this.die(); }
+    p.qi = Math.min(p.maxQi, p.qi + p.qiRegen * dt);
+    for (const s in this.cooldowns) this.cooldowns[s] = Math.max(0, this.cooldowns[s] - dt);
+    if (I.lmb) this.tryCast('primary');
+    if (I.rmb) this.tryCast('secondary');
+  }
+
+  update(dt) {
+    this.time += dt;
+    this.updateAim();
+    if (!this.player.dead) this.updatePlayer(dt);
+    this.updateCharge(dt);
     this.combat.update(dt);
+    this.world.update(dt, { debris: (piece, sp) => this.debrisHit(piece, sp), flame: (x, y, z) => this.flame(x, y, z) });
     for (const e of this.enemies) if (e.alive) updateEnemy(e, dt, this, this.camera);
     this.enemies = this.enemies.filter(e => e.alive);
     this.updateSpawner(dt);
-
-    // Training DPS over the last 3 seconds.
     this.dpsWindow.push([this.time, this.stats.damage]);
     while (this.dpsWindow.length > 2 && this.time - this.dpsWindow[0][0] > 3) this.dpsWindow.shift();
     const first = this.dpsWindow[0]; this.stats.dps = (this.stats.damage - first[1]) / Math.max(0.5, this.time - first[0]);
   }
+  flame(x, y, z) {
+    const P = this.particles, r = Math.random();
+    P.emit(x, y + 0.15, z, (Math.random() - 0.5) * 0.4, 1.6 + Math.random() * 1.4, (Math.random() - 0.5) * 0.4, r < 0.5 ? 0xff5a14 : r < 0.85 ? 0xff8a20 : 0xffc040, 0.55 + Math.random() * 0.4, 0.45 + Math.random() * 0.3, -0.5, 0.5, 0.1);
+    if (r < 0.15) P.emit(x, y + 0.4, z, (Math.random() - 0.5) * 1.2, 3 + Math.random() * 2, (Math.random() - 0.5) * 1.2, 0xffb040, 0.14, 1.2, 0, 0.6, 0.05);
+  }
+  // Flying rubble hurts the beasts it hits.
+  debrisHit(piece, speed) {
+    for (const e of this.enemies) {
+      if (!e.alive || e.T.dummy && speed < 8) continue;
+      const reach = e.radius + Math.max(piece.size.x, piece.size.z) * 0.5 + 0.2;
+      if (Math.hypot(e.pos.x - piece.pos.x, e.pos.z - piece.pos.z) > reach || piece.pos.y < e.pos.y - 0.5 || piece.pos.y > e.pos.y + e.height + 0.5) continue;
+      piece.hitCd = 0.5;
+      this.combat.hit(e, { dmg: Math.min(45, piece.mass * speed * 0.8 + 4), els: [], kb: 3, src: { x: piece.pos.x - piece.vel.x, z: piece.pos.z - piece.vel.z } });
+      return;
+    }
+  }
 
   frame() {
     const now = performance.now(), dt = Math.min(0.05, (now - this.last) / 1000); this.last = now;
-    if (!this.paused) this.update(dt);
-    const t = performance.now() / 1000;
+    if (!this.paused) this.update(dt); else this.updateAim();
+    const t = now / 1000;
     updatePlayerVisuals(this.player, t);
-    this.seal.rotation.y = t * 0.03;
     this.particles.update(this.paused ? 0 : dt); this.transients.update(this.paused ? 0 : dt);
-    // Ambient spirit motes.
-    if (!this.paused && Math.random() < 0.5) { const a = Math.random() * Math.PI * 2, r = Math.random() * ARENA_RADIUS; this.particles.emit(Math.cos(a) * r, 0.2, Math.sin(a) * r, 0, 0.4 + Math.random() * 0.4, 0, 0x6affd0, 0.25, 4); }
-    // Camera follow with a slight lead toward the cursor, plus shake.
-    const p = this.player.pos, lead = 0.12;
-    const fx = p.x + (this.targetClamped.x - p.x) * lead, fz = p.z + (this.targetClamped.z - p.z) * lead;
-    this.camPos = this.camPos || new THREE.Vector3(fx, 0, fz);
-    this.camPos.lerp(new THREE.Vector3(fx, 0, fz), 1 - Math.exp(-dt * 8));
     this.shakeAmt = Math.max(0, this.shakeAmt - dt * 2.5);
-    const sh = this.shakeAmt * this.shakeAmt * 0.8;
-    this.camera.position.copy(this.camPos).add(CAM_OFFSET).add(new THREE.Vector3((Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh));
-    this.camera.lookAt(this.camPos.x, 0.5, this.camPos.z);
-    this.sun.position.set(this.camPos.x - 14, 30, this.camPos.z + 10); this.sun.target.position.set(this.camPos.x, 0, this.camPos.z); this.sun.target.updateMatrixWorld();
+    const sh = this.shakeAmt * this.shakeAmt * 0.5;
+    this.camera.position.copy(this.camPos).add(V.set((Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh));
+    this.camera.lookAt(this.camPos.clone().add(this.camFwd));
+    const p = this.player.pos;
+    this.sun.position.set(p.x - 30, p.y + 55, p.z - 45); this.sun.target.position.set(p.x, p.y, p.z);
     this.ui.update(this.paused ? 0 : dt);
     this.composer.render();
   }

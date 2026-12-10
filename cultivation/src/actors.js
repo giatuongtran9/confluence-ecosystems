@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { ELEMENTS, ORDER } from './elements.js';
 import { GEO, glowMat, solidMat, formationTexture, hdr } from './vfx.js';
 
-export const ARENA_RADIUS = 30;
+export const ARENA_RADIUS = 80; // the walkable valley (see world.js LIMIT)
 
 // --- player ---------------------------------------------------------------------------------------------------------
 export function createPlayer(scene) {
@@ -31,7 +31,7 @@ export function createPlayer(scene) {
   scene.add(g);
   return {
     mesh: g, body, aura, shieldMesh, motes: [],
-    pos: new THREE.Vector3(0, 0, 0), aim: { x: 0, z: -1 }, radius: 0.55,
+    pos: new THREE.Vector3(0, 0, 0), aim: { x: 0, z: -1 }, radius: 0.5, vel: new THREE.Vector3(), onGround: true, jumps: 0, dashCd: 0, moveDash: null,
     hp: 120, maxHp: 120, qi: 100, maxQi: 100, qiRegen: 9, speed: 9,
     shield: 0, shieldT: 0, shieldEnd: null, invuln: 0, hurtT: 0, dash: null, dead: false,
   };
@@ -50,19 +50,20 @@ export function updatePlayerVisuals(player, t) {
   mesh.position.copy(player.pos);
   body.position.y = 0.12 + Math.sin(t * 2.4) * 0.06;
   body.rotation.y = Math.atan2(player.aim.x, player.aim.z);
+  body.visible = !player.firstPerson;
   aura.rotation.y = t * 0.6;
   motes.forEach((m, i) => { const a = t * 1.8 + i / motes.length * Math.PI * 2; m.position.set(Math.cos(a) * 0.95, 1.2 + Math.sin(t * 3 + i) * 0.15, Math.sin(a) * 0.95); });
   player.shieldMesh.visible = player.shield > 0;
   if (player.shield > 0) { player.shieldMesh.rotation.y = t; player.shieldMesh.material.opacity = 0.14 + Math.sin(t * 6) * 0.04; }
-  body.visible = !(player.invuln > 0 && player.dash == null && Math.floor(t * 20) % 2 === 0);
+  if (!player.firstPerson) body.visible = !(player.invuln > 0 && player.dash == null && !player.moveDash && Math.floor(t * 20) % 2 === 0);
 }
 
 // --- enemies --------------------------------------------------------------------------------------------------------
 export const ENEMY_TYPES = {
-  wolf:    { name: 'Shadow Wolf',    hp: 42,  speed: 6.3, dmg: 8,  radius: 0.65, mass: 1,   xp: 1 },
-  spitter: { name: 'Venom Toad',     hp: 30,  speed: 4.2, dmg: 7,  radius: 0.6,  mass: 0.9, xp: 1, ranged: true },
-  brute:   { name: 'Horned Ogre',    hp: 230, speed: 3.6, dmg: 18, radius: 1.2,  mass: 3.5, xp: 4 },
-  dummy:   { name: 'Training Dummy', hp: 2000, speed: 0,  dmg: 0,  radius: 0.7,  mass: 99,  xp: 0, dummy: true },
+  wolf:    { name: 'Shadow Wolf',    hp: 42,  speed: 6.3, dmg: 8,  radius: 0.65, height: 1.3, mass: 1,   xp: 1 },
+  spitter: { name: 'Venom Toad',     hp: 30,  speed: 4.2, dmg: 7,  radius: 0.6,  height: 1.1, mass: 0.9, xp: 1, ranged: true },
+  brute:   { name: 'Horned Ogre',    hp: 230, speed: 3.6, dmg: 18, radius: 1.2,  height: 3.3, mass: 3.5, xp: 4 },
+  dummy:   { name: 'Training Dummy', hp: 2000, speed: 0,  dmg: 0,  radius: 0.7,  height: 2.3, mass: 99,  xp: 0, dummy: true },
 };
 
 function enemyMesh(type) {
@@ -111,7 +112,7 @@ export function createEnemy(scene, type, x, z, scale = 1) {
   const marks = ORDER.map(el => { const m = new THREE.Mesh(GEO.sphere, glowMat(ELEMENTS[el].color, 2.6)); m.scale.setScalar(0.11); m.visible = false; hpBar.add(m); return m; });
   return {
     type, T, mesh: g, skin, hpBar, fg, markMeshes: marks, alive: true,
-    pos: g.position, radius: T.radius, mass: T.mass,
+    pos: g.position, radius: T.radius, height: T.height, mass: T.mass, floor: 0,
     hp: T.hp * scale, maxHp: T.hp * scale, dmg: T.dmg * (0.85 + scale * 0.15), speed: T.speed * (0.9 + Math.random() * 0.2),
     kb: new THREE.Vector2(), atkCd: 0.6 + Math.random(), shootCd: 1.5 + Math.random() * 1.5,
     marks: {}, burnDps: 0, rooted: 0, frozen: 0, stunned: 0, mud: 0, zoneSlow: 0, slowT: 0, slowAmt: 0,
@@ -119,7 +120,7 @@ export function createEnemy(scene, type, x, z, scale = 1) {
   };
 }
 
-const MARK_DUR = 4;
+const MARK_DUR = 4, tmpQ = new THREE.Quaternion();
 export const markDuration = pot => MARK_DUR * Math.max(1, pot);
 
 export function updateEnemy(e, dt, game, camera) {
@@ -142,6 +143,10 @@ export function updateEnemy(e, dt, game, camera) {
   const held = e.rooted > 0 || e.frozen > 0 || e.stunned > 0, disabled = e.frozen > 0 || e.stunned > 0;
 
   const p = game.player.pos, dx = p.x - e.pos.x, dz = p.z - e.pos.z, dist = Math.hypot(dx, dz) || 1;
+  // Grass on fire burns what stands in it; frosted grass slows.
+  const cell = game.world.cellAt(e.pos.x, e.pos.z);
+  if (cell?.state === 1 && !e.T.dummy) { e.marks.fire = Math.max(e.marks.fire || 0, 1.5); e.burnDps = Math.max(e.burnDps, 7); }
+  if (cell?.state === 3) e.zoneSlow = Math.max(e.zoneSlow, 0.35);
   let mx = 0, mz = 0;
   if (!held && !e.T.dummy && !game.player.dead) {
     if (e.T.ranged) { const want = dist > 10 ? 1 : dist < 7 ? -1 : 0; mx = dx / dist * want; mz = dz / dist * want; if (want === 0) { mx = -dz / dist * 0.4; mz = dx / dist * 0.4; } }
@@ -157,11 +162,12 @@ export function updateEnemy(e, dt, game, camera) {
   e.pos.x += (mx * sp + e.kb.x) * dt; e.pos.z += (mz * sp + e.kb.y) * dt;
   e.kb.multiplyScalar(Math.max(0, 1 - 7 * dt));
   const r = Math.hypot(e.pos.x, e.pos.z); if (r > ARENA_RADIUS + 4) { e.pos.x *= (ARENA_RADIUS + 4) / r; e.pos.z *= (ARENA_RADIUS + 4) / r; }
+  e.pos.y = e.floor; e.floor = game.world.resolve(e.pos, e.radius * 0.8, e.height);
 
   // Attacks.
   e.atkCd -= dt; e.shootCd -= dt;
   if (!disabled && !game.player.dead && !e.T.dummy) {
-    const reach = e.radius + game.player.radius + 0.35;
+    const reach = Math.abs(p.y - e.floor) < 2 ? e.radius + game.player.radius + 0.35 : 0;
     const weak = e.marks.earth ? 0.7 : 1;
     if (!e.T.ranged && dist < reach && e.atkCd <= 0) { e.atkCd = 1.1; e.hop = 0.25; game.hurtPlayer(e.dmg * weak, e); }
     if (e.T.ranged && dist < 16 && e.shootCd <= 0) { e.shootCd = 2.2 + Math.random(); game.combat.hostileShot(e, e.dmg * weak); }
@@ -173,12 +179,12 @@ export function updateEnemy(e, dt, game, camera) {
   // Visuals.
   if (!e.T.dummy && (mx || mz) && !held) e.mesh.rotation.y = Math.atan2(dx, dz);
   e.hop = Math.max(0, e.hop - dt);
-  e.mesh.position.y = (e.hop > 0 ? Math.sin(e.hop / 0.25 * Math.PI) * 0.4 : 0) + (e.stunned > 0 ? Math.abs(Math.sin(game.time * 10)) * 0.15 : 0);
+  e.mesh.position.y = e.floor + (e.hop > 0 ? Math.sin(e.hop / 0.25 * Math.PI) * 0.4 : 0) + (e.stunned > 0 ? Math.abs(Math.sin(game.time * 10)) * 0.15 : 0);
   e.flash = Math.max(0, e.flash - dt);
   e.skin.emissive.setHex(e.flash > 0 ? 0xffffff : e.frozen > 0 ? 0x2a6aa0 : e.marks.fire ? 0x501800 : 0x000000);
   e.skin.emissiveIntensity = e.flash > 0 ? 0.9 : 1;
   e.fg.scale.x = Math.max(0.001, e.hp / e.maxHp); e.fg.position.x = -(1 - e.fg.scale.x) / 2;
-  e.hpBar.quaternion.copy(camera.quaternion).premultiply(e.mesh.quaternion.clone().invert());
+  e.hpBar.quaternion.copy(camera.quaternion).premultiply(tmpQ.copy(e.mesh.quaternion).invert());
   let k = 0; const shown = ORDER.filter(el => e.marks[el]);
   e.markMeshes.forEach((m, i) => { const on = !!e.marks[ORDER[i]]; m.visible = on; if (on) { m.position.set((k - (shown.length - 1) / 2) * 0.28 / e.hpBar.scale.x, 0.22, 0); m.scale.set(0.11 / e.hpBar.scale.x, 0.11, 0.11); k++; } });
 }

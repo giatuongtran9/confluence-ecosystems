@@ -2,11 +2,11 @@
 // Pure data and functions: no Three.js, so the root and kit rules can be tested in Node.
 
 export const ELEMENTS = {
-  metal: { id: 'metal', name: 'Metal', glyph: '金', color: 0xf3e2a6, css: '#f3e2a6', mark: 'Sundered', markDesc: 'takes +20% damage' },
-  wood:  { id: 'wood',  name: 'Wood',  glyph: '木', color: 0x58e27a, css: '#58e27a', mark: 'Entwined', markDesc: 'slowed, poisoned; hits heal you' },
-  water: { id: 'water', name: 'Water', glyph: '水', color: 0x4fb6ff, css: '#4fb6ff', mark: 'Chilled',  markDesc: 'slowed 35%' },
-  fire:  { id: 'fire',  name: 'Fire',  glyph: '火', color: 0xff6a2b, css: '#ff6a2b', mark: 'Burning',  markDesc: 'takes damage over time' },
-  earth: { id: 'earth', name: 'Earth', glyph: '土', color: 0xd8a157, css: '#d8a157', mark: 'Shaken',   markDesc: 'knocked back, deals less damage' },
+  metal: { id: 'metal', name: 'Metal', glyph: '金', color: 0xf3e2a6, css: '#f3e2a6', ink: '#8a6d22', mark: 'Sundered', markDesc: 'takes +20% damage' },
+  wood:  { id: 'wood',  name: 'Wood',  glyph: '木', color: 0x58e27a, css: '#58e27a', ink: '#3c7a45', mark: 'Entwined', markDesc: 'slowed, poisoned; hits heal you' },
+  water: { id: 'water', name: 'Water', glyph: '水', color: 0x4fb6ff, css: '#4fb6ff', ink: '#2c6a90', mark: 'Chilled',  markDesc: 'slowed 35%' },
+  fire:  { id: 'fire',  name: 'Fire',  glyph: '火', color: 0xff6a2b, css: '#ff6a2b', ink: '#b03f26', mark: 'Burning',  markDesc: 'takes damage over time' },
+  earth: { id: 'earth', name: 'Earth', glyph: '土', color: 0xd8a157, css: '#d8a157', ink: '#86602f', mark: 'Shaken',   markDesc: 'knocked back, deals less damage' },
 };
 
 // Traditional listing order (金木水火土) for names and keys.

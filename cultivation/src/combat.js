@@ -1,23 +1,25 @@
 // Combat: the primitives that kits call through `api`, hit resolution, element marks and the ten reactions.
 import * as THREE from 'three';
 import { ELEMENTS, reactionOf } from './elements.js';
-import { GEO, glowMat, solidMat, hdr, projectileMesh, strikeMesh, formationTexture, taijiTexture, softTexture, spiralTexture } from './vfx.js';
+import { GEO, glowMat, solidMat, hdr, projectileMesh, strikeMesh, formationTexture, taijiTexture, softTexture, spiralTexture, groundDecal, spinTexture } from './vfx.js';
 import { markDuration, ARENA_RADIUS } from './actors.js';
 
 const elColor = (els, fallback = 0xffffff) => (els && els.length ? ELEMENTS[els[0]].color : fallback);
 const lerpHex = (a, b, k) => new THREE.Color(a).lerp(new THREE.Color(b), k).getHex();
 const v2 = (x, z) => ({ x, z });
 const norm = d => { const l = Math.hypot(d.x, d.z) || 1; return { x: d.x / l, z: d.z / l }; };
+const V3 = THREE.Vector3;
 
 export class Combat {
   constructor(game) {
-    this.g = game; this.scene = game.scene; this.pfx = game.particles; this.fx = game.transients;
+    this.g = game; this.scene = game.scene; this.pfx = game.particles; this.fx = game.transients; this.W = game.world;
+    this.gy = (x, z) => this.W.floorAt(x, z);
     this.reset();
     const self = this, g = game;
     // The interface kits use. Position, aim and target are read live, so delayed callbacks see the current state.
     this.api = {
       get pos() { return v2(g.player.pos.x, g.player.pos.z); },
-      get dir() { return { ...g.player.aim }; },
+      get dir() { return { ...g.aim3 }; }, // 3D aim; x and z are its horizontal part
       get target() { return { ...g.targetClamped }; },
       get potency() { return g.passive.potency; },
       projectile: o => self.projectile(o), explode: o => self.explode(o), zone: o => self.zone(o), wave: o => self.wave(o),
@@ -34,7 +36,8 @@ export class Combat {
   // Remove an effect's meshes; materials made for this one effect (ownMat) are disposed, shared ones are kept.
   dropMesh(it) {
     for (const m of [it.mesh, it.tele, it.extra, it.items?.map(x => x.mesh)].flat()) if (m) this.scene.remove(m);
-    for (const m of [it.ownMat, it.tele?.material].flat()) if (m?.dispose) m.dispose();
+    for (const m of [it.ownMat, it.tele?.material].flat()) if (m?.dispose) { m.map?.userData?.own && m.map.dispose(); m.dispose(); }
+    for (const m of [it.mesh, it.tele]) if (m?.userData?.conform) m.geometry.dispose();
   }
 
   nearestN(p, range, n, exclude) {
@@ -127,7 +130,7 @@ export class Combat {
   }
   slash(at, color) {
     const m = new THREE.Mesh(GEO.box, new THREE.MeshBasicMaterial({ color: hdr(color, 3), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-    m.position.set(at.x, 1, at.z); m.rotation.set(0, Math.random() * Math.PI, 0.6);
+    m.position.set(at.x, 1 + this.gy(at.x, at.z), at.z); m.rotation.set(0, Math.random() * Math.PI, 0.6);
     this.fx.add(m, 0.3, (k, o) => { o.scale.set(3.2 * Math.min(1, k * 4), 0.08, 0.08); o.material.opacity = 1 - k; }, { dispose: true });
   }
 
@@ -136,14 +139,19 @@ export class Combat {
   // ---------------------------------------------------------------------------------------------------------------
   projectile(o) {
     const g = this.g, from = o.from ? { ...o.from } : this.api.pos;
-    let dir = o.dir ? norm(o.dir) : o.toward ? norm({ x: o.toward.x - from.x, z: o.toward.z - from.z }) : { ...g.player.aim };
+    // Shots leave from the hand at the player's height; others from `height` above the ground (or absolute `y`).
+    const y0 = o.y ?? (o.from ? this.gy(from.x, from.z) + (o.height ?? 1.2) : g.player.pos.y + 1.45);
+    let dir;
+    if (o.dir) dir = new V3(o.dir.x, o.dir.y || 0, o.dir.z).normalize();
+    else if (o.toward) dir = new V3(o.toward.x - from.x, (o.toward.y !== undefined ? o.toward.y + 0.8 : this.gy(o.toward.x, o.toward.z) + 0.9) - y0, o.toward.z - from.z).normalize();
+    else dir = new V3(g.aim3.x, g.aim3.y, g.aim3.z).normalize();
     const color = o.color ?? elColor(o.els, 0xffffff);
     const mesh = projectileMesh(o.style, color, o.size || 1);
-    const p = { o, mesh, color, x: from.x + dir.x * (o.lob ? 0 : 0.6), z: from.z + dir.z * (o.lob ? 0 : 0.6), y: o.height ?? 1.2, dir, t: 0, dist: 0,
+    const p = { o, mesh, color, x: from.x + dir.x * (o.lob ? 0 : 0.6), z: from.z + dir.z * (o.lob ? 0 : 0.6), y: y0, dir, t: 0, dist: 0,
       pierce: o.pierce || 0, bounce: o.bounce || 0, hitSet: new Set(), delay: o.delay || 0, radius: 0.35 * (o.size || 1) + 0.1 };
     if (o.lob) {
       const to = o.to || this.api.target, d = Math.hypot(to.x - from.x, to.z - from.z);
-      p.lob = { fx: from.x, fz: from.z, tx: to.x, tz: to.z, dur: Math.max(0.35, d / (o.speed || 18)), h: 2.5 + d * 0.22, y0: p.y };
+      p.lob = { fx: from.x, fz: from.z, tx: to.x, tz: to.z, dur: Math.max(0.35, d / (o.speed || 18)), h: 2.5 + d * 0.22, y0, y1: this.gy(to.x, to.z) + 0.2 };
     }
     mesh.visible = p.delay <= 0; mesh.position.set(p.x, p.y, p.z);
     this.scene.add(mesh); this.projectiles.push(p);
@@ -158,27 +166,36 @@ export class Combat {
       let done = false;
       if (p.lob) {
         const L = p.lob, k = Math.min(1, p.t / L.dur);
-        p.x = L.fx + (L.tx - L.fx) * k; p.z = L.fz + (L.tz - L.fz) * k; p.y = L.y0 * (1 - k) + 4 * L.h * k * (1 - k);
+        p.x = L.fx + (L.tx - L.fx) * k; p.z = L.fz + (L.tz - L.fz) * k; p.y = L.y0 * (1 - k) + L.y1 * k + 4 * L.h * k * (1 - k);
         p.mesh.rotation.x += dt * 8; p.mesh.rotation.z += dt * 5;
-        if (k >= 1) { p.y = 0.2; done = true; }
+        if (k >= 1) done = true;
       } else {
         if (o.homing) {
           const tgt = this.nearestN({ x: p.x, z: p.z }, 11, 4, p.hitSet).find(e => (e.pos.x - p.x) * p.dir.x + (e.pos.z - p.z) * p.dir.z > -1);
           if (tgt) {
-            const want = Math.atan2(tgt.pos.z - p.z, tgt.pos.x - p.x), cur = Math.atan2(p.dir.z, p.dir.x);
-            let d = want - cur; d = Math.atan2(Math.sin(d), Math.cos(d));
-            const a = cur + Math.max(-o.homing * dt, Math.min(o.homing * dt, d)); p.dir = { x: Math.cos(a), z: Math.sin(a) };
+            const want = new V3(tgt.pos.x - p.x, tgt.pos.y + tgt.height * 0.5 - p.y, tgt.pos.z - p.z).normalize();
+            p.dir.lerp(want, Math.min(1, o.homing * dt * 0.6)).normalize();
           }
         }
-        const step = (o.speed || 20) * dt;
-        p.x += p.dir.x * step; p.z += p.dir.z * step; p.dist += step;
-        if (p.dist > (o.range || 20) || Math.hypot(p.x, p.z) > ARENA_RADIUS + 6) done = true;
+        // Move in short substeps so thin walls and fast swords still meet.
+        const total = (o.speed || 20) * dt, n = Math.ceil(total / 0.35), step = total / n;
+        for (let k = 0; k < n && !done; k++) {
+          p.x += p.dir.x * step; p.y += p.dir.y * step; p.z += p.dir.z * step; p.dist += step;
+          if (p.dist > (o.range || 20) * 1.3 || Math.hypot(p.x, p.z) > ARENA_RADIUS + 6) { done = true; break; }
+          const ground = p.y < this.gy(p.x, p.z) + 0.05, piece = !ground && this.W.solidAt(p.x, p.y, p.z);
+          if (ground || piece) {
+            if (piece && p.hitPieces?.has(piece)) continue;
+            this.impact(p, piece);
+            if (piece && p.pierce > 0) { p.pierce--; (p.hitPieces ||= new Set()).add(piece); continue; }
+            done = true; p.impacted = true;
+          }
+        }
       }
       // Render position (wobble offsets perpendicular to travel).
       let rx = p.x, rz = p.z;
       if (o.wobble) { const w = o.wobble, s = Math.sin(p.t * w.freq + w.phase) * w.amp * Math.min(1, p.t * 6); rx += -p.dir.z * s; rz += p.dir.x * s; }
       p.mesh.position.set(rx, p.y, rz);
-      if (!p.lob) p.mesh.rotation.y = Math.atan2(p.dir.x, p.dir.z);
+      if (!p.lob) { p.mesh.rotation.y = Math.atan2(p.dir.x, p.dir.z); p.mesh.rotation.x = -Math.asin(Math.max(-1, Math.min(1, p.dir.y))); }
       if (o.style === 'leaf' || o.style === 'leafBlade') p.mesh.children[0].rotation.y += dt * 18;
       if (o.style === 'rock') p.mesh.children[0].rotation.x += dt * 10;
       this.trail(p, rx, rz, dt);
@@ -186,15 +203,15 @@ export class Combat {
       if (!p.lob && !done) {
         for (const e of g.enemies) {
           if (!e.alive || p.hitSet.has(e)) continue;
-          if (Math.hypot(e.pos.x - rx, e.pos.z - rz) > e.radius + p.radius) continue;
+          if (Math.hypot(e.pos.x - rx, e.pos.z - rz) > e.radius + p.radius || p.y < e.pos.y - 0.4 || p.y > e.pos.y + e.height + 0.4) continue;
           p.hitSet.add(e);
           this.hit(e, { ...o, src: { x: rx - p.dir.x, z: rz - p.dir.z } });
-          this.pfx.burst({ x: rx, z: rz }, p.color, 8, 4, { y: p.y, size: 0.5, life: 0.35 });
+          this.pfx.burst({ x: rx, z: rz }, p.color, 8, 4, { y: p.y, size: 0.5, life: 0.35, abs: true });
           if (o.explode) this.explode({ pos: v2(rx, rz), els: o.els, color: p.color, style: o.style === 'fireball' ? 'fire' : 'small', ...o.explode });
           o.onHit?.(this.api, v2(rx, rz), e);
           if (p.bounce > 0) {
             const next = this.nearestN({ x: rx, z: rz }, 8, 1, p.hitSet)[0];
-            if (next) { p.bounce--; p.dir = norm({ x: next.pos.x - rx, z: next.pos.z - rz }); p.dist = Math.max(0, (o.range || 20) - 9); continue; }
+            if (next) { p.bounce--; p.dir = new V3(next.pos.x - rx, next.pos.y + next.height * 0.5 - p.y, next.pos.z - rz).normalize(); p.dist = Math.max(0, (o.range || 20) - 9); continue; }
           }
           if (p.pierce > 0) { p.pierce--; continue; }
           done = true; break;
@@ -202,7 +219,7 @@ export class Combat {
       }
       if (done) {
         o.onEnd?.(this.api, v2(p.x, p.z));
-        if (p.lob) this.pfx.burst({ x: p.x, z: p.z }, p.color, 10, 4, { size: 0.6 });
+        if (p.lob) { this.pfx.burst({ x: p.x, z: p.z }, p.color, 10, 4, { size: 0.6 }); this.W.blast(new V3(p.x, p.y + 0.3, p.z), 1.4, 2.5); }
         this.scene.remove(p.mesh); this.projectiles.splice(i, 1);
       }
     }
@@ -220,20 +237,28 @@ export class Combat {
       else P.emit(x + r() * 0.15, p.y + r() * 0.15, z + r() * 0.15, 0, 0, 0, p.color, s === 'sword' ? 0.45 : 0.5, 0.25, 0, 0);
     }
   }
+  // A projectile meets the ground or a piece: it knocks pieces loose, marks the land and bursts if it explodes.
+  impact(p, piece) {
+    const o = p.o, at = new V3(p.x, p.y, p.z), els = o.els || [];
+    this.W.blast(at, 0.9 + (o.size || 1) * 0.4 + (o.explode ? o.explode.radius * 0.5 : 0), 1.6 + (o.dmg || 0) * 0.14 * this.g.passive.potency + (o.kb || 0) * 0.3, { metal: els.includes('metal') });
+    this.W.affect(p.x, p.z, o.explode ? o.explode.radius : 1.1, els);
+    this.pfx.burst({ x: p.x, z: p.z }, piece ? [p.color, 0xd8cbb0] : [p.color, 0x9a8a6a], 10, 4, { y: p.y, size: 0.55, life: 0.4, abs: true });
+    if (o.explode) this.explode({ pos: v2(p.x, p.z), els, color: p.color, style: o.style === 'fireball' ? 'fire' : 'small', ...o.explode });
+  }
   hostileShot(e, dmg) {
-    const p = this.g.player.pos, d = norm({ x: p.x - e.pos.x, z: p.z - e.pos.z });
+    const p = this.g.player.pos, y = e.pos.y + 0.8, d = new V3(p.x - e.pos.x, p.y + 1 - y, p.z - e.pos.z).normalize();
     const mesh = new THREE.Mesh(GEO.sphere, glowMat(0x9dff5a, 2)); mesh.scale.setScalar(0.28);
-    mesh.position.set(e.pos.x, 0.8, e.pos.z); this.scene.add(mesh);
-    this.hostile.push({ mesh, x: e.pos.x, z: e.pos.z, d, t: 0, dmg });
+    mesh.position.set(e.pos.x, y, e.pos.z); this.scene.add(mesh);
+    this.hostile.push({ mesh, x: e.pos.x, y, z: e.pos.z, d, t: 0, dmg });
   }
   updateHostile(dt) {
     const pl = this.g.player;
     for (let i = this.hostile.length - 1; i >= 0; i--) {
-      const h = this.hostile[i]; h.t += dt; h.x += h.d.x * 11 * dt; h.z += h.d.z * 11 * dt;
-      h.mesh.position.set(h.x, 0.8, h.z);
-      if (Math.random() < 0.5) this.pfx.emit(h.x, 0.8, h.z, 0, 0, 0, 0x9dff5a, 0.4, 0.3);
-      let gone = h.t > 2.5;
-      if (!gone && Math.hypot(pl.pos.x - h.x, pl.pos.z - h.z) < pl.radius + 0.3) { this.g.hurtPlayer(h.dmg, null); gone = true; }
+      const h = this.hostile[i]; h.t += dt; h.x += h.d.x * 11 * dt; h.y += h.d.y * 11 * dt; h.z += h.d.z * 11 * dt;
+      h.mesh.position.set(h.x, h.y, h.z);
+      if (Math.random() < 0.5) this.pfx.emit(h.x, h.y, h.z, 0, 0, 0, 0x9dff5a, 0.4, 0.3);
+      let gone = h.t > 2.5 || h.y < this.gy(h.x, h.z) || !!this.W.solidAt(h.x, h.y, h.z);
+      if (!gone && Math.hypot(pl.pos.x - h.x, pl.pos.z - h.z) < pl.radius + 0.3 && h.y > pl.pos.y - 0.2 && h.y < pl.pos.y + 2) { this.g.hurtPlayer(h.dmg, null); gone = true; }
       if (gone) { this.scene.remove(h.mesh); this.hostile.splice(i, 1); }
     }
   }
@@ -248,7 +273,12 @@ export class Combat {
       o.after?.(e);
     }
     if (o.shake) this.g.shake(o.shake);
-    const r = o.radius, s = o.style;
+    const r = o.radius, s = o.style, els = o.els || [], pot = this.g.passive.potency, dmg = (o.dmg || 0) * pot;
+    // The land and the buildings take the blast too.
+    const gyv = this.gy(at.x, at.z);
+    this.W.blast(new V3(at.x, gyv + 0.7, at.z), r * 1.05, 2 + dmg * 0.08 + (o.kb || 0) * 0.6, { metal: els.includes('metal') });
+    this.W.affect(at.x, at.z, r * 0.9, o.colors && !els.length ? [] : els);
+    if (dmg >= 40 && r >= 3.5 && s !== 'quiet' && !o.noCrater) this.W.crater(at.x, at.z, r * 0.55, Math.min(2.4, 0.35 + dmg / 110) * (els.includes('earth') || s === 'eruption' ? 1.5 : 1));
     if (s === 'quiet') return;
     if (s === 'chaos') {
       const cols = (o.colors || []).map(e => ELEMENTS[e].color);
@@ -280,13 +310,15 @@ export class Combat {
     const tex = o.style === 'taiji' ? taijiTexture(ELEMENTS.fire.css, ELEMENTS.water.css) : formation ? formationTexture(o.sides || 0) : spiral ? spiralTexture() : softTexture();
     z.tint = o.style === 'taiji' ? new THREE.Color(0.55, 0.55, 0.55) : hdr(col, formation ? 1.1 : spiral ? 1 : 0.55);
     z.peak = formation ? 0.6 : spiral ? 0.7 : o.style === 'taiji' ? 0.7 : 0.8;
-    const mat = new THREE.MeshBasicMaterial({ map: tex, color: z.tint, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 });
-    z.mesh = new THREE.Mesh(GEO.plane, mat); z.mesh.scale.setScalar(o.radius); z.mesh.position.set(pos.x, 0.05, pos.z);
+    const map = spinTexture(tex); map.userData.own = true;
+    const mat = new THREE.MeshBasicMaterial({ map, color: z.tint, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 });
+    z.mesh = groundDecal(mat, o.radius, this.gy, pos.x, pos.z);
     z.ownMat = mat; this.scene.add(z.mesh);
     // Array pillars, one per phase.
     if (o.style === 'array' && o.cycle) o.cycle.forEach((el, i) => {
       const a = i / o.cycle.length * Math.PI * 2 - Math.PI / 2, m = new THREE.Mesh(GEO.cyl, solidMat(0x2a2a30, ELEMENTS[el].color, 0.9));
-      m.scale.set(0.3, 2.4, 0.3); m.position.set(pos.x + Math.cos(a) * o.radius * 0.86, 1.2, pos.z + Math.sin(a) * o.radius * 0.86); m.castShadow = true;
+      const px = pos.x + Math.cos(a) * o.radius * 0.86, pz = pos.z + Math.sin(a) * o.radius * 0.86;
+      m.scale.set(0.3, 2.4, 0.3); m.position.set(px, 1.2 + this.gy(px, pz), pz); m.castShadow = true; m.userData.base = this.gy(px, pz);
       this.scene.add(m); z.extra.push(m);
     });
     this.zones.push(z);
@@ -297,11 +329,11 @@ export class Combat {
     for (let i = this.zones.length - 1; i >= 0; i--) {
       const z = this.zones[i], o = z.o, R = o.radius;
       z.t += dt;
-      if (o.follow === 'cursor') { const t = g.target, d = Math.hypot(t.x - z.pos.x, t.z - z.pos.z), s = Math.min(d, (o.speed || 8) * dt); if (d > 0.01) { z.pos.x += (t.x - z.pos.x) / d * s; z.pos.z += (t.z - z.pos.z) / d * s; } }
+      if (o.follow === 'cursor') { const t = g.targetClamped, d = Math.hypot(t.x - z.pos.x, t.z - z.pos.z), s = Math.min(d, (o.speed || 8) * dt); if (d > 0.01) { z.pos.x += (t.x - z.pos.x) / d * s; z.pos.z += (t.z - z.pos.z) / d * s; z.mesh.userData.conform(z.pos.x, z.pos.z); } }
       const fade = Math.min(1, z.t * 5, (o.duration - z.t) * 3);
-      z.mesh.position.set(z.pos.x, 0.05, z.pos.z); z.mesh.rotation.y += dt * (o.style === 'whirlpool' || o.style === 'taiji' ? 3 : o.style === 'leafStorm' ? 4 : 0.5);
+      z.mesh.material.map.rotation += dt * (o.style === 'whirlpool' || o.style === 'taiji' ? 3 : o.style === 'leafStorm' ? 4 : 0.5);
       z.mesh.material.opacity = Math.max(0, fade) * z.peak;
-      if (z.extra.length) z.extra.forEach(m => { m.position.y = 1.2 * Math.max(0, Math.min(1, fade)); });
+      if (z.extra.length) z.extra.forEach(m => { m.position.y = m.userData.base + 1.2 * Math.max(0, Math.min(1, fade)); });
       this.zoneParticles(z, dt);
       // Continuous effects.
       for (const e of g.enemies) {
@@ -319,13 +351,16 @@ export class Combat {
         const els = o.cycle ? [o.cycle[z.n % o.cycle.length]] : o.alternate ? [o.els[z.n % o.els.length]] : o.els;
         z.n++;
         for (const e of this.enemiesIn(z.pos, R)) this.hit(e, { dmg: o.dmg, els, root: o.root, react: o.react, src: z.pos });
+        this.W.affect(z.pos.x, z.pos.z, R * 0.85, els);
+        if (o.dmg) this.W.blast(new V3(z.pos.x, this.gy(z.pos.x, z.pos.z) + 1, z.pos.z), R, 0.8 + o.dmg * 0.15, { metal: els.includes('metal') });
         if (o.cycle || o.alternate) { const c = ELEMENTS[els[0]].color; this.fx.shockwave(z.pos, c, R, 0.35); if (o.style !== 'taiji') z.mesh.material.color.copy(hdr(c, 1.1)); }
       }
       if (z.t >= o.duration) { o.onEnd?.(this.api, z.pos); this.dropMesh(z); this.zones.splice(i, 1); }
     }
   }
   zoneParticles(z, dt) {
-    const o = z.o, R = o.radius, P = this.pfx, p = z.pos, s = o.style, col = o.color ?? elColor(o.els);
+    const o = z.o, R = o.radius, s = o.style, col = o.color ?? elColor(o.els), gy = this.gy, pf = this.pfx;
+    const P = { emit: (x, y, zz, ...rest) => pf.emit(x, y + gy(x, zz), zz, ...rest) }, p = z.pos;
     const n = Math.ceil(dt * R * R * (s === 'rain' ? 9 : s === 'leafStorm' ? 10 : 3));
     for (let k = 0; k < n; k++) {
       const a = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * R, x = p.x + Math.cos(a) * d, zz = p.z + Math.sin(a) * d;
@@ -351,7 +386,7 @@ export class Combat {
     const geo = arc >= Math.PI * 2 - 1e-3 ? new THREE.RingGeometry(0.86, 1, 96) : new THREE.RingGeometry(0.8, 1, 48, 1, -phi - arc / 2, arc);
     geo.rotateX(-Math.PI / 2);
     const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: hdr(col, 2), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
-    mesh.position.set(from.x, 0.15, from.z); this.scene.add(mesh);
+    mesh.position.set(from.x, this.gy(from.x, from.z) + 0.3, from.z); this.scene.add(mesh);
     if (o.shake) this.g.shake(o.shake);
     this.waves.push({ o, from, dir, arc, phi, col, mesh, r: 0.5, hitSet: new Set(), spikeAcc: 0, ownGeo: geo, ownMat: mesh.material });
   }
@@ -373,7 +408,18 @@ export class Combat {
       for (let k = 0; k < n; k++) {
         const a = (full ? Math.random() * Math.PI * 2 : w.phi + (Math.random() - 0.5) * w.arc), x = w.from.x + Math.cos(a) * w.r, z = w.from.z + Math.sin(a) * w.r;
         const c = o.style === 'wave' ? (Math.random() < 0.4 ? 0xffffff : w.col) : o.style === 'mud' ? 0x7a5a3a : o.style === 'dust' || o.style === 'spikes' ? 0xc8a070 : w.col;
-        this.pfx.emit(x, 0.3 + Math.random() * (o.style === 'mud' || o.style === 'wave' ? 1.6 : 0.6), z, Math.cos(a) * 3, 1.5, Math.sin(a) * 3, c, o.style === 'mud' ? 1.1 : 0.7, 0.4, -4, 1);
+        this.pfx.emit(x, this.gy(x, z) + 0.3 + Math.random() * (o.style === 'mud' || o.style === 'wave' ? 1.6 : 0.6), z, Math.cos(a) * 3, 1.5, Math.sin(a) * 3, c, o.style === 'mud' ? 1.1 : 0.7, 0.4, -4, 1);
+      }
+      // The front breaks what it passes through and marks the ground.
+      w.breakAcc = (w.breakAcc || 0) + dt;
+      if (w.breakAcc > 0.08) {
+        w.breakAcc = 0;
+        const m = Math.max(1, Math.ceil(w.r * w.arc / 2.2));
+        for (let k = 0; k < m; k++) {
+          const a = full ? k / m * Math.PI * 2 : w.phi - w.arc / 2 + (k + 0.5) / m * w.arc, x = w.from.x + Math.cos(a) * w.r, z = w.from.z + Math.sin(a) * w.r;
+          this.W.blast(new V3(x, this.gy(x, z) + 0.8, z), 1.7, 1.5 + (o.dmg || 0) * 0.1 * this.g.passive.potency + (o.kb || 0) * 0.4, { metal: (o.els || []).includes('metal') });
+          this.W.affect(x, z, 1.4, o.els);
+        }
       }
       if (o.style === 'spikes') {
         w.spikeAcc += dt;
@@ -386,12 +432,13 @@ export class Combat {
   // Something falls from the sky onto a telegraphed circle, then explodes.
   strike(o) {
     const pos = { ...(o.pos || this.api.target) }, col = o.color ?? elColor(o.els), style = o.style || 'orbFall';
-    const tele = new THREE.Mesh(GEO.plane, new THREE.MeshBasicMaterial({ map: formationTexture(0), color: hdr(col, 1.4), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 }));
-    tele.position.set(pos.x, 0.07, pos.z); tele.scale.setScalar(o.radius); this.scene.add(tele);
+    const map = spinTexture(formationTexture(0)); map.userData.own = true;
+    const tele = groundDecal(new THREE.MeshBasicMaterial({ map, color: hdr(col, 1.4), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 }), o.radius, this.gy, pos.x, pos.z);
+    this.scene.add(tele);
     const mesh = strikeMesh(style, col); this.scene.add(mesh);
     const big = style === 'meteor' || style === 'iceSword' || style === 'sword';
-    const s = { o, pos, col, tele, mesh, t: 0, delay: o.delay ?? 0.6, h: big ? 20 : 12, side: style === 'meteor' ? 12 : 0, landed: false };
-    s.mesh.position.set(pos.x + s.side * 0.4, s.h, pos.z - s.side);
+    const s = { o, pos, col, tele, mesh, t: 0, delay: o.delay ?? 0.6, h: big ? 20 : 12, side: style === 'meteor' ? 12 : 0, landed: false, base: this.gy(pos.x, pos.z) };
+    s.mesh.position.set(pos.x + s.side * 0.4, s.base + s.h, pos.z - s.side);
     this.strikes.push(s);
   }
   updateStrikes(dt) {
@@ -399,8 +446,8 @@ export class Combat {
       const s = this.strikes[i], o = s.o; s.t += dt;
       if (!s.landed) {
         const k = Math.min(1, s.t / s.delay), e = k * k;
-        s.mesh.position.set(s.pos.x + s.side * 0.4 * (1 - e), s.h * (1 - e), s.pos.z - s.side * (1 - e));
-        s.tele.material.opacity = 0.25 + 0.5 * k; s.tele.rotation.y += dt * 2;
+        s.mesh.position.set(s.pos.x + s.side * 0.4 * (1 - e), s.base + s.h * (1 - e), s.pos.z - s.side * (1 - e));
+        s.tele.material.opacity = 0.25 + 0.5 * k; s.tele.material.map.rotation += dt * 2;
         if (o.style === 'meteor') { s.mesh.rotation.x += dt * 4; for (let n = 0; n < 6; n++) this.pfx.emit(s.mesh.position.x + (Math.random() - 0.5), s.mesh.position.y + (Math.random() - 0.5), s.mesh.position.z + (Math.random() - 0.5), 0, 1, 0, Math.random() < 0.5 ? 0xff7a2a : 0xffd070, 2, 0.5, 0, 1); }
         else if (Math.random() < 0.6) this.pfx.emit(s.mesh.position.x, s.mesh.position.y + 0.5, s.mesh.position.z, 0, 2, 0, s.col, 0.6, 0.3);
         if (k >= 1) {
@@ -444,8 +491,10 @@ export class Combat {
     d.t -= dt; d.trailAcc += dt;
     const nx = pl.pos.x + d.dir.x * d.speed * dt, nz = pl.pos.z + d.dir.z * d.speed * dt;
     if (Math.hypot(nx, nz) < ARENA_RADIUS) { pl.pos.x = nx; pl.pos.z = nz; }
+    pl.vel?.set?.(0, 0, 0);
     for (const e of this.enemiesIn(pl.pos, 1.3)) if (!d.hitSet.has(e)) { d.hitSet.add(e); this.hit(e, { ...d.o, kb: 4, src: pl.pos }); }
-    for (let k = 0; k < 6; k++) this.pfx.emit(pl.pos.x + (Math.random() - 0.5), 0.4 + Math.random() * 1.6, pl.pos.z + (Math.random() - 0.5), 0, 1, 0, Math.random() < 0.5 ? 0xff6a2b : 0xffd070, 1, 0.45, 0, 1);
+    this.W.blast(new V3(pl.pos.x, pl.pos.y + 1, pl.pos.z), 1.4, 4.5);
+    for (let k = 0; k < 6; k++) this.pfx.emit(pl.pos.x + (Math.random() - 0.5), pl.pos.y + 0.4 + Math.random() * 1.6, pl.pos.z + (Math.random() - 0.5), 0, 1, 0, Math.random() < 0.5 ? 0xff6a2b : 0xffd070, 1, 0.45, 0, 1);
     if (d.o.trail && d.trailAcc > 0.06) { d.trailAcc = 0; this.zone({ ...d.o.trail, pos: v2(pl.pos.x, pl.pos.z) }); }
     if (d.t <= 0) pl.dash = null;
   }
@@ -480,23 +529,24 @@ export class Combat {
         it.a += dt * (o.mode === 'launch' ? 2.2 : 1.6);
         const R = o.radius * Math.min(1, grp.t * 4);
         const x = pl.pos.x + Math.cos(it.a) * R, z = pl.pos.z + Math.sin(it.a) * R;
-        it.mesh.position.set(x, 1.4 + Math.sin(grp.t * 3 + it.a) * 0.2, z);
+        it.mesh.position.set(x, pl.pos.y + 1.4 + Math.sin(grp.t * 3 + it.a) * 0.2, z);
         if (o.mode === 'launch') it.mesh.rotation.y = Math.atan2(Math.cos(it.a + Math.PI / 2), Math.sin(it.a + Math.PI / 2)) + Math.PI;
         else {
           it.cd -= dt;
           if (it.cd <= 0) {
             const tgt = this.nearestN({ x, z }, o.range || 12, 1)[0];
-            if (tgt) { it.cd = o.interval || 0.8; this.projectile({ ...o.shotFor(it.el), from: { x, z }, height: 1.4, toward: tgt.pos }); }
+            if (tgt) { it.cd = o.interval || 0.8; this.projectile({ ...o.shotFor(it.el), from: { x, z }, y: it.mesh.position.y, toward: tgt.pos }); }
           }
         }
-        if (Math.random() < 0.3) this.pfx.emit(x, 1.4, z, 0, 0.5, 0, ELEMENTS[it.el].color, 0.4, 0.3);
+        if (Math.random() < 0.3) this.pfx.emit(x, it.mesh.position.y, z, 0, 0.5, 0, ELEMENTS[it.el].color, 0.4, 0.3);
       }
       if (o.mode === 'launch' && grp.t >= grp.nextLaunch && grp.launched < grp.items.length) {
         grp.nextLaunch += o.interval || 0.07;
         const it = grp.items[grp.launched++], from = { x: it.mesh.position.x, z: it.mesh.position.z };
         const targets = this.nearestN(pl.pos, 22, 12), tgt = targets.length ? targets[(grp.launched - 1) % targets.length] : null;
-        const dir = tgt ? { x: tgt.pos.x - from.x, z: tgt.pos.z - from.z } : { x: pl.aim.x + (Math.random() - 0.5) * 0.5, z: pl.aim.z + (Math.random() - 0.5) * 0.5 };
-        this.projectile({ ...o.shot, from, height: 1.4, dir });
+        const y = it.mesh.position.y;
+        const dir = tgt ? { x: tgt.pos.x - from.x, y: tgt.pos.y + tgt.height * 0.5 - y, z: tgt.pos.z - from.z } : { x: this.g.aim3.x + (Math.random() - 0.5) * 0.3, y: this.g.aim3.y, z: this.g.aim3.z + (Math.random() - 0.5) * 0.3 };
+        this.projectile({ ...o.shot, from, y, dir });
         it.live = false; this.scene.remove(it.mesh);
       }
       const over = o.mode === 'launch' ? grp.launched >= grp.items.length : grp.t >= o.duration;
@@ -506,18 +556,18 @@ export class Combat {
 
   summon(o) {
     const pos = { ...(o.pos || this.api.target) }, mesh = summonMesh(o.style), sc = o.scale || 1;
-    mesh.position.set(pos.x, 0, pos.z); mesh.scale.setScalar(0.01); this.scene.add(mesh);
+    mesh.position.set(pos.x, this.gy(pos.x, pos.z), pos.z); mesh.scale.setScalar(0.01); this.scene.add(mesh);
     this.fx.shockwave(pos, o.style === 'volcano' ? 0xff6a2b : 0x58e27a, 3 * sc);
     this.summons.push({ o, pos, mesh, t: 0, acc: 0, sc });
   }
   updateSummons(dt) {
     for (let i = this.summons.length - 1; i >= 0; i--) {
-      const s = this.summons[i], o = s.o; s.t += dt; s.acc += dt;
+      const s = this.summons[i], o = s.o, b = s.mesh.position.y; s.t += dt; s.acc += dt;
       const grow = Math.min(1, s.t * 3), shrink = Math.min(1, (o.duration - s.t) * 2);
       s.mesh.scale.setScalar(Math.max(0.01, s.sc * (1 - (1 - grow) ** 3) * Math.max(0, shrink)));
-      if (o.style === 'burningTree' && Math.random() < 0.7) this.pfx.emit(s.pos.x + (Math.random() - 0.5) * 1.5, 1.5 + Math.random() * 2, s.pos.z + (Math.random() - 0.5) * 1.5, 0, 2.5, 0, Math.random() < 0.5 ? 0xff6a2b : 0xffc040, 0.9, 0.5, 0, 1);
-      if (o.style === 'volcano' && Math.random() < 0.8) this.pfx.emit(s.pos.x + (Math.random() - 0.5) * 0.8, 2.6, s.pos.z + (Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 2, 5, (Math.random() - 0.5) * 2, Math.random() < 0.6 ? 0xff6a2b : 0x553322, 1.2, 0.7, -6, 0.5);
-      if (o.style === 'tree' && Math.random() < 0.3) this.pfx.emit(s.pos.x + (Math.random() - 0.5) * 3, 2 + Math.random() * 2, s.pos.z + (Math.random() - 0.5) * 3, 0, -0.6, 0, 0x8fffa0, 0.4, 1.5);
+      if (o.style === 'burningTree' && Math.random() < 0.7) this.pfx.emit(s.pos.x + (Math.random() - 0.5) * 1.5, b + 1.5 + Math.random() * 2, s.pos.z + (Math.random() - 0.5) * 1.5, 0, 2.5, 0, Math.random() < 0.5 ? 0xff6a2b : 0xffc040, 0.9, 0.5, 0, 1);
+      if (o.style === 'volcano' && Math.random() < 0.8) this.pfx.emit(s.pos.x + (Math.random() - 0.5) * 0.8, b + 2.6, s.pos.z + (Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 2, 5, (Math.random() - 0.5) * 2, Math.random() < 0.6 ? 0xff6a2b : 0x553322, 1.2, 0.7, -6, 0.5);
+      if (o.style === 'tree' && Math.random() < 0.3) this.pfx.emit(s.pos.x + (Math.random() - 0.5) * 3, b + 2 + Math.random() * 2, s.pos.z + (Math.random() - 0.5) * 3, 0, -0.6, 0, 0x8fffa0, 0.4, 1.5);
       if (s.acc >= o.interval && s.t > 0.3) { s.acc = 0; o.act(this.api, s); }
       if (s.t >= o.duration) { this.scene.remove(s.mesh); this.summons.splice(i, 1); }
     }
