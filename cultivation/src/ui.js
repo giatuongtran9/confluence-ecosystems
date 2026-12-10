@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { ELEMENTS, ORDER, CYCLE, reactionOf, sortRoots } from './elements.js';
 import { TIERS, allRoots, describeRoot, rootKey, pairRelation } from './roots.js';
-import { kitFor } from './kits.js';
+import { kitFor, CHANNELS } from './kits.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const h = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
@@ -23,7 +23,7 @@ export class UI {
           <div class="slots"></div>
         </div>
         <div class="crosshair"><i></i></div>
-        <div class="hud-help"><b>WASD</b> move · <b>Space</b> jump ×2 · <b>Shift</b> dash · <b>LMB</b> <b>RMB</b> techniques · hold <b>Q</b> to charge · <b>V</b> view · <b>R</b> mend the valley · <b>G</b> graphics · <b>Tab</b>/<b>Esc</b> roots</div>
+        <div class="hud-help"><b>WASD</b> move · <b>Space</b> jump ×2 · <b>Shift</b> dash · tap or hold <b>LMB</b> <b>RMB</b> <b>Q</b> to gather, steer and charge · <b>V</b> view · <b>R</b> mend the valley · <b>G</b> graphics · <b>Tab</b>/<b>Esc</b> roots</div>
       </div>
       <div id="nums"></div>
       <div id="flash"></div>
@@ -106,7 +106,7 @@ export class UI {
       <p class="motto">“${kit.motto}”</p>
       <p class="blurb">${d.tier.blurb}</p>
       <div class="passive"><b>Passive · ${d.passive.name}</b> ${d.passive.desc} <span class="pot">Potency ×${d.passive.potency}</span></div>
-      <div class="abilities">${kit.slots.map(s => `<div class="ab"><kbd>${s.input}</kbd><div><h3>${s.name}</h3><p>${s.desc}</p><small>${s.cd}s cooldown${s.qi ? ` · ${s.qi} qi` : ''}</small></div></div>`).join('')}</div>
+      <div class="abilities">${kit.slots.map(s => `<div class="ab"><kbd>${s.input}</kbd><div><h3>${s.name}</h3><p>${s.desc}</p><small>${CHANNELS[s.channel]} · ${s.cd}s cooldown${s.qi ? ` · ${s.qi} qi` : ''}</small></div></div>`).join('')}</div>
       <div class="reactions"><h4>Reactions ${reactions.length ? `(${reactions.length})` : ''}</h4>${reactions.length ? `<ul>${reactions.join('')}</ul>` : '<p class="none">A single root cannot react with itself, but every hit lands with full purity. Marks: ' + `${ELEMENTS[roots[0]].mark}, ${ELEMENTS[roots[0]].markDesc}.</p>`}</div>`;
   }
   showSelect(canResume) { this.selectEl.classList.add('open'); $('#go-resume').hidden = !canResume; this.hud.hidden = true; this.renderSelect(); }
@@ -118,7 +118,7 @@ export class UI {
     $('.hud-root', this.hud).innerHTML = `<div class="badge" style="--g:${gradient(kit.roots)}"></div><div><div class="tier">${desc.tier.cn} · ${desc.tier.name}</div><b>${kit.title}</b><div class="passive-line">${desc.passive.name}: ${desc.passive.desc}</div></div>`;
     const slots = $('.slots', this.hud); slots.innerHTML = '';
     this.slotEls = kit.slots.map(s => {
-      const el = h('div', 'slot', `<div class="icon" style="--g:${gradient(kit.roots)}"><span>${FORM[s.slot]}</span></div><div class="cd"></div><kbd>${s.input}</kbd><div class="name">${s.name}</div>${s.qi ? `<div class="cost">${s.qi}</div>` : ''}`);
+      const el = h('div', 'slot', `<div class="icon" style="--g:${gradient(kit.roots)}"><span>${FORM[s.slot]}</span></div><div class="cd"></div><kbd>${s.input}</kbd><div class="name">${s.name}</div>${s.qi ? `<div class="cost">${s.qi}</div>` : ''}${s.channel !== 'instant' ? `<div class="hold">${{ gather: 'hold', steer: 'steer', charge: 'charge' }[s.channel]}</div><div class="fill"></div>` : ''}`);
       slots.appendChild(el); return el;
     });
   }
@@ -132,6 +132,9 @@ export class UI {
         const el = this.slotEls[i], cd = g.cooldowns[s.slot], k = cd / s.cd;
         el.querySelector('.cd').style.background = k > 0 ? `conic-gradient(rgba(0,0,0,.72) ${k * 360}deg, transparent 0)` : 'none';
         el.querySelector('.cd').textContent = cd > 0.5 ? Math.ceil(cd) : '';
+        const hl = g.holds[s.slot], hd = s.slot === 'ultimate' ? (g.charge ? Math.min(1, g.charge.t / 1.2) : -1) : hl ? (hl.kind === 'steer' ? 1 - hl.ext / 6 : hl.k) : -1;
+        el.classList.toggle('holding', hd >= 0); el.classList.toggle('full', hd >= 1 && s.channel !== 'steer');
+        if (hd >= 0) el.querySelector('.fill').style.height = `${hd * 100}%`;
         el.classList.toggle('noqi', p.qi < s.qi); el.classList.toggle('cooling', cd > 0); el.classList.toggle('ready', cd <= 0 && p.qi >= s.qi);
       });
       const st = g.stats;

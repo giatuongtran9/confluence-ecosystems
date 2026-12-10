@@ -20,7 +20,10 @@ npm run preview   # serve dist/
 A second, separate game lives in `cultivation/`: a third-person cultivation sandbox built with [Three.js](https://threejs.org), set in a mountain-sect valley you can break apart. In development it runs at http://localhost:5173/cultivation/, and the build publishes it to `dist/cultivation/`.
 
 - Awaken **one to five spirit roots** (金 Metal, 木 Wood, 水 Water, 火 Fire, 土 Earth): all 31 combinations are playable.
-- Every root has three techniques: **left click** (primary), **right click** (secondary) and **Q** (ultimate). **Hold Q** to charge the ultimate: up to five formation circles stack over the target, for up to ×1.6 damage and a wider reach.
+- Every root has three techniques: **left click** (primary), **right click** (secondary) and **Q** (ultimate), and each is held:
+  - **Left click gathers.** Tap for a quick shot, or hold and qi gathers into an orb in your hand, with motes of your phases circling it and the ground's grass, earth, water or embers drawn up to it. Let go to loose it, up to ×2.5 damage and almost twice the size.
+  - **Right click** goes three ways, read from what the technique does: fields on the ground (rain, swamp, root snares, the formation arrays, the geyser, lava) are **steered** with your aim while you hold, joined to your hand by a thread of qi and kept alive as long as your qi lasts (up to 6s more); dashes, shields and guardians go off at once; the rest gather like left click.
+  - **Q charges.** Formation circles gather in the sky over the target, one per stage, with a column of light reaching down; at full charge, held a moment longer, it goes off by itself, for up to ×1.6 damage and a wider reach.
 - Controls: mouse to look, WASD to move, **Space** to jump (twice for a double jump), **Shift** to dash, **V** for first person, **R** to mend the valley, **G** to cycle graphics quality (High, Medium, Low; it also steps down on its own if the frame rate drops), **Tab** or **Esc** for the root screen.
 - **The valley is destructible.** Halls, the pagoda, the gate, houses, walls, lanterns and trees are built from pieces that break off, topple when what holds them up is gone, and fly as rubble that hurts beasts. Big blasts leave craters.
 - **The valley reacts to the elements.** Fire sets the grass alight, and the blaze spreads and chars timber. Water puts it out and frosts the grass. Wood grows burnt ground back and makes the meadow bloom. Burning grass hurts you unless Fire is one of your roots.
@@ -36,12 +39,17 @@ A second, separate game lives in `cultivation/`: a third-person cultivation sand
 | --- | --- |
 | ![Fire meteor falling on the gate](cultivation/screenshots/destruction.png) | ![Frost whirlpool among falling roof pieces](cultivation/screenshots/frost.png) |
 
+| Hold left click: qi gathers in the hand | Hold right click: steer the swamp | Hold Q: circles gather in the sky |
+| --- | --- | --- |
+| ![A fireball gathering in the cultivator's hand](cultivation/screenshots/gather.png) | ![A thread of qi leading a swamp across the field](cultivation/screenshots/steer.png) | ![Formation circles stacked over the target with a column of light](cultivation/screenshots/charge.png) |
+
 | Path | Purpose |
 | --- | --- |
 | `cultivation/src/elements.js` | The five phases, both cycles and the reaction table (no Three.js) |
 | `cultivation/src/roots.js` | The 31 roots, tiers and passives (no Three.js) |
 | `cultivation/src/kits.js` | Every technique, written against the combat `api` (no Three.js) |
 | `cultivation/src/world.js` | Terrain and craters, the grass field and its fire, frost and growth, the valley's buildings as breakable pieces with support and debris physics |
+| `cultivation/src/channel.js` | The look of held techniques: the gathering orb, the thread to a steered field, the release |
 | `cultivation/src/textures.js`, `shapes.js` | Procedural surface textures, foliage atlas and creature skins; roof, tree, trunk, boulder and grass-blade geometry |
 | `cultivation/src/combat.js` | Projectiles, explosions, zones, waves, strikes, dashes, shields, orbiters, summons; hits and reactions |
 | `cultivation/src/actors.js`, `vfx.js`, `ui.js`, `main.js` | Player and beasts, particles and effect meshes, the DOM interface, the renderer and game loop |

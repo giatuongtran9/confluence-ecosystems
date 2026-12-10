@@ -10,10 +10,14 @@ import { World, WATER, SUN_DIR, FOG_COLOR, skyMaterial } from './world.js';
 import { Combat } from './combat.js';
 import { UI } from './ui.js';
 import { kitFor } from './kits.js';
+import { ChannelFX } from './channel.js';
 import { describeRoot } from './roots.js';
 import { ELEMENTS, sortRoots } from './elements.js';
 
 const MAX_CAST_RANGE = 30, CHARGE_TIME = 1.2;
+// Held techniques. Gathering grows the shot while qi drains; let go and it is loosed with more damage and size.
+const GATHER = { primary: { time: 0.9, dmg: 1.5, size: 0.9, drain: 16 }, secondary: { time: 1.1, dmg: 0.8, size: 0.5, drain: 18 } };
+const TAP = 0.16, STEER_DRAIN = 7, STEER_MAX = 6;
 const V = new THREE.Vector3();
 
 class Game {
@@ -46,6 +50,7 @@ class Game {
     this.world = new World(scene, renderer);
     this.particles = new Particles(scene); this.transients = new Transients(scene);
     this.particles.ground = this.transients.ground = (x, z) => this.world.floorAt(x, z);
+    this.chan = new ChannelFX(scene, this.particles, (x, z) => this.world.floorAt(x, z)); this.holds = { primary: null, secondary: null };
     this.player = createPlayer(scene);
     this.enemies = [];
     this.ui = new UI(this);
@@ -75,14 +80,14 @@ class Game {
     const d = describeRoot(this.roots);
     this.passive = d.passive;
     this.player.qiRegen = 9 * (this.passive.qiRegen || 1);
-    setPlayerRoots(this.player, this.roots);
+    setPlayerRoots(this.player, this.roots); this.chan.setRoots(this.roots);
     this.ui.setKit(this.kit, d);
     for (const k in this.cooldowns) this.cooldowns[k] = 0;
   }
 
   start(mode, roots) {
     for (const e of this.enemies) this.scene.remove(e.mesh);
-    this.enemies = []; this.combat.reset(); this.ui.clearNumbers(); this.endCharge(false);
+    this.enemies = []; this.combat.reset(); this.ui.clearNumbers(); this.endCharge(false); this.cancelHolds();
     this.world.reset();
     this.setRoots(roots);
     const p = this.player;
@@ -101,7 +106,7 @@ class Game {
   }
   openSelect() {
     if (this.player.dead) return;
-    this.paused = true; this.input.lmb = this.input.rmb = false; this.endCharge(false);
+    this.paused = true; this.input.lmb = this.input.rmb = false; this.endCharge(false); this.cancelHolds();
     if (document.pointerLockElement) document.exitPointerLock();
     this.ui.showSelect(this.mode != null); this.ui.selected = [...this.roots]; this.ui.renderSelect();
   }
@@ -124,7 +129,7 @@ class Game {
       if (e.code === 'KeyG') { this.autoQ = null; this.setQuality((this.quality + 1) % 3, true); }
     });
     addEventListener('keyup', e => { I.keys.delete(e.code); if (e.code === 'KeyQ') this.endCharge(true); });
-    addEventListener('blur', () => { I.keys.clear(); I.lmb = I.rmb = false; this.endCharge(false); });
+    addEventListener('blur', () => { I.keys.clear(); I.lmb = I.rmb = false; this.endCharge(false); this.cancelHolds(); });
     document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && !this.paused && !this.player.dead) this.openSelect(); });
     cv.addEventListener('contextmenu', e => e.preventDefault());
     addEventListener('mousemove', e => {
@@ -134,30 +139,113 @@ class Game {
     cv.addEventListener('pointerdown', e => {
       if (this.paused) return;
       if (document.pointerLockElement !== cv) { this.lock(); return; }
-      if (e.button === 0) I.lmb = true;
-      if (e.button === 2) { I.rmb = true; this.tryCast('secondary', true); }
+      if (e.button === 0) { I.lmb = true; this.beginHold('primary'); }
+      if (e.button === 2) { I.rmb = true; this.beginHold('secondary'); }
     });
-    addEventListener('pointerup', e => { if (e.button === 0) I.lmb = false; if (e.button === 2) I.rmb = false; });
+    addEventListener('pointerup', e => { if (e.button === 0) { I.lmb = false; this.endHold('primary', true); } if (e.button === 2) { I.rmb = false; this.endHold('secondary', true); } });
   }
 
-  tryCast(slot, pressed = false, mult = 1) {
+  tryCast(slot, pressed = false, mult = 1, capture = null, size = 1) {
     if (this.paused || this.player.dead) return false;
     const s = this.kit.slots.find(x => x.slot === slot), p = this.player;
     if (this.cooldowns[slot] > 0) return false;
     if (p.qi < s.qi) { if (pressed) this.ui.toast('Not enough qi'); return false; }
     p.qi -= s.qi; this.cooldowns[slot] = s.cd;
-    s.cast(mult === 1 ? this.combat.api : this.scaledApi(mult), this.kitState); p.castT = 0.35;
+    s.cast(mult === 1 && size === 1 && !capture ? this.combat.api : this.scaledApi(mult, size, capture), this.kitState); p.castT = 0.35;
     if (slot !== 'primary') this.particles.burst(p.pos, this.kit.roots.map(e => ELEMENTS[e].color), 16, 4, { y: p.pos.y + 1.2, abs: true, up: 0.6, size: 0.6 });
     return true;
   }
-  // A charged ultimate: the same technique with more damage and a wider reach.
-  scaledApi(m) {
+  // A charged or gathered technique: the same technique with more damage, a wider reach and bigger shots.
+  // `capture` collects the fields it lays down, so a steered channel can move them.
+  scaledApi(m, size = 1, capture = null) {
     const base = this.combat.api, api = Object.create(base);
     const sc = o => ({ ...o, dmg: o.dmg != null ? o.dmg * m : o.dmg, radius: o.radius ? o.radius * (1 + (m - 1) * 0.4) : o.radius,
-      explode: o.explode && { ...o.explode, dmg: (o.explode.dmg || 0) * m }, shot: o.shot && { ...o.shot, dmg: o.shot.dmg * m } });
+      size: size !== 1 ? (o.size || 1) * size : o.size, speed: o.speed && size !== 1 ? o.speed * (1 + (size - 1) * 0.25) : o.speed,
+      explode: o.explode && { ...o.explode, dmg: (o.explode.dmg || 0) * m, radius: o.explode.radius * (1 + (size - 1) * 0.6) },
+      shot: o.shot && { ...o.shot, dmg: o.shot.dmg * m } });
     for (const k of ['projectile', 'explode', 'zone', 'wave', 'strike', 'line', 'orbiters']) api[k] = o => base[k](sc(o));
+    if (capture) api.zone = o => { const z = base.zone(sc(o)); capture.push(z); return z; };
     api.after = (t, fn) => base.after(t, () => fn(api));
     return api;
+  }
+  // --- held techniques --------------------------------------------------------------------------------------------
+  beginHold(slot) {
+    if (this.paused || this.player.dead || this.holds[slot]) return;
+    const s = this.kit.slots.find(x => x.slot === slot), p = this.player;
+    if (s.channel === 'instant') { this.tryCast(slot, true); return; }
+    if (s.channel === 'steer') {
+      const zones = [];
+      if (this.tryCast(slot, true, 1, zones)) this.holds[slot] = { slot, kind: 'steer', t: 0, zones, ext: 0 };
+      return;
+    }
+    if (p.qi < s.qi) { this.ui.toast('Not enough qi'); return; }
+    this.holds[slot] = { slot, kind: 'gather', t: 0, k: 0, released: false, wait: 0 };
+  }
+  endHold(slot, cast) {
+    const h = this.holds[slot]; if (!h) return;
+    if (h.kind === 'steer' || !cast) { for (const z of h.zones || []) z.steer = false; this.holds[slot] = null; return; }
+    h.released = true; // loosed as soon as the cooldown allows
+  }
+  cancelHolds() { for (const slot in this.holds) this.endHold(slot, false); }
+  updateHolds(dt) {
+    const p = this.player;
+    for (const slot in this.holds) {
+      const h = this.holds[slot]; if (!h) continue;
+      const s = this.kit.slots.find(x => x.slot === slot);
+      h.t += dt;
+      if (h.kind === 'steer') {
+        // Lead the field with the aim; holding keeps it alive as long as the qi lasts.
+        const live = h.zones.filter(z => this.combat.zones.includes(z));
+        if (!live.length) { if (h.t > 0.6) this.holds[slot] = null; continue; }
+        const cost = STEER_DRAIN * dt;
+        if (p.qi >= cost && h.ext < STEER_MAX) { p.qi -= cost; h.ext += dt; for (const z of live) z.o.duration += dt; }
+        for (const z of live) z.steer = true;
+        continue;
+      }
+      const G = GATHER[slot];
+      if (!h.released) {
+        // Gathering draws qi, but never the cost of the technique itself.
+        const cost = G.drain * dt;
+        if (h.k < 1 && h.t > TAP && p.qi - s.qi >= cost) { p.qi -= cost; h.k = Math.min(1, h.k + dt / G.time); }
+        continue;
+      }
+      if (this.cooldowns[slot] > 0) { if ((h.wait += dt) > 0.6) this.holds[slot] = null; continue; }
+      const k = h.t < TAP ? 0 : h.k, at = this.chanAt ? this.chanAt.clone() : null;
+      this.holds[slot] = null;
+      if (this.tryCast(slot, true, 1 + k * G.dmg, null, 1 + k * G.size) && k > 0.05) {
+        this.shake(0.08 + 0.3 * k);
+        if (at) { this.chan.releaseDir = V.set(this.aim3.x, this.aim3.y, this.aim3.z); this.chan.release(at, k, this.transients); }
+        if (k >= 1) this.ui.flash(0xfff4d0, 0.06);
+      }
+    }
+  }
+  // What the player is doing with their hands this frame, for the pose.
+  channelPose() {
+    const h = this.holds.primary || this.holds.secondary, pitch = Math.asin(Math.max(-1, Math.min(1, this.aim3.y)));
+    if (this.charge) return { kind: 'charge', k: Math.min(1, this.charge.t / CHARGE_TIME), pitch };
+    if (h && h.kind === 'steer') return { kind: 'steer', k: 1, pitch };
+    if (h && !h.released) return { kind: 'gather', k: h.k, pitch, t: h.t };
+    return null;
+  }
+  drawChannel(t, dt) {
+    const p = this.player, c = p.channel;
+    if (!c || p.dead) { this.chanAt = null; this.chan.update(t, dt, null, null); return; }
+    p.mesh.updateMatrixWorld(true);
+    const hand = p.rig.armL.userData.hand.getWorldPosition(new THREE.Vector3());
+    const aim = V.set(this.aim3.x, this.aim3.y, this.aim3.z);
+    if (c.kind === 'gather') {
+      const big = this.holds.primary ? 1 : 1.35;
+      const at = this.chanAt = hand.addScaledVector(aim, 0.16 + 0.3 * c.k * big);
+      this.chan.update(t, dt, { at, k: c.t < TAP ? 0 : c.k, big }, null);
+    } else if (c.kind === 'charge') {
+      const at = this.chanAt = hand.add(V.set(0, 0.25 + 0.35 * c.k, 0)), ring = this.chargeRings[0];
+      this.chan.update(t, dt, { at, k: c.k, big: 0.95 }, ring ? { from: at.clone(), to: ring.position.clone(), k: c.k } : null);
+    } else {
+      const h = this.holds.primary?.kind === 'steer' ? this.holds.primary : this.holds.secondary, z = h.zones.find(q => this.combat.zones.includes(q));
+      this.chanAt = hand;
+      const to = z ? new THREE.Vector3(z.pos.x, this.world.floorAt(z.pos.x, z.pos.z) + 0.4, z.pos.z) : null;
+      this.chan.update(t, dt, { at: hand.clone().addScaledVector(aim, 0.08), k: 0.25, big: 0.8 }, to ? { from: hand.clone(), to, k: 1 } : null);
+    }
   }
   beginCharge() {
     const s = this.kit.slots[2];
@@ -170,22 +258,42 @@ class Game {
     const k = Math.min(1, this.charge.t / CHARGE_TIME); this.charge = null;
     for (const r of this.chargeRings) { this.scene.remove(r); r.material.map.dispose(); r.material.dispose(); }
     this.chargeRings = [];
-    if (cast && this.tryCast('ultimate', true, 1 + k * 0.6) && k > 0.5) { this.shake(0.3 * k); this.ui.flash(0xfff4d0, 0.12 * k); }
+    if (this.chargeBeam) { this.scene.remove(this.chargeBeam); this.chargeBeam.material.dispose(); this.chargeBeam = null; }
+    if (cast && this.tryCast('ultimate', true, 1 + k * 0.6) && k > 0.5) {
+      this.shake(0.3 * k); this.ui.flash(0xfff4d0, 0.12 * k);
+      const t = this.targetClamped; this.transients.pillar(t, ELEMENTS[this.roots[0]].color, 10, 1.6 * k, 0.45);
+    }
   }
+  // Formation circles gather in the sky over the target, one more with each stage of the charge; a column of
+  // light reaches down as it fills, and at full charge, held a moment longer, it goes off by itself.
   updateCharge(dt) {
     if (!this.charge) return;
     this.charge.t += dt;
     const k = Math.min(1, this.charge.t / CHARGE_TIME), want = 1 + Math.floor(k * 4.99), t = this.targetClamped;
-    const cols = this.kit.roots.map(e => ELEMENTS[e].color);
+    const cols = this.kit.roots.map(e => ELEMENTS[e].color), gy = this.world.floorAt(t.x, t.z), sky = gy + 9;
     while (this.chargeRings.length < want) {
       const i = this.chargeRings.length, map = spinTexture(formationTexture(this.kit.roots.length > 2 ? this.kit.roots.length : 0));
       const m = new THREE.Mesh(GEO.plane, new THREE.MeshBasicMaterial({ map, color: hdr(cols[i % cols.length], 1.5), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
-      this.scene.add(m); this.chargeRings.push(m);
-      this.particles.burst({ x: t.x, z: t.z }, cols, 14, 3, { y: 1 + i * 1.3, up: 0.3 });
+      m.userData.born = this.time; this.scene.add(m); this.chargeRings.push(m);
+      this.particles.burst({ x: t.x, z: t.z }, cols, 24, 4, { y: sky + i * 1.4, up: 0.1, size: 0.8 });
+      this.transients.shockwave({ x: t.x, z: t.z }, cols[i % cols.length], 3 + i, 0.5, sky + i * 1.4 - gy);
     }
-    const gy = this.world.floorAt(t.x, t.z);
-    this.chargeRings.forEach((m, i) => { m.position.set(t.x, gy + 0.6 + i * 1.3, t.z); m.scale.setScalar(2.2 + i * 0.5 + Math.sin(this.time * 4 + i) * 0.08); m.material.map.rotation += dt * (i % 2 ? -1.5 : 1.5); m.material.opacity = 0.6 + 0.4 * k; });
+    this.chargeRings.forEach((m, i) => {
+      const age = Math.min(1, (this.time - m.userData.born) / 0.35), grow = 1 - (1 - age) ** 3;
+      m.position.set(t.x, sky + i * 1.4 + (1 - grow) * 2, t.z);
+      m.scale.setScalar((2.6 + i * 0.9) * (0.4 + 0.6 * grow) + Math.sin(this.time * 4 + i) * 0.08);
+      m.material.map.rotation += dt * (i % 2 ? -1.5 : 1.5) * (1 + k); m.material.opacity = (0.55 + 0.45 * k) * grow;
+    });
+    // The column of light from the circles to the ground, and the mark it will strike.
+    if (!this.chargeBeam) {
+      this.chargeBeam = new THREE.Mesh(GEO.cyl, new THREE.MeshBasicMaterial({ color: hdr(cols[0], 1.6), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 }));
+      this.scene.add(this.chargeBeam);
+    }
+    const b = this.chargeBeam, w = 0.15 + 1.4 * k * k + (k >= 1 ? Math.sin(this.time * 30) * 0.12 : 0);
+    b.scale.set(w, sky - gy, w); b.position.set(t.x, (sky + gy) / 2, t.z); b.material.opacity = 0.08 + 0.3 * k * k;
+    if (Math.random() < 0.3 + k) this.particles.emit(t.x + (Math.random() - 0.5) * 2 * w, sky, t.z + (Math.random() - 0.5) * 2 * w, 0, -10 - 10 * k, 0, cols[Math.floor(Math.random() * cols.length)], 0.4, 0.45);
     if (Math.random() < 0.6) this.particles.emit(t.x + (Math.random() - 0.5) * 3, gy + 0.2, t.z + (Math.random() - 0.5) * 3, 0, 4 + k * 6, 0, cols[Math.floor(Math.random() * cols.length)], 0.5, 0.6);
+    if (this.charge.t >= CHARGE_TIME + 0.4) this.endCharge(true);
   }
   jump() {
     const p = this.player; if (p.dead) return;
@@ -215,7 +323,7 @@ class Game {
     if (p.hp <= 0) this.die();
   }
   die() {
-    const p = this.player; p.hp = 0; p.dead = true; p.mesh.visible = false; this.endCharge(false);
+    const p = this.player; p.hp = 0; p.dead = true; p.mesh.visible = false; this.endCharge(false); this.cancelHolds();
     this.particles.burst(p.pos, [0xffffff, 0xff5050], 60, 8, { y: p.pos.y + 1, abs: true });
     if (document.pointerLockElement) document.exitPointerLock();
     setTimeout(() => this.ui.death(this.stats, this.wave), 900);
@@ -315,15 +423,13 @@ class Game {
     if (p.onGround && cell?.state === 1 && !this.roots.includes('fire') && p.invuln <= 0) { p.hp -= 6 * dt; if (Math.random() < 0.05) this.ui.hurt(); if (p.hp <= 0) this.die(); }
     p.qi = Math.min(p.maxQi, p.qi + p.qiRegen * dt);
     for (const s in this.cooldowns) this.cooldowns[s] = Math.max(0, this.cooldowns[s] - dt);
-    if (I.lmb) this.tryCast('primary');
-    if (I.rmb) this.tryCast('secondary');
   }
 
   update(dt) {
     this.time += dt;
     this.updateAim();
     if (!this.player.dead) this.updatePlayer(dt);
-    this.updateCharge(dt);
+    this.updateCharge(dt); this.updateHolds(dt);
     this.combat.update(dt);
     this.world.update(dt, { debris: (piece, sp) => this.debrisHit(piece, sp), flame: (x, y, z) => this.flame(x, y, z) });
     for (const e of this.enemies) if (e.alive) updateEnemy(e, dt, this, this.camera);
@@ -355,7 +461,9 @@ class Game {
     if (!this.paused) this.update(dt); else this.updateAim();
     this.autoQuality(dt);
     const t = now / 1000;
+    this.player.channel = this.channelPose();
     updatePlayerVisuals(this.player, t, this.paused ? 0 : dt);
+    this.drawChannel(t, this.paused ? 0 : dt);
     this.particles.update(this.paused ? 0 : dt); this.transients.update(this.paused ? 0 : dt);
     this.shakeAmt = Math.max(0, this.shakeAmt - dt * 2.5);
     const sh = this.shakeAmt * this.shakeAmt * 0.5;

@@ -318,7 +318,7 @@ export class Combat {
     if (o.style === 'array' && o.cycle) o.cycle.forEach((el, i) => {
       const a = i / o.cycle.length * Math.PI * 2 - Math.PI / 2, m = new THREE.Mesh(GEO.cyl, solidMat(0x2a2a30, ELEMENTS[el].color, 0.9));
       const px = pos.x + Math.cos(a) * o.radius * 0.86, pz = pos.z + Math.sin(a) * o.radius * 0.86;
-      m.scale.set(0.3, 2.4, 0.3); m.position.set(px, 1.2 + this.gy(px, pz), pz); m.castShadow = true; m.userData.base = this.gy(px, pz);
+      m.scale.set(0.3, 2.4, 0.3); m.position.set(px, 1.2 + this.gy(px, pz), pz); m.castShadow = true; m.userData.base = this.gy(px, pz); m.userData.off = { x: px - pos.x, z: pz - pos.z };
       this.scene.add(m); z.extra.push(m);
     });
     this.zones.push(z);
@@ -329,7 +329,14 @@ export class Combat {
     for (let i = this.zones.length - 1; i >= 0; i--) {
       const z = this.zones[i], o = z.o, R = o.radius;
       z.t += dt;
-      if (o.follow === 'cursor') { const t = g.targetClamped, d = Math.hypot(t.x - z.pos.x, t.z - z.pos.z), s = Math.min(d, (o.speed || 8) * dt); if (d > 0.01) { z.pos.x += (t.x - z.pos.x) / d * s; z.pos.z += (t.z - z.pos.z) / d * s; z.mesh.userData.conform(z.pos.x, z.pos.z); } }
+      // A field follows the aim when the technique says so, or while the player holds it (a steered channel).
+      if (o.follow === 'cursor' || z.steer) {
+        const t = g.targetClamped, d = Math.hypot(t.x - z.pos.x, t.z - z.pos.z), s = Math.min(d, (z.steer ? 11 : o.speed || 8) * dt);
+        if (d > 0.01) {
+          z.pos.x += (t.x - z.pos.x) / d * s; z.pos.z += (t.z - z.pos.z) / d * s; z.mesh.userData.conform(z.pos.x, z.pos.z);
+          for (const m of z.extra) { const f = m.userData.off; m.position.x = z.pos.x + f.x; m.position.z = z.pos.z + f.z; m.userData.base = this.gy(m.position.x, m.position.z); }
+        }
+      }
       const fade = Math.min(1, z.t * 5, (o.duration - z.t) * 3);
       z.mesh.material.map.rotation += dt * (o.style === 'whirlpool' || o.style === 'taiji' ? 3 : o.style === 'leafStorm' ? 4 : 0.5);
       z.mesh.material.opacity = Math.max(0, fade) * z.peak;

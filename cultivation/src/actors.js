@@ -81,7 +81,7 @@ export function createPlayer(scene) {
     const pivot = new THREE.Group(); pivot.position.set(side * 0.25, 1.5, 0);
     const sleeve = mesh(lathe([[0.055, 0], [0.075, -0.15], [0.12, -0.4], [0.17, -0.57], [0.16, -0.61]], 22, 6, 0.08), T.robe, [0, 0, 0], [0.8, 1, 0.9]);
     const hand = mesh(new THREE.SphereGeometry(0.042, 12, 10), T.skin, [0, -0.6, 0.02], [0.8, 1.2, 0.9]);
-    pivot.add(sleeve, hand); pivot.rotation.z = side * 0.12;
+    pivot.add(sleeve, hand); pivot.rotation.z = side * 0.12; pivot.userData.hand = hand;
     return pivot;
   };
   const armL = arm(-1), armR = arm(1);
@@ -127,13 +127,30 @@ export function updatePlayerVisuals(player, t, dt = 0.016) {
   body.rotation.y = Math.atan2(player.aim.x, player.aim.z);
   body.rotation.x = walk * 0.08 + (player.onGround ? 0 : -0.06);
   rig.skirt.rotation.x = Math.sin(ph) * 0.05 * walk - walk * 0.05; rig.under.rotation.x = rig.skirt.rotation.x * 0.6;
-  rig.armL.rotation.x = Math.sin(ph) * 0.45 * walk + (player.onGround ? 0 : -0.5);
+  // The casting hand is the figure's own right hand (rig.armL, on its right as it faces away from the camera).
+  const C = rig.armL, O = rig.armR, air = player.onGround ? 0 : -0.5, airZ = player.onGround ? 0 : 0.35;
   const cast = player.castT > 0 ? Math.sin(Math.min(1, (0.35 - player.castT) / 0.12) * Math.PI / 2) : 0;
-  rig.armR.rotation.x = -Math.sin(ph) * 0.45 * walk * (1 - cast) - cast * 1.45 + (player.onGround ? 0 : -0.5) * (1 - cast);
-  rig.armL.rotation.z = -0.12 - (player.onGround ? 0 : 0.35); rig.armR.rotation.z = 0.12 + (player.onGround ? 0 : 0.35) * (1 - cast);
+  O.rotation.x = Math.sin(ph) * 0.45 * walk + air; O.rotation.z = 0.12 + airZ;
+  C.rotation.x = -Math.sin(ph) * 0.45 * walk * (1 - cast) - cast * 1.45 + air * (1 - cast); C.rotation.z = -0.12 - airZ * (1 - cast);
   rig.ribbon.rotation.x = 0.15 + walk * 0.5 + Math.sin(t * 3) * 0.08; rig.tail.rotation.x = 0.12 + walk * 0.3 + Math.sin(t * 2.2) * 0.04;
+  // Holding a technique: the casting hand goes out toward the aim (or up to the sky for a charge), the other hand
+  // cups toward it, and the qi stirs the sash ribbons and hair.
+  const ch = player.channel;
+  player.chW = (player.chW || 0) + ((ch ? 1 : 0) - (player.chW || 0)) * Math.min(1, dt * 12);
+  if (ch) player.chLast = ch;
+  const w = player.chW, c = player.chLast;
+  if (w > 0.001 && c) {
+    const k = c.k || 0, shake = k >= 1 ? Math.sin(t * 40) * 0.03 : 0, pitch = c.pitch || 0;
+    const cx = c.kind === 'charge' ? -2.85 + k * 0.1 : -1.35 - pitch * 0.9, cz = c.kind === 'charge' ? -0.12 : -0.42;
+    const ox = c.kind === 'charge' ? -0.5 - k * 0.4 : c.kind === 'steer' ? -0.7 : -1.05 - pitch * 0.6, oz = c.kind === 'gather' ? -0.3 : 0.35;
+    C.rotation.x += (cx + shake - C.rotation.x) * w; C.rotation.z += (cz - C.rotation.z) * w;
+    O.rotation.x += (ox - O.rotation.x) * w; O.rotation.z += (oz - O.rotation.z) * w;
+    const stir = w * (0.2 + 0.6 * k);
+    rig.ribbon.rotation.x += stir * (0.6 + Math.sin(t * 13) * 0.25); rig.tail.rotation.x += stir * (0.25 + Math.sin(t * 11) * 0.1);
+    body.rotation.x -= 0.05 * w * k;
+  }
   rig.head.rotation.x = -walk * 0.06;
-  aura.rotation.y = t * 0.6;
+  aura.rotation.y = t * (0.6 + 3 * (player.chW || 0) * ((player.chLast?.k) || 0)); aura.scale.setScalar(1.25 + 0.4 * (player.chW || 0) * ((player.chLast?.k) || 0));
   motes.forEach((m, i) => { const a = t * 1.8 + i / motes.length * Math.PI * 2; m.position.set(Math.cos(a) * 0.95, 1.2 + Math.sin(t * 3 + i) * 0.15, Math.sin(a) * 0.95); });
   player.shieldMesh.visible = player.shield > 0;
   if (player.shield > 0) { player.shieldMesh.rotation.y = t; player.shieldMesh.material.opacity = 0.14 + Math.sin(t * 6) * 0.04; }

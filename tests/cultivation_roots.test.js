@@ -70,3 +70,19 @@ test('purer roots have higher potency', async () => {
   const pot = [1, 2, 3, 4, 5].map(n => R.TIERS[n].potency);
   assert.deepEqual([...pot].sort((a, b) => b - a), pot);
 });
+
+test('techniques are held: left click gathers, Q charges, right click gathers, steers or goes off at once', async () => {
+  const [, R, K] = await load();
+  for (const r of R.allRoots()) {
+    const [p, s, u] = K.kitFor(r).slots;
+    assert.equal(p.channel, 'gather', r.join('+')); assert.equal(u.channel, 'charge', r.join('+'));
+    assert.ok(['gather', 'steer', 'instant'].includes(s.channel), r.join('+'));
+    assert.ok(K.CHANNELS[s.channel]);
+  }
+  const sec = r => K.kitFor(r).slots[1].channel;
+  assert.equal(sec(['fire']), 'instant');            // Phoenix Dash
+  assert.equal(sec(['earth']), 'instant');           // Stone Skin
+  assert.equal(sec(['earth', 'water']), 'steer');    // Swamp
+  assert.equal(sec(['wood', 'fire', 'earth']), 'steer'); // Three Talents Array
+  assert.equal(sec(['metal']), 'gather');            // Sword Fan
+});

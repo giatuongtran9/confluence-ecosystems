@@ -310,6 +310,26 @@ function fiveKit() {
   };
 }
 
+// How each technique is held. Left click always gathers (tap for a quick shot, hold to grow it, let go to loose it);
+// Q always charges. Right click is read from what the technique does: dashes, shields and guardians go off at once,
+// fields on the ground are steered with the aim while the button is held, everything else gathers like left click.
+export const CHANNELS = {
+  gather: 'Hold to gather, let go to loose it bigger',
+  steer: 'Hold to steer it with your aim and keep it alive',
+  charge: 'Hold to charge; at full it goes off by itself',
+  instant: 'Goes off at once',
+};
+export function channelOf(slot, def) {
+  if (slot === 'primary') return 'gather';
+  if (slot === 'ultimate') return 'charge';
+  const used = new Set(), api = { pos: { x: 0, z: 0 }, dir: { x: 0, z: -1, y: 0 }, target: { x: 0, z: -8 }, potency: 1,
+    after: (t, fn) => fn(api), heal() {}, flash() {}, shake() {}, nearest: () => null, nearestN: () => [] };
+  for (const n of ['projectile', 'explode', 'zone', 'wave', 'strike', 'line', 'dash', 'shield', 'orbiters', 'summon']) api[n] = () => { used.add(n); };
+  def.cast(api, {});
+  if (used.has('dash') || used.has('shield') || used.has('orbiters')) return 'instant';
+  return used.has('zone') ? 'steer' : 'gather';
+}
+
 // Kit for any combination of phases, with the slot keys and a stable identity.
 export function kitFor(els) {
   const roots = sortRoots(els), key = rootKey(roots);
@@ -319,7 +339,7 @@ export function kitFor(els) {
   else if (roots.length === 3) kit = tripleKit(roots);
   else if (roots.length === 4) kit = quadKit(roots);
   else kit = fiveKit();
-  return { key, roots, ...kit, slots: ['primary', 'secondary', 'ultimate'].map(slot => ({ slot, input: { primary: 'LMB', secondary: 'RMB', ultimate: 'Q' }[slot], ...kit[slot], qi: kit[slot].qi || 0 })) };
+  return { key, roots, ...kit, slots: ['primary', 'secondary', 'ultimate'].map(slot => ({ slot, input: { primary: 'LMB', secondary: 'RMB', ultimate: 'Q' }[slot], ...kit[slot], qi: kit[slot].qi || 0, channel: channelOf(slot, kit[slot]) })) };
 }
 
 export const DUAL_KEYS = Object.keys(DUAL_BY_KEY);
