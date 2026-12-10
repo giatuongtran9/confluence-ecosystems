@@ -29,6 +29,10 @@ A second, separate game lives in `cultivation/`: a third-person cultivation sand
 - Fewer roots are purer: potency runs from ×1.5 (heavenly) down to ×0.9 (five-phase).
 - Two modes: **Wander the Valley** (a sandbox with practice dummies) and **Beast Tide** (endless waves).
 
+| A charged Fire meteor breaks the sect gate | Water freezes the burning field |
+| --- | --- |
+| ![Fire meteor breaking the gate](cultivation/screenshots/destruction.png) | ![Frost whirlpool over burning grass](cultivation/screenshots/frost.png) |
+
 | Path | Purpose |
 | --- | --- |
 | `cultivation/src/elements.js` | The five phases, both cycles and the reaction table (no Three.js) |
