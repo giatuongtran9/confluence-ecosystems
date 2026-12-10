@@ -6,7 +6,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { Particles, Transients, formationTexture, spinTexture, GEO, hdr } from './vfx.js';
 import { createPlayer, setPlayerRoots, updatePlayerVisuals, createEnemy, updateEnemy, ARENA_RADIUS } from './actors.js';
-import { World, WATER } from './world.js';
+import { World, WATER, SUN_DIR, FOG_COLOR, skyMaterial } from './world.js';
 import { Combat } from './combat.js';
 import { UI } from './ui.js';
 import { kitFor } from './kits.js';
@@ -21,23 +21,29 @@ class Game {
     const renderer = this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(innerWidth, innerHeight);
     renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.95;
     document.getElementById('app').appendChild(renderer.domElement);
 
     const scene = this.scene = new THREE.Scene();
-    scene.fog = new THREE.Fog(0xdfe2d2, 70, 290);
-    this.camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 900);
-    this.composer = new EffectComposer(renderer);
+    scene.fog = new THREE.FogExp2(FOG_COLOR, 0.0029);
+    this.camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 3000);
+    // Multisampled HDR target so edges stay smooth through the post-processing.
+    this.composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: 4 }));
     this.composer.addPass(new RenderPass(scene, this.camera));
     this.bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.45, 0.45, 1.0);
     this.composer.addPass(this.bloom); this.composer.addPass(new OutputPass());
 
-    scene.add(new THREE.HemisphereLight(0xdcebf5, 0x6b6a48, 1.25));
-    const sun = this.sun = new THREE.DirectionalLight(0xfff0d6, 2.5); sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -45, right: 45, top: 45, bottom: -45, near: 1, far: 160 }); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.04;
+    // Light: the sky itself (as an environment map) for soft fill and reflections, plus the sun.
+    const pmrem = new THREE.PMREMGenerator(renderer), skyScene = new THREE.Scene();
+    skyScene.add(new THREE.Mesh(new THREE.SphereGeometry(100, 32, 16), skyMaterial()));
+    scene.environment = pmrem.fromScene(skyScene, 0.02).texture; scene.environmentIntensity = 0.85;
+    scene.add(new THREE.HemisphereLight(0xcfe0ee, 0x4d5536, 0.35));
+    const sun = this.sun = new THREE.DirectionalLight(0xfff1dc, 3.2); sun.castShadow = true;
+    sun.shadow.mapSize.set(4096, 4096); Object.assign(sun.shadow.camera, { left: -55, right: 55, top: 55, bottom: -55, near: 1, far: 220 });
+    sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.05; sun.shadow.radius = 2.5;
     scene.add(sun, sun.target);
 
-    this.world = new World(scene);
+    this.world = new World(scene, renderer);
     this.particles = new Particles(scene); this.transients = new Transients(scene);
     this.particles.ground = this.transients.ground = (x, z) => this.world.floorAt(x, z);
     this.player = createPlayer(scene);
@@ -56,7 +62,7 @@ class Game {
     this.chargeRings = [];
     this.setRoots(['fire']);
     this.player.pos.set(0, this.world.floorAt(0, 6), 6);
-    this.bindInput(); this.resize();
+    this.quality = 0; this.bindInput(); this.resize();
     addEventListener('resize', () => this.resize());
     this.ui.showSelect(false);
     this.last = performance.now();
@@ -86,6 +92,7 @@ class Game {
     this.stats = { kills: 0, reactions: 0, damage: 0, dps: 0 }; this.dpsWindow = [];
     if (mode === 'sandbox') for (const [x, z] of [[-6, -4], [6, -4], [-11, -11], [11, -11], [0, -9]]) this.addEnemy('dummy', x, z);
     this.ui.hideSelect(); this.paused = false; this.lock();
+    if (this.autoQ === undefined) this.autoQ = { t: 0, n: 0, sum: 0, k: 0 };
     this.ui.toast(mode === 'sandbox' ? 'The valley is yours. Break it, burn it, grow it back.' : 'Beast Tide: survive the waves');
   }
   resume(roots) {
@@ -114,6 +121,7 @@ class Game {
       if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') this.dodge();
       if (e.code === 'KeyV') { this.firstPerson = !this.firstPerson; this.player.firstPerson = this.firstPerson; }
       if (e.code === 'KeyR') { this.world.reset(); this.ui.toast('The valley mends itself'); }
+      if (e.code === 'KeyG') { this.autoQ = null; this.setQuality((this.quality + 1) % 3, true); }
     });
     addEventListener('keyup', e => { I.keys.delete(e.code); if (e.code === 'KeyQ') this.endCharge(true); });
     addEventListener('blur', () => { I.keys.clear(); I.lmb = I.rmb = false; this.endCharge(false); });
@@ -138,7 +146,7 @@ class Game {
     if (this.cooldowns[slot] > 0) return false;
     if (p.qi < s.qi) { if (pressed) this.ui.toast('Not enough qi'); return false; }
     p.qi -= s.qi; this.cooldowns[slot] = s.cd;
-    s.cast(mult === 1 ? this.combat.api : this.scaledApi(mult), this.kitState);
+    s.cast(mult === 1 ? this.combat.api : this.scaledApi(mult), this.kitState); p.castT = 0.35;
     if (slot !== 'primary') this.particles.burst(p.pos, this.kit.roots.map(e => ELEMENTS[e].color), 16, 4, { y: p.pos.y + 1.2, abs: true, up: 0.6, size: 0.6 });
     return true;
   }
@@ -345,19 +353,38 @@ class Game {
   frame() {
     const now = performance.now(), dt = Math.min(0.05, (now - this.last) / 1000); this.last = now;
     if (!this.paused) this.update(dt); else this.updateAim();
+    this.autoQuality(dt);
     const t = now / 1000;
-    updatePlayerVisuals(this.player, t);
+    updatePlayerVisuals(this.player, t, this.paused ? 0 : dt);
     this.particles.update(this.paused ? 0 : dt); this.transients.update(this.paused ? 0 : dt);
     this.shakeAmt = Math.max(0, this.shakeAmt - dt * 2.5);
     const sh = this.shakeAmt * this.shakeAmt * 0.5;
     this.camera.position.copy(this.camPos).add(V.set((Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh));
     this.camera.lookAt(this.camPos.clone().add(this.camFwd));
     const p = this.player.pos;
-    this.sun.position.set(p.x - 30, p.y + 55, p.z - 45); this.sun.target.position.set(p.x, p.y, p.z);
+    this.sun.position.set(p.x + SUN_DIR.x * 110, p.y + SUN_DIR.y * 110, p.z + SUN_DIR.z * 110); this.sun.target.position.set(p.x, p.y, p.z);
     this.ui.update(this.paused ? 0 : dt);
     this.composer.render();
   }
 
+  // Graphics quality: resolution, shadow detail and how far grass is drawn.
+  setQuality(q, announce = false) {
+    const Q = [{ pr: Math.min(devicePixelRatio, 2), sh: 4096, far: 92 }, { pr: 1, sh: 2048, far: 70 }, { pr: 0.75, sh: 1024, far: 45 }][q];
+    this.quality = q;
+    this.renderer.setPixelRatio(Q.pr); this.composer.setPixelRatio(Q.pr);
+    this.sun.shadow.mapSize.set(Q.sh, Q.sh); if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; }
+    this.world.grassFar.value = Q.far;
+    this.resize();
+    if (announce) this.ui.toast(`Graphics: ${['High', 'Medium', 'Low'][q]} · press G to change`);
+  }
+  // Step quality down once or twice if the first seconds of play run slowly.
+  autoQuality(dt) {
+    const a = this.autoQ; if (!a || this.paused) return;
+    a.t += dt; a.n++;
+    if (a.t < 1) { a.sum = 0; a.k = 0; return; }
+    a.sum += dt; a.k++;
+    if (a.t > 4) { if (a.sum / a.k > 1 / 32 && this.quality < 2) { this.setQuality(this.quality + 1, true); this.autoQ = { t: 0, n: 0, sum: 0, k: 0 }; } else this.autoQ = null; }
+  }
   resize() {
     const w = innerWidth, h = innerHeight;
     this.renderer.setSize(w, h); this.composer.setSize(w, h); this.bloom.setSize(w, h);

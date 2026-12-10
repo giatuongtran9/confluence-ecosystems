@@ -23,7 +23,7 @@ export class UI {
           <div class="slots"></div>
         </div>
         <div class="crosshair"><i></i></div>
-        <div class="hud-help"><b>WASD</b> move · <b>Space</b> jump ×2 · <b>Shift</b> dash · <b>LMB</b> <b>RMB</b> techniques · hold <b>Q</b> to charge · <b>V</b> view · <b>R</b> mend the valley · <b>Tab</b>/<b>Esc</b> roots</div>
+        <div class="hud-help"><b>WASD</b> move · <b>Space</b> jump ×2 · <b>Shift</b> dash · <b>LMB</b> <b>RMB</b> techniques · hold <b>Q</b> to charge · <b>V</b> view · <b>R</b> mend the valley · <b>G</b> graphics · <b>Tab</b>/<b>Esc</b> roots</div>
       </div>
       <div id="nums"></div>
       <div id="flash"></div>

@@ -1,6 +1,8 @@
 // Visual effects: a pooled additive particle field, short-lived meshes (shockwaves, spikes, flashes),
 // a procedurally drawn formation-circle texture, and the meshes for every projectile style.
 import * as THREE from 'three';
+import { rockTextures } from './textures.js';
+import { boulderGeometry } from './shapes.js';
 
 const tmpColor = new THREE.Color();
 export const hdr = (hex, k = 2.2) => new THREE.Color(hex).multiplyScalar(k);
@@ -165,6 +167,22 @@ export function solidMat(hex, emissive = 0, ek = 0.6) {
   return matCache.get(key);
 }
 
+// Real rock for earth and fire: lumpy stone, and stone split by glowing magma.
+let ROCKMAT = null;
+function rockMats() {
+  if (ROCKMAT) return ROCKMAT;
+  const T = rockTextures();
+  ROCKMAT = {
+    geo: boulderGeometry(),
+    stone: new THREE.MeshStandardMaterial({ map: T.map, color: 0xb8ab98, roughness: 0.95 }),
+    magma: new THREE.MeshStandardMaterial({ map: T.map, color: 0x6a5a50, roughness: 0.9, emissive: 0xffffff, emissiveMap: T.emi, emissiveIntensity: 3.2 }),
+    column: new THREE.CylinderGeometry(1, 1.15, 1, 9, 4),
+  };
+  const p = ROCKMAT.column.attributes.position;
+  for (let i = 0; i < p.count; i++) { const k = 1 + (Math.sin(i * 12.9898) * 43758.5453 % 1) * 0.12; p.setX(i, p.getX(i) * k); p.setZ(i, p.getZ(i) * k); }
+  ROCKMAT.column.computeVertexNormals();
+  return ROCKMAT;
+}
 const G = {
   sphere: new THREE.SphereGeometry(1, 16, 12), ico: new THREE.IcosahedronGeometry(1, 0), dode: new THREE.DodecahedronGeometry(1, 0),
   oct: new THREE.OctahedronGeometry(1, 0), box: new THREE.BoxGeometry(1, 1, 1), cone: new THREE.ConeGeometry(1, 1, 7), cyl: new THREE.CylinderGeometry(1, 1, 1, 12),
@@ -229,8 +247,8 @@ export function projectileMesh(style, color, size = 1) {
     case 'orb': core = add(G.sphere, glowMat(color, 1.9), 0.3, 0.3, 0.3); break;
     case 'fireball': core = add(G.sphere, glowMat(0xfff0c0, 3), 0.24, 0.24, 0.24); add(G.sphere, glowMat(color, 2.2, 0.55), 0.42, 0.42, 0.42); break;
     case 'ember': core = add(G.sphere, glowMat(color, 3), 0.13, 0.13, 0.13); break;
-    case 'rock': core = add(G.dode, solidMat(color, color, 0.25), 0.42, 0.42, 0.42); core.castShadow = true; break;
-    case 'lava': core = add(G.dode, glowMat(0xff7a2a, 1.6), 0.36, 0.36, 0.36); add(G.dode, solidMat(0x2a1a14), 0.3, 0.42, 0.33); break;
+    case 'rock': core = add(rockMats().geo, rockMats().stone, 0.9, 0.75, 0.85); core.castShadow = true; break;
+    case 'lava': core = add(rockMats().geo, rockMats().magma, 0.8, 0.7, 0.8); add(G.sphere, glowMat(0xff7a2a, 1.4, 0.35), 0.48, 0.48, 0.48); break;
     case 'shard': core = add(G.oct, glowMat(color, 2.2), 0.12, 0.12, 0.5); break;
     case 'seed': core = add(G.sphere, glowMat(color, 1.8), 0.22, 0.2, 0.28); break;
     case 'chaos': core = add(G.sphere, glowMat(0xffffff, 3), 0.32, 0.32, 0.32); add(G.ico, glowMat(0x9a7aff, 2, 0.5), 0.55, 0.55, 0.55); break;
@@ -249,8 +267,8 @@ export function strikeMesh(style, color) {
       add(G.box, glowMat(color, 2.2), 0.7, 7, 0.18, 3.5); add(G.oct, glowMat(color, 2.2), 0.35, 1.2, 0.09, -0.4);
       add(G.box, glowMat(color, 1.2), 2.6, 0.35, 0.4, 7.2); add(G.box, glowMat(0x445566, 1), 0.3, 1.6, 0.3, 8.2); break;
     case 'moltenSword': add(G.box, glowMat(color, 2.4), 0.18, 1.9, 0.05, 0.95); add(G.box, glowMat(color, 1.2), 0.6, 0.09, 0.1, 1.95); break;
-    case 'meteor': add(G.dode, solidMat(0x2a1a14, 0xff5a1a, 1.2), 1.7, 1.7, 1.7); add(G.sphere, glowMat(0xff7a2a, 1.6, 0.45), 2.3, 2.3, 2.3); break;
-    case 'pillar': add(G.cyl, solidMat(0x3a3530, color, 0.8), 0.7, 5, 0.7, 2.5); add(G.cyl, glowMat(color, 2.2), 0.75, 0.25, 0.75, 4.4); add(G.cyl, glowMat(color, 2.2), 0.75, 0.25, 0.75, 0.8); break;
+    case 'meteor': add(rockMats().geo, rockMats().magma, 3.6, 3.2, 3.4); add(G.sphere, glowMat(0xff7a2a, 1.5, 0.3), 2.4, 2.4, 2.4); break;
+    case 'pillar': add(rockMats().column, rockMats().stone, 0.75, 5, 0.75, 2.5); add(rockMats().geo, rockMats().stone, 1.7, 0.9, 1.6, 5.0); add(G.cyl, glowMat(color, 1.6, 0.6), 0.8, 0.12, 0.8, 1.6); break;
     case 'orbFall': add(G.sphere, glowMat(color, 2.6), 0.8, 0.8, 0.8); break;
     default: add(G.sphere, glowMat(color, 2), 1, 1, 1);
   }
