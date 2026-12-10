@@ -1,0 +1,72 @@
+'use strict';
+// Spirit Root Trial: every combination of the five phases has a full kit, and the reaction rules hold.
+const test = require('node:test'), assert = require('node:assert/strict');
+const load = () => Promise.all(['elements', 'roots', 'kits'].map(m => import(`../cultivation/src/${m}.js`)));
+
+// A stand-in for the combat api that records every primitive a technique asks for.
+function mockApi() {
+  const calls = [], rec = name => o => { calls.push([name, o]); for (const k of ['onEnd', 'onImpact', 'onHit']) if (typeof o?.[k] === 'function') o[k](api, { x: 1, z: 1 }); if (name === 'summon') o.act(api, { pos: { x: 0, z: 0 } }); };
+  const api = { pos: { x: 0, z: 0 }, dir: { x: 0, z: -1 }, target: { x: 0, z: -8 }, potency: 1, calls,
+    after: (t, fn) => { calls.push(['after', t]); fn(api); }, heal: () => {}, flash: () => {}, shake: () => {},
+    nearest: () => ({ pos: { x: 2, z: 2 } }), nearestN: () => [{ pos: { x: 2, z: 2 } }] };
+  for (const n of ['projectile', 'explode', 'zone', 'wave', 'strike', 'line', 'dash', 'shield', 'orbiters', 'summon']) api[n] = rec(n);
+  return api;
+}
+
+test('there are 31 spirit roots: 5 heavenly, 10 dual, 10 triple, 5 quad, 1 five-phase', async () => {
+  const [, R] = await load(), roots = R.allRoots();
+  assert.equal(roots.length, 31);
+  assert.deepEqual([1, 2, 3, 4, 5].map(n => roots.filter(r => r.length === n).length), [5, 10, 10, 5, 1]);
+  assert.equal(new Set(roots.map(R.rootKey)).size, 31);
+});
+
+test('every root has a primary, secondary and ultimate that cast without errors', async () => {
+  const [, R, K] = await load();
+  for (const r of R.allRoots()) {
+    const kit = K.kitFor(r);
+    assert.ok(kit.title && kit.motto, `${r} has a title`);
+    assert.deepEqual(kit.slots.map(s => s.input), ['LMB', 'RMB', 'Q']);
+    const state = {};
+    for (const s of kit.slots) {
+      assert.ok(s.name && s.desc && s.cd > 0, `${r} ${s.slot} is described`);
+      for (let i = 0; i < 6; i++) { const api = mockApi(); s.cast(api, state); assert.ok(api.calls.length > 0, `${r} ${s.slot} does something`); }
+    }
+  }
+});
+
+test('all ten dual roots are hand-built and every triple has its own name', async () => {
+  const [, R, K] = await load();
+  assert.equal(K.DUAL_KEYS.length, 10);
+  for (const r of R.allRoots().filter(x => x.length === 2)) assert.ok(K.DUAL_KEYS.includes(R.rootKey(r)), r.join('+'));
+  const triples = R.allRoots().filter(x => x.length === 3).map(r => K.kitFor(r).title);
+  assert.equal(new Set(triples).size, 10);
+});
+
+test('each pair of phases reacts in exactly one direction, following the two cycles', async () => {
+  const [E] = await load();
+  let gen = 0, over = 0;
+  for (const a of E.ORDER) for (const b of E.ORDER) {
+    if (a >= b) continue;
+    const ab = E.reactionOf(a, b), ba = E.reactionOf(b, a);
+    assert.ok(!!ab !== !!ba, `${a}/${b}`);
+    const r = ab || ba; r.kind === 'generate' ? gen++ : over++;
+  }
+  assert.deepEqual([gen, over], [5, 5]);
+  assert.equal(E.reactionOf('fire', 'water').name, 'Steam Burst'); // water hitting a burning enemy
+  assert.equal(E.reactionOf('wood', 'fire').name, 'Wildfire');
+});
+
+test('reactionOrder chains every consecutive pair into a reaction', async () => {
+  const [E, R] = await load();
+  for (const r of R.allRoots().filter(x => x.length > 1)) {
+    const o = E.reactionOrder(r);
+    assert.equal(o.length, r.length);
+    for (let i = 1; i < o.length; i++) assert.ok(E.reactionOf(o[i - 1], o[i]), `${o.join('>')}`);
+  }
+});
+
+test('purer roots have higher potency', async () => {
+  const [, R] = await load();
+  const pot = [1, 2, 3, 4, 5].map(n => R.TIERS[n].potency);
+  assert.deepEqual([...pot].sort((a, b) => b - a), pot);
+});

@@ -15,6 +15,25 @@ npm run build     # production build in dist/ (Vite bundle + a copy of assets/)
 npm run preview   # serve dist/
 ```
 
+## Spirit Root Trial (Three.js)
+
+A second, separate game lives in `cultivation/`: a top-down cultivation action arena built with [Three.js](https://threejs.org). In development it runs at http://localhost:5173/cultivation/, and the build publishes it to `dist/cultivation/`.
+
+- Awaken **one to five spirit roots** (金 Metal, 木 Wood, 水 Water, 火 Fire, 土 Earth): all 31 combinations are playable.
+- Every root has three techniques: **left click** (primary), **right click** (secondary) and **Q** (ultimate). Move with WASD; Esc reopens the root screen.
+- **Heavenly roots** (one phase) and **dual roots** have hand-built kits. Generating pairs (相生) restore qi on reactions; overcoming pairs (相克) hit harder. **Triple, quad and five-phase roots** compose their kits from their phases: Three Talents formations, the Four Symbols, and Primordial Chaos.
+- Hits leave an element **mark**. A hit of another phase on a marked enemy sets off one of ten **reactions** (Wildfire, Magma, Ore Vein, Frost Edge, Bloom, Steam Burst, Felling, Uproot, Mudslide, Molten). Every pair of phases reacts in exactly one direction, so multi-root kits react with themselves.
+- Fewer roots are purer: potency runs from ×1.5 (heavenly) down to ×0.9 (five-phase).
+- Two modes: **Beast Tide** (endless waves) and **Training Grounds** (unkillable dummies with a DPS readout).
+
+| Path | Purpose |
+| --- | --- |
+| `cultivation/src/elements.js` | The five phases, both cycles and the reaction table (no Three.js) |
+| `cultivation/src/roots.js` | The 31 roots, tiers and passives (no Three.js) |
+| `cultivation/src/kits.js` | Every technique, written against the combat `api` (no Three.js) |
+| `cultivation/src/combat.js` | Projectiles, explosions, zones, waves, strikes, dashes, shields, orbiters, summons; hits and reactions |
+| `cultivation/src/actors.js`, `vfx.js`, `ui.js`, `main.js` | Player and beasts, particles and effect meshes, the DOM interface, the renderer and game loop |
+
 ## Repository layout
 
 | Path | Purpose |
