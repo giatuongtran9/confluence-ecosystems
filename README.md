@@ -24,7 +24,15 @@ A second, separate game lives in `cultivation/`: a third-person cultivation sand
   - **Left click gathers.** Tap for a quick shot, or hold and qi gathers into an orb in your hand, with motes of your phases circling it and the ground's grass, earth, water or embers drawn up to it. Let go to loose it, up to ×2.5 damage and almost twice the size.
   - **Right click** goes three ways, read from what the technique does: fields on the ground (rain, swamp, root snares, the formation arrays, the geyser, lava) are **steered** with your aim while you hold, joined to your hand by a thread of qi and kept alive as long as your qi lasts (up to 6s more); dashes, shields and guardians go off at once; the rest gather like left click.
   - **Q charges.** Formation circles gather in the sky over the target, one per stage, with a column of light reaching down; at full charge, held a moment longer, it goes off by itself, for up to ×1.6 damage and a wider reach.
-- Controls: mouse to look, WASD to move, **Space** to jump (twice for a double jump), **Shift** to dash, **V** for first person, **R** to mend the valley, **G** to cycle graphics quality (High, Medium, Low; it also steps down on its own if the frame rate drops), **Tab** or **Esc** for the root screen.
+- **Great techniques reshape the valley.** Each heavenly root's Q, and the five-phase root's, works at the scale of the whole valley rather than one fight:
+  - **Metal, Heaven-Splitting Sword Qi:** a blade of light seventy metres long falls along your aim and cuts a trench through the ground; walls, halls and trees it crosses are split in two along the line.
+  - **Wood, Jianmu, the Sky-Ladder Tree:** a thirty-metre world tree bursts from the ground, heaving the earth into root ridges, sending out vines that bind, making the meadow bloom, and healing and shielding you; it sinks back after 22 seconds.
+  - **Water, Coiling Dragon Waterspout:** a waterspout follows your aim for eight seconds, tearing up to 260 pieces of buildings loose and carrying them round and up, then flings them all outward.
+  - **Fire, Great Sun Descends:** a small sun forms high over the target and falls, leaving a deep crater, a burning field, lava and a column of smoke.
+  - **Earth, Mountain-Moving Art:** the ground under the target, and everything standing on it, is torn out as a mesa, lifted into the sky and thrown to wherever you aim, where it lands as a hill.
+  - **Five-phase, Return to Primordial Chaos:** the sky dims, five cracks of the five phases split the ground, everything within 36 metres is lifted into a vortex and drawn into a core, which then bursts.
+  - They always land at least 13 to 26 metres out, so a tree or wall in your line of aim does not bring them down on you.
+- Controls: mouse to look, WASD to move, **Space** to jump (twice for a double jump), **Shift** to dash, **V** for first person, **R** to mend the valley (everything broken flies back and the ground smooths, like the destruction played backwards), **G** to cycle graphics quality (High, Medium, Low; it also steps down on its own if the frame rate drops), **Tab** or **Esc** for the root screen.
 - **The valley is destructible.** Halls, the pagoda, the gate, houses, walls, lanterns and trees are built from pieces that break off, topple when what holds them up is gone, and fly as rubble that hurts beasts. Big blasts leave craters.
 - **The valley reacts to the elements.** Fire sets the grass alight, and the blaze spreads and chars timber. Water puts it out and frosts the grass. Wood grows burnt ground back and makes the meadow bloom. Burning grass hurts you unless Fire is one of your roots.
 - **Heavenly roots** (one phase) and **dual roots** have hand-built kits. Generating pairs (相生) restore qi on reactions; overcoming pairs (相克) hit harder. **Triple, quad and five-phase roots** compose their kits from their phases: Three Talents formations, the Four Symbols, and Primordial Chaos.
@@ -43,12 +51,21 @@ A second, separate game lives in `cultivation/`: a third-person cultivation sand
 | --- | --- | --- |
 | ![A fireball gathering in the cultivator's hand](cultivation/screenshots/gather.png) | ![A thread of qi leading a swamp across the field](cultivation/screenshots/steer.png) | ![Formation circles stacked over the target with a column of light](cultivation/screenshots/charge.png) |
 
+| Metal: the sword qi's trench through the gate | Earth: the gate lifted on a torn-out mesa | Water: the waterspout tears the gate apart |
+| --- | --- | --- |
+| ![A long trench cut along the path through the broken gate](cultivation/screenshots/great-cleave.jpg) | ![A mesa of rock with the gate on top hanging in the sky](cultivation/screenshots/great-uplift.jpg) | ![A tall waterspout carrying pieces of the gate](cultivation/screenshots/great-spout.jpg) |
+
+| Fire: the sun lands | Wood: the world tree | Five phases: the valley drawn into chaos | R: the valley mends |
+| --- | --- | --- | --- |
+| ![A red dome of fire over the sect gate](cultivation/screenshots/great-sun.jpg) | ![A huge tree grown in the middle of the valley](cultivation/screenshots/great-tree.jpg) | ![Buildings lifted into a swirling cloud of pieces](cultivation/screenshots/great-chaos.jpg) | ![Pieces flying back into place](cultivation/screenshots/mend.jpg) |
+
 | Path | Purpose |
 | --- | --- |
 | `cultivation/src/elements.js` | The five phases, both cycles and the reaction table (no Three.js) |
 | `cultivation/src/roots.js` | The 31 roots, tiers and passives (no Three.js) |
 | `cultivation/src/kits.js` | Every technique, written against the combat `api` (no Three.js) |
-| `cultivation/src/world.js` | Terrain and craters, the grass field and its fire, frost and growth, the valley's buildings as breakable pieces with support and debris physics |
+| `cultivation/src/world.js` | Terrain and craters, the grass field and its fire, frost and growth, the valley's buildings as breakable pieces with support and debris physics; terrain sculpting, cutting pieces in two, and the mend |
+| `cultivation/src/great.js` | The valley-scale great techniques: sword qi, world tree, waterspout, falling sun, mesa and Primordial Chaos |
 | `cultivation/src/channel.js` | The look of held techniques: the gathering orb, the thread to a steered field, the release |
 | `cultivation/src/textures.js`, `shapes.js` | Procedural surface textures, foliage atlas and creature skins; roof, tree, trunk, boulder and grass-blade geometry |
 | `cultivation/src/combat.js` | Projectiles, explosions, zones, waves, strikes, dashes, shields, orbiters, summons; hits and reactions |

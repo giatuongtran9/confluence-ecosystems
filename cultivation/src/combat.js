@@ -24,7 +24,7 @@ export class Combat {
       get potency() { return g.passive.potency; },
       projectile: o => self.projectile(o), explode: o => self.explode(o), zone: o => self.zone(o), wave: o => self.wave(o),
       strike: o => self.strike(o), line: o => self.line(o), dash: o => self.dash(o), shield: o => self.shield(o),
-      orbiters: o => self.orbiters(o), summon: o => self.summon(o), after: (t, fn) => self.timers.push({ t, fn }),
+      orbiters: o => self.orbiters(o), summon: o => self.summon(o), after: (t, fn) => self.timers.push({ t, fn }), great: o => g.great.cast(o),
       heal: n => g.healPlayer(n), nearest: (p, r) => self.nearestN(p, r, 1)[0] || null, nearestN: (p, r, n) => self.nearestN(p, r, n),
       flash: (c, k) => g.ui.flash(c, k), shake: k => g.shake(k),
     };
@@ -276,9 +276,11 @@ export class Combat {
     const r = o.radius, s = o.style, els = o.els || [], pot = this.g.passive.potency, dmg = (o.dmg || 0) * pot;
     // The land and the buildings take the blast too.
     const gyv = this.gy(at.x, at.z);
-    this.W.blast(new V3(at.x, gyv + 0.7, at.z), r * 1.05, 2 + dmg * 0.08 + (o.kb || 0) * 0.6, { metal: els.includes('metal') });
+    // Ultimate-sized blasts reach further and dig deeper.
+    const huge = dmg >= 60 && r >= 4.5;
+    this.W.blast(new V3(at.x, gyv + 0.7, at.z), r * (huge ? 1.45 : 1.05), 2 + dmg * (huge ? 0.12 : 0.08) + (o.kb || 0) * 0.6, { metal: els.includes('metal') });
     this.W.affect(at.x, at.z, r * 0.9, o.colors && !els.length ? [] : els);
-    if (dmg >= 40 && r >= 3.5 && s !== 'quiet' && !o.noCrater) this.W.crater(at.x, at.z, r * 0.55, Math.min(2.4, 0.35 + dmg / 110) * (els.includes('earth') || s === 'eruption' ? 1.5 : 1));
+    if (dmg >= 40 && r >= 3.5 && s !== 'quiet' && !o.noCrater) this.W.crater(at.x, at.z, r * (huge ? 0.7 : 0.55), Math.min(huge ? 4 : 2.4, 0.35 + dmg / (huge ? 70 : 110)) * (els.includes('earth') || s === 'eruption' ? 1.5 : 1));
     if (s === 'quiet') return;
     if (s === 'chaos') {
       const cols = (o.colors || []).map(e => ELEMENTS[e].color);

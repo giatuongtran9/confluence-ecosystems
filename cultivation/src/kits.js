@@ -32,9 +32,8 @@ const SINGLE = {
       cast: a => a.projectile({ dir: a.dir, style: 'sword', speed: 36, dmg: 14, pierce: 2, range: 24, els: ['metal'] }) },
     secondary: { name: 'Sword Fan', cd: 4, qi: 20, desc: 'Seven swords fan out and cut through everything in their path.',
       cast: a => fan(a.dir, 7, 54).forEach((d, i) => a.projectile({ dir: d, style: 'sword', size: 1.2, speed: 30, dmg: 18, pierce: 99, range: 18, kb: 2, els: ['metal'], delay: Math.abs(i - 3) * 0.03 })) },
-    ultimate: { name: 'Myriad Swords Formation', cd: 14, qi: 50, desc: 'Twelve swords gather around you, then hunt down the nearest enemies one after another.',
-      cast: a => a.orbiters({ count: 12, radius: 2.4, style: 'sword', els: ['metal'], mode: 'launch', hold: 0.8, interval: 0.07,
-        shot: { style: 'sword', size: 1.4, speed: 40, dmg: 42, pierce: 3, range: 30, els: ['metal'] } }) },
+    ultimate: { name: 'Heaven-Splitting Sword Qi', cd: 18, qi: 50, desc: 'A sword of qi a hundred paces long falls along your aim. Halls, trees, beasts and the hill itself are cut in two along the line, and the ground opens in a trench.',
+      cast: a => a.great({ kind: 'cleave', dir: a.dir, length: 70, dmg: 220, width: 1.6, depth: 3.2 }) },
   },
   wood: {
     title: 'Verdant Sage', motto: 'The forest is patient. The forest endures.',
@@ -42,14 +41,8 @@ const SINGLE = {
       cast: a => fan(a.dir, 2, 16).forEach(d => a.projectile({ dir: d, style: 'leaf', speed: 22, dmg: 9, homing: 5, heal: 0.18, range: 22, els: ['wood'] })) },
     secondary: { name: 'Entangling Vines', cd: 5, qi: 20, desc: 'Vines burst from the ground in a line, rooting everything they catch.',
       cast: a => a.line({ dir: a.dir, length: 15, count: 9, interval: 0.045, radius: 1.7, dmg: 16, root: 2, style: 'vine', els: ['wood'] }) },
-    ultimate: { name: 'Spirit Tree Sanctuary', cd: 16, qi: 50, desc: 'Raise a spirit tree for 8s. It heals you while you stand near it and lashes nearby enemies with thorns.',
-      cast: a => {
-        const at = a.target;
-        a.zone({ pos: at, radius: 6, duration: 8, tick: 0.5, dmg: 0, healPlayer: 4, style: 'grove', els: [] });
-        a.summon({ pos: at, style: 'tree', duration: 8, interval: 0.45, act: (api, s) => {
-          for (const e of api.nearestN(s.pos, 10, 3)) api.projectile({ from: s.pos, height: 2.5, toward: e.pos, style: 'thorn', speed: 30, dmg: 20, homing: 8, root: 0.8, range: 14, els: ['wood'] });
-        } });
-      } },
+    ultimate: { name: 'Jianmu, the Sky-Ladder Tree', cd: 20, qi: 50, desc: 'A tree tall enough to climb to heaven bursts up at the target. Its roots heave the land and throw whatever stands on it, beasts are bound and crushed, you are shielded and healed, and the whole meadow flowers.',
+      cast: a => a.great({ kind: 'tree', pos: a.target, dmg: 150, heal: 40, duration: 22 }) },
   },
   water: {
     title: 'Tide Sovereign', motto: 'Water yields, and water wears down mountains.',
@@ -57,12 +50,8 @@ const SINGLE = {
       cast: a => a.projectile({ dir: a.dir, style: 'droplet', speed: 27, dmg: 12, bounce: 2, range: 22, els: ['water'] }) },
     secondary: { name: 'Tidal Wave', cd: 5, qi: 20, desc: 'A wide wave that pushes enemies far back and chills them.',
       cast: a => a.wave({ dir: a.dir, arc: 75, speed: 17, range: 14, dmg: 20, kb: 9, style: 'wave', els: ['water'] }) },
-    ultimate: { name: 'Abyssal Whirlpool', cd: 16, qi: 50, desc: 'A whirlpool drags enemies in for 4s, then freezes everything inside.',
-      cast: a => {
-        const at = a.target;
-        a.zone({ pos: at, radius: 7, duration: 4, tick: 0.25, dmg: 5, pull: 8, style: 'whirlpool', els: ['water'],
-          onEnd: api => api.explode({ pos: at, radius: 7.5, dmg: 60, freeze: 2.2, style: 'frost', els: ['water'], shake: 0.6 }) });
-      } },
+    ultimate: { name: 'Coiling Dragon Waterspout', cd: 20, qi: 50, desc: 'A waterspout rises at the target and follows your aim for 8s, tearing buildings loose and carrying them round and up, dragging beasts in. When it dies it flings everything it holds.',
+      cast: a => a.great({ kind: 'spout', pos: a.target, duration: 8, dmg: 14 }) },
   },
   fire: {
     title: 'Vermilion Flame', motto: 'Burn bright. Burn everything.',
@@ -71,14 +60,8 @@ const SINGLE = {
     secondary: { name: 'Phoenix Dash', cd: 5, qi: 20, desc: 'Dash through enemies, scorching them and leaving a trail of fire.',
       cast: a => a.dash({ dir: a.dir, dist: 9, duration: 0.22, dmg: 26, els: ['fire'], style: 'flame',
         trail: { radius: 1.6, duration: 3, tick: 0.3, dmg: 5, style: 'fire', els: ['fire'] } }) },
-    ultimate: { name: 'Sun-Scorching Meteor', cd: 15, qi: 50, desc: 'Call down a meteor. Its impact scatters embers and leaves the ground burning.',
-      cast: a => {
-        const at = a.target;
-        a.strike({ pos: at, delay: 0.9, radius: 6.5, dmg: 130, kb: 10, style: 'meteor', els: ['fire'], shake: 1.2, onImpact: api => {
-          api.zone({ pos: at, radius: 5, duration: 4, tick: 0.3, dmg: 6, style: 'fire', els: ['fire'] });
-          ring(10).forEach(d => api.projectile({ from: at, dir: d, style: 'ember', speed: 16, dmg: 12, range: 9, els: ['fire'] }));
-        } });
-      } },
+    ultimate: { name: 'Great Sun Descends', cd: 20, qi: 50, desc: 'A small sun forms high over the target, then falls into the valley. Nothing within twenty paces is left standing; the grass burns for fifty, and the crater glows with magma.',
+      cast: a => a.great({ kind: 'sun', pos: a.target, radius: 20, dmg: 280 }) },
   },
   earth: {
     title: 'Mountain Monarch', motto: 'Stand like the mountain. Fall like the avalanche.',
@@ -86,8 +69,8 @@ const SINGLE = {
       cast: a => a.projectile({ dir: a.dir, style: 'rock', size: 1.2, speed: 21, dmg: 22, kb: 6, range: 20, explode: { radius: 1.5, dmg: 8 }, els: ['earth'] }) },
     secondary: { name: 'Stone Skin', cd: 7, qi: 20, desc: 'Gain a stone shield for 5s and blast nearby enemies away.',
       cast: a => { a.shield({ amount: 60, duration: 5, el: 'earth' }); a.wave({ arc: 360, speed: 16, range: 5.5, dmg: 18, kb: 10, style: 'dust', els: ['earth'] }); } },
-    ultimate: { name: 'Rising Peaks', cd: 15, qi: 50, desc: 'Three rings of stone spikes ripple outward, stunning everything they touch.',
-      cast: a => [0, 0.35, 0.7].forEach(t => a.after(t, api => api.wave({ arc: 360, speed: 14, range: 13, dmg: 40, stun: 1.2, kb: 3, style: 'spikes', els: ['earth'], shake: 0.5 }))) },
+    ultimate: { name: 'Mountain-Moving Art', cd: 18, qi: 50, desc: 'Tear the land at the target out of the ground, with every hall and tree on it, and raise it into the sky. Aim while it rises: it flies there and comes down as a new hill.',
+      cast: a => a.great({ kind: 'uplift', pos: a.target, radius: 9, dmg: 200 }) },
   },
 };
 
@@ -297,16 +280,8 @@ function fiveKit() {
       } },
     secondary: { name: 'Five Phases Wheel', cd: 6, qi: 25, desc: 'A spinning pentagram for 5s that pulls enemies in and pulses all five phases in generating order.',
       cast: a => a.zone({ pos: a.target, radius: 5.2, duration: 5, tick: 0.3, dmg: 8, pull: 1.8, cycle: order, style: 'array', sides: 5, els: order }) },
-    ultimate: { name: 'Return to Primordial Chaos', cd: 18, qi: 60, desc: 'Five phase orbs spiral out and strike the cursor one after another, then collapse into a chaos detonation.',
-      cast: a => {
-        const at = a.target;
-        a.flash(0xffffff, 0.15);
-        order.forEach((el, i) => a.strike({ pos: add(at, ring(5)[i], 2), delay: 0.5 + i * 0.22, radius: 4.5, dmg: 34, style: 'orbFall', color: ELEMENTS[el].color, els: [el], shake: 0.25 }));
-        a.after(0.5 + 5 * 0.22 + 0.25, api => {
-          api.explode({ pos: at, radius: 9.5, dmg: 150, kb: 14, stun: 1.5, style: 'chaos', els: [], colors: order, shake: 1.6 });
-          api.flash(0xffffff, 0.35);
-        });
-      } },
+    ultimate: { name: 'Return to Primordial Chaos', cd: 30, qi: 80, desc: 'The valley comes loose: everything for forty paces rises into a darkening sky, the ground cracks in the five colours, all of it is drawn into one point over the target, and then it bursts.',
+      cast: a => { a.flash(0xffffff, 0.15); a.great({ kind: 'chaos', pos: a.target, radius: 36, dmg: 380 }); } },
   };
 }
 
@@ -324,7 +299,7 @@ export function channelOf(slot, def) {
   if (slot === 'ultimate') return 'charge';
   const used = new Set(), api = { pos: { x: 0, z: 0 }, dir: { x: 0, z: -1, y: 0 }, target: { x: 0, z: -8 }, potency: 1,
     after: (t, fn) => fn(api), heal() {}, flash() {}, shake() {}, nearest: () => null, nearestN: () => [] };
-  for (const n of ['projectile', 'explode', 'zone', 'wave', 'strike', 'line', 'dash', 'shield', 'orbiters', 'summon']) api[n] = () => { used.add(n); };
+  for (const n of ['projectile', 'explode', 'zone', 'wave', 'strike', 'line', 'dash', 'shield', 'orbiters', 'summon', 'great']) api[n] = () => { used.add(n); };
   def.cast(api, {});
   if (used.has('dash') || used.has('shield') || used.has('orbiters')) return 'instant';
   return used.has('zone') ? 'steer' : 'gather';

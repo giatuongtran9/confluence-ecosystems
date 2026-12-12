@@ -11,6 +11,7 @@ import { Combat } from './combat.js';
 import { UI } from './ui.js';
 import { kitFor } from './kits.js';
 import { ChannelFX } from './channel.js';
+import { Great } from './great.js';
 import { describeRoot } from './roots.js';
 import { ELEMENTS, sortRoots } from './elements.js';
 
@@ -55,7 +56,7 @@ class Game {
     this.enemies = [];
     this.ui = new UI(this);
     this.aim3 = { x: 0, y: 0, z: -1 };
-    this.combat = new Combat(this);
+    this.combat = new Combat(this); this.great = new Great(this);
     this.target = { x: 0, z: -8 }; this.targetClamped = { x: 0, z: -8 };
     this.cooldowns = { primary: 0, secondary: 0, ultimate: 0 };
     this.input = { keys: new Set(), lmb: false, rmb: false };
@@ -87,7 +88,7 @@ class Game {
 
   start(mode, roots) {
     for (const e of this.enemies) this.scene.remove(e.mesh);
-    this.enemies = []; this.combat.reset(); this.ui.clearNumbers(); this.endCharge(false); this.cancelHolds();
+    this.enemies = []; this.combat.reset(); this.great.reset(); this.ui.clearNumbers(); this.endCharge(false); this.cancelHolds();
     this.world.reset();
     this.setRoots(roots);
     const p = this.player;
@@ -125,7 +126,7 @@ class Game {
       if (e.code === 'Space') { e.preventDefault(); this.jump(); }
       if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') this.dodge();
       if (e.code === 'KeyV') { this.firstPerson = !this.firstPerson; this.player.firstPerson = this.firstPerson; }
-      if (e.code === 'KeyR') { this.world.reset(); this.ui.toast('The valley mends itself'); }
+      if (e.code === 'KeyR' && !this.world.mending) { this.great.reset(); this.world.beginMend(); this.ui.toast('The valley mends itself'); }
       if (e.code === 'KeyG') { this.autoQ = null; this.setQuality((this.quality + 1) % 3, true); }
     });
     addEventListener('keyup', e => { I.keys.delete(e.code); if (e.code === 'KeyQ') this.endCharge(true); });
@@ -163,7 +164,7 @@ class Game {
       size: size !== 1 ? (o.size || 1) * size : o.size, speed: o.speed && size !== 1 ? o.speed * (1 + (size - 1) * 0.25) : o.speed,
       explode: o.explode && { ...o.explode, dmg: (o.explode.dmg || 0) * m, radius: o.explode.radius * (1 + (size - 1) * 0.6) },
       shot: o.shot && { ...o.shot, dmg: o.shot.dmg * m } });
-    for (const k of ['projectile', 'explode', 'zone', 'wave', 'strike', 'line', 'orbiters']) api[k] = o => base[k](sc(o));
+    for (const k of ['projectile', 'explode', 'zone', 'wave', 'strike', 'line', 'orbiters', 'great']) api[k] = o => base[k](sc(o));
     if (capture) api.zone = o => { const z = base.zone(sc(o)); capture.push(z); return z; };
     api.after = (t, fn) => base.after(t, () => fn(api));
     return api;
@@ -430,7 +431,7 @@ class Game {
     this.updateAim();
     if (!this.player.dead) this.updatePlayer(dt);
     this.updateCharge(dt); this.updateHolds(dt);
-    this.combat.update(dt);
+    this.combat.update(dt); this.great.update(dt); this.world.updateMend(dt);
     this.world.update(dt, { debris: (piece, sp) => this.debrisHit(piece, sp), flame: (x, y, z) => this.flame(x, y, z) });
     for (const e of this.enemies) if (e.alive) updateEnemy(e, dt, this, this.camera);
     this.enemies = this.enemies.filter(e => e.alive);
@@ -498,6 +499,7 @@ class Game {
     this.renderer.setSize(w, h); this.composer.setSize(w, h); this.bloom.setSize(w, h);
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
     this.particles.mat.uniforms.uScale.value = h * this.renderer.getPixelRatio() / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)));
+    this.great?.resize(this.particles.mat.uniforms.uScale.value);
   }
 }
 

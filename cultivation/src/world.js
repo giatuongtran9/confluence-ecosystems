@@ -39,6 +39,8 @@ export const MATS = {
   lamp:    { color: 0xffd9a0, strength: 2,   density: 1 },
 };
 const FOLIAGE = new Set(['pineTier', 'crown', 'bambooLeaves']);
+const SPARE = { box: 700, trunk: 80, cyl: 60 }; // second halves of pieces that are cut in two
+const V3a = new THREE.Vector3(), V3b = new THREE.Vector3();
 
 // --- sky and distant ranges -----------------------------------------------------------------------------------
 // An analytic sky: deep blue overhead fading to a pale haze at the horizon, the sun and its glow, drifting clouds.
@@ -277,6 +279,114 @@ export class World {
   floorAt(x, z) { return Math.max(this.heightAt(x, z), WATER); }
   isWater(x, z) { return this.heightAt(x, z) < WATER - 0.05; }
 
+  // --- shaping the land -------------------------------------------------------------------------------------------
+  // Reshape the height field over a rectangle: fn(x, z, h) returns the new height, or undefined to leave it.
+  // Torn-up ground shows as soil, grass is re-seated, and what stood on it falls or is heaved up.
+  sculpt(x0, z0, x1, z1, fn, { bare = 0.7, heave = true } = {}) {
+    const ix0 = Math.max(0, Math.floor((x0 + HALF) / STEP)), ix1 = Math.min(SEG, Math.ceil((x1 + HALF) / STEP));
+    const iz0 = Math.max(0, Math.floor((z0 + HALF) / STEP)), iz1 = Math.min(SEG, Math.ceil((z1 + HALF) / STEP));
+    for (let iz = iz0; iz <= iz1; iz++) for (let ix = ix0; ix <= ix1; ix++) {
+      const i = iz * (SEG + 1) + ix, h = this.h[i], nh = fn(-HALF + ix * STEP, -HALF + iz * STEP, h);
+      if (nh === undefined || nh === h) continue;
+      if (Math.abs(nh - h) > 0.08) this.dirt[i] = Math.max(this.dirt[i], Math.min(1, Math.abs(nh - h) * 0.8));
+      this.h[i] = nh;
+    }
+    this.refreshTerrain(ix0, ix1, iz0, iz1); this.normalsDirty = true;
+    const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, r = Math.hypot(x1 - x0, z1 - z0) / 2;
+    this.forCells(cx, cz, r, c => {
+      if (!c.ok || c.x < x0 || c.x > x1 || c.z < z0 || c.z > z1) return;
+      const i = Math.round((c.z + HALF) / STEP) * (SEG + 1) + Math.round((c.x + HALF) / STEP);
+      if (this.dirt[i] >= bare && c.state !== 4) this.setCell(c, 4); else this.placeBlades(c);
+    });
+    for (const p of this.piecesNear(cx, cz, r + 1)) {
+      if (p.pos.x < x0 - 1 || p.pos.x > x1 + 1 || p.pos.z < z0 - 1 || p.pos.z > z1 + 1) continue;
+      const g = this.heightAt(p.pos.x, p.pos.z);
+      if (p.state === 'static' && p.grounded) {
+        if (p.bb.min.y > g + 0.15) this.detach(p, new THREE.Vector3(0, 0.5, 0));
+        else if (heave && p.bb.min.y < g - 0.4) this.detach(p, new THREE.Vector3((Math.random() - 0.5) * 3, Math.min(14, (g - p.bb.min.y) * 4), (Math.random() - 0.5) * 3));
+      } else if (p.state === 'sleep') this.wake(p, new THREE.Vector3(0, Math.max(0.5, (g - p.bb.min.y) * 3), 0));
+    }
+  }
+  // Lift a piece out of the world's care (to be moved by a technique), and hand it back to the physics.
+  carry(p) {
+    if (p.state === 'static') { this.detach(p, new THREE.Vector3()); this.dynamic.delete(p); }
+    else if (p.state === 'sleep') this.remove(p);
+    else if (p.state === 'dyn') this.dynamic.delete(p);
+    else return false;
+    p.state = 'carried'; p.vel.set(0, 0, 0); p.ang.set(0, 0, 0);
+    return true;
+  }
+  drop(p, vel, spin = 2) {
+    if (p.state !== 'carried') return;
+    p.state = 'dyn'; this.dynamic.add(p); p.vel.copy(vel); p.restT = 0;
+    p.ang.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(spin * 2);
+  }
+  // Cut a piece with a vertical plane through o with horizontal normal n. Boxes, posts and trunks come apart in
+  // two halves that slide away from the cut; anything else simply breaks off. Returns true if it was cut.
+  split(p, o, n, push = 3) {
+    if (p.state !== 'static' && p.state !== 'sleep') return false;
+    const axes = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1)].map(a => a.applyQuaternion(p.quat));
+    let ai = 0; axes.forEach((a, i) => { if (Math.abs(a.dot(n)) > Math.abs(axes[ai].dot(n))) ai = i; });
+    const a = axes[ai], an = a.dot(n), s = V3a.subVectors(p.pos, o).dot(n), L = p.size.getComponent(ai);
+    const side = v => V3b.copy(v).sub(o).dot(n) >= 0 ? 1 : -1, kick = sg => new THREE.Vector3(n.x * sg * push, 1 + Math.random(), n.z * sg * push);
+    if (Math.abs(an) < 0.5 || !this.spare[p.kind] || !this.spare[p.kind].length) {
+      if (p.state === 'static') this.detach(p, kick(side(p.pos))); else this.wake(p, kick(side(p.pos)));
+      return false;
+    }
+    const t = -s / an;
+    if (Math.abs(t) > L / 2 - 0.06) return false;
+    if (p.state === 'static') this.detach(p, new THREE.Vector3()); else this.wake(p, new THREE.Vector3());
+    const la = t + L / 2, lb = L / 2 - t, ca = (t - L / 2) / 2, cb = (t + L / 2) / 2;
+    const e = [0, 0, 0]; e[ai] = 1;
+    const org = p.mesh.geometry.attributes.aOrigin, lay = p.mesh.geometry.attributes.aLayer;
+    // Second half from a spare instance, carrying the same texture placement.
+    const idx = this.spare[p.kind].pop(), size = p.size.clone(); size.setComponent(ai, lb);
+    const q = { ...p, pos: p.pos.clone().addScaledVector(a, cb), quat: p.quat.clone(), size, base: p.base.clone(), idx, home: p.home || p,
+      supporters: new Set(), supports: new Set(), vel: new THREE.Vector3(), ang: new THREE.Vector3(), bb: new THREE.Box3(), keys: [], spawned: true };
+    q.mass = p.mass * lb / L; p.mass *= la / L;
+    if (org) { const ox = org.getX(p.idx), oy = org.getY(p.idx), oz = org.getZ(p.idx); org.setXYZ(idx, ox + e[0] * cb, oy + e[1] * cb, oz + e[2] * cb); org.setXYZ(p.idx, ox + e[0] * ca, oy + e[1] * ca, oz + e[2] * ca); org.needsUpdate = true; lay.setX(idx, lay.getX(p.idx)); lay.needsUpdate = true; }
+    p.size.setComponent(ai, la); p.pos.addScaledVector(a, ca);
+    this.updateBB(p); this.updateBB(q); this.pieces.push(q); this.dynamic.add(q);
+    p.vel.copy(kick(side(p.pos))); q.vel.copy(kick(side(q.pos)));
+    p.ang.set(0, 0, 0); q.ang.set(0, 0, 0); p.ang.copy(n).multiplyScalar(side(p.pos) * 0.3); q.ang.copy(n).multiplyScalar(side(q.pos) * 0.3);
+    this.writePiece(p); this.writePiece(q); this.tintPiece(q);
+    return true;
+  }
+  // Mending, played backwards: every piece flies home, the land settles back, then the valley is rebuilt clean.
+  beginMend(time = 1.6) {
+    if (this.mending) return;
+    const base = new Float32Array(this.h.length);
+    for (let iz = 0; iz <= SEG; iz++) for (let ix = 0; ix <= SEG; ix++) base[iz * (SEG + 1) + ix] = baseHeight(-HALF + ix * STEP, -HALF + iz * STEP);
+    let land = 0; for (let i = 0; i < base.length; i++) land = Math.max(land, Math.abs(base[i] - this.h[i]));
+    const moving = [];
+    for (const p of this.pieces) {
+      const home = p.spawned ? p.home : p, far = p.pos.distanceTo(home.pos0);
+      if (!p.spawned && far < 0.01 && p.size.equals(p.size0) && p.char === 0) continue;
+      moving.push({ p, pos: p.pos.clone(), quat: p.quat.clone(), size: p.size.clone(), char: p.char, home, delay: Math.min(0.45, far * 0.012) * Math.random() });
+      if (p.state === 'dyn') this.dynamic.delete(p);
+      p.state = 'mend';
+    }
+    this.mending = { t: 0, time, moving, h0: Float32Array.from(this.h), base, land: land > 0.02 };
+  }
+  updateMend(dt) {
+    const M = this.mending; if (!M) return false;
+    M.t += dt;
+    for (const m of M.moving) {
+      const k = Math.max(0, Math.min(1, (M.t - m.delay) / (M.time - 0.5))), e = k * k * (3 - 2 * k), p = m.p, h = m.home;
+      p.pos.lerpVectors(m.pos, h.pos0, e); p.quat.slerpQuaternions(m.quat, h.quat0, e);
+      if (p.spawned) p.size.copy(m.size).multiplyScalar(1 - e * e); else p.size.lerpVectors(m.size, p.size0, e);
+      this.writePiece(p);
+      if (m.char) { p.char = m.char * (1 - e); this.tintPiece(p); }
+    }
+    if (M.land) {
+      const k = Math.min(1, M.t / M.time), e = k * k * (3 - 2 * k);
+      for (let i = 0; i < this.h.length; i++) this.h[i] = M.h0[i] + (M.base[i] - M.h0[i]) * e;
+      this.refreshTerrain(0, SEG, 0, SEG); this.normalsDirty = true;
+    }
+    if (M.t >= M.time) { this.mending = null; this.reset(true); return true; }
+    return false;
+  }
+
   crater(x, z, r, depth) {
     const ix0 = Math.max(0, Math.floor((x - r + HALF) / STEP)), ix1 = Math.min(SEG, Math.ceil((x + r + HALF) / STEP));
     const iz0 = Math.max(0, Math.floor((z - r + HALF) / STEP)), iz1 = Math.min(SEG, Math.ceil((z + r + HALF) / STEP));
@@ -395,26 +505,39 @@ export class World {
   char(p, k) { p.char = Math.min(0.85, p.char + k); this.tintPiece(p); }
 
   // --- pieces ---------------------------------------------------------------------------------------------------
-  reset() {
+  // Build the valley. Its layout comes from a seeded random stream, so a mend (keep = true) rebuilds the same valley
+  // the pieces were flying home to; a new game draws a new seed.
+  reset(keep = false) {
+    if (!keep || this.seed === undefined) this.seed = (Math.random() * 2 ** 32) >>> 0;
+    const random = Math.random; let a = this.seed;
+    Math.random = () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    try { this.build(); } finally { Math.random = random; }
+  }
+  build() {
     if (this.meshes) for (const m of Object.values(this.meshes)) { this.scene.remove(m); m.dispose(); }
     this.resetTerrain();
-    this.pieces = []; this.hash = new Map(); this.dynamic = new Set(); this.pending = []; this.footprints = []; this.paths = [];
+    this.pieces = []; this.hash = new Map(); this.dynamic = new Set(); this.pending = []; this.footprints = []; this.paths = []; this.spare = {}; this.mending = null;
     buildValley(this);
     this.refreshTerrain(0, SEG, 0, SEG);
     this.meshes = {};
     const kinds = new Map();
     for (const p of this.pieces) { if (!kinds.has(p.kind)) kinds.set(p.kind, []); kinds.get(p.kind).push(p); }
     for (const [kind, list] of kinds) {
-      const geo = this.kindGeo(kind), fol = FOLIAGE.has(kind), n = list.length;
+      // Kinds that can be cut in two keep spare instances for the second halves.
+      const geo = this.kindGeo(kind), fol = FOLIAGE.has(kind), n = list.length, cap = n + (SPARE[kind] || 0);
       if (!fol) {
-        const org = new Float32Array(n * 3); list.forEach((p, i) => { org[i * 3] = p.pos.x; org[i * 3 + 1] = p.pos.y; org[i * 3 + 2] = p.pos.z; });
-        geo.setAttribute('aLayer', new THREE.InstancedBufferAttribute(Float32Array.from(list, p => LAYER[MATS[p.mat].layer || p.mat] ?? 0), 1));
+        const org = new Float32Array(cap * 3); list.forEach((p, i) => { org[i * 3] = p.pos.x; org[i * 3 + 1] = p.pos.y; org[i * 3 + 2] = p.pos.z; });
+        const lay = new Float32Array(cap); list.forEach((p, i) => { lay[i] = LAYER[MATS[p.mat].layer || p.mat] ?? 0; });
+        geo.setAttribute('aLayer', new THREE.InstancedBufferAttribute(lay, 1));
         geo.setAttribute('aOrigin', new THREE.InstancedBufferAttribute(org, 3));
       }
-      const m = new THREE.InstancedMesh(geo, fol ? this.foliageMat : this.pieceMat, n);
+      const m = new THREE.InstancedMesh(geo, fol ? this.foliageMat : this.pieceMat, cap);
       m.castShadow = m.receiveShadow = true;
-      m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3);
+      m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
       list.forEach((p, i) => { p.mesh = m; p.idx = i; this.writePiece(p); this.tintPiece(p); });
+      const hide = new THREE.Matrix4().makeScale(0, 0, 0);
+      this.spare[kind] = [];
+      for (let i = cap - 1; i >= n; i--) { m.setMatrixAt(i, hide); this.spare[kind].push(i); }
       m.computeBoundingSphere(); m.frustumCulled = false; // pieces fly; keep it simple
       this.meshes[kind] = m; this.scene.add(m);
     }
@@ -429,6 +552,7 @@ export class World {
       state: 'static', grounded: false, supporters: new Set(), supports: new Set(), vel: new THREE.Vector3(), ang: new THREE.Vector3(),
       mass: Math.max(0.05, w * h * d * MATS[mat].density), bb: new THREE.Box3(), keys: [], restT: 0, hitCd: 0 };
     if (opts.yaw) p.quat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), opts.yaw);
+    p.pos0 = p.pos.clone(); p.quat0 = p.quat.clone(); p.size0 = p.size.clone();
     if (kind !== 'box') p.mass *= FOLIAGE.has(kind) ? 0.35 : 0.7;
     this.updateBB(p); this.insert(p); this.pieces.push(p);
     return p;

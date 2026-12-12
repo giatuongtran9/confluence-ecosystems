@@ -9,7 +9,7 @@ function mockApi() {
   const api = { pos: { x: 0, z: 0 }, dir: { x: 0, z: -1 }, target: { x: 0, z: -8 }, potency: 1, calls,
     after: (t, fn) => { calls.push(['after', t]); fn(api); }, heal: () => {}, flash: () => {}, shake: () => {},
     nearest: () => ({ pos: { x: 2, z: 2 } }), nearestN: () => [{ pos: { x: 2, z: 2 } }] };
-  for (const n of ['projectile', 'explode', 'zone', 'wave', 'strike', 'line', 'dash', 'shield', 'orbiters', 'summon']) api[n] = rec(n);
+  for (const n of ['projectile', 'explode', 'zone', 'wave', 'strike', 'line', 'dash', 'shield', 'orbiters', 'summon', 'great']) api[n] = rec(n);
   return api;
 }
 
