@@ -24,7 +24,7 @@ export class Combat {
       get potency() { return g.passive.potency; },
       projectile: o => self.projectile(o), explode: o => self.explode(o), zone: o => self.zone(o), wave: o => self.wave(o),
       strike: o => self.strike(o), line: o => self.line(o), dash: o => self.dash(o), shield: o => self.shield(o),
-      orbiters: o => self.orbiters(o), summon: o => self.summon(o), after: (t, fn) => self.timers.push({ t, fn }), great: o => g.great.cast(o),
+      orbiters: o => self.orbiters(o), summon: o => self.summon(o), blink: o => self.blink(o), after: (t, fn) => self.timers.push({ t, fn }), great: o => g.great.cast(o),
       heal: n => g.healPlayer(n), nearest: (p, r) => self.nearestN(p, r, 1)[0] || null, nearestN: (p, r, n) => self.nearestN(p, r, n),
       flash: (c, k) => g.ui.flash(c, k), shake: k => g.shake(k),
     };
@@ -288,6 +288,11 @@ export class Combat {
     this.W.affect(at.x, at.z, r * 0.9, o.colors && !els.length ? [] : els);
     if (dmg >= 40 && r >= 3.5 && s !== 'quiet' && !o.noCrater) this.W.crater(at.x, at.z, r * (huge ? 0.7 : 0.55), Math.min(huge ? 4 : 2.4, 0.35 + dmg / (huge ? 70 : 110)) * (els.includes('earth') || s === 'eruption' ? 1.5 : 1));
     if (s === 'quiet') return;
+    if (s === 'ray') { // a shaft of light straight down from the sky
+      this.fx.pillar(at, col, 40, Math.max(0.14, r * 0.16), 0.3, 1.2); this.fx.groundFlash(at, col, r * 1.2, 0.3); this.fx.shockwave(at, col, r * 1.1, 0.3);
+      P.burst(at, [col, 0xffffff], 10 + r * 6, r * 2, { up: 1.2, size: 0.6, life: 0.4 });
+      return;
+    }
     if (s === 'chaos') {
       const cols = (o.colors || []).map(e => ELEMENTS[e].color);
       cols.forEach((c, i) => this.fx.shockwave(at, c, r * (0.6 + i * 0.1), 0.5 + i * 0.08));
@@ -521,6 +526,17 @@ export class Combat {
     if (d.t <= 0) pl.dash = null;
   }
 
+  // Step from where you are to a point at once (shadow steps, swaps, gates): a burst where you left and where you land.
+  blink(o) {
+    const pl = this.g.player, from = v2(pl.pos.x, pl.pos.z);
+    let to = { x: o.to.x, z: o.to.z }; const d = Math.hypot(to.x, to.z), max = ARENA_RADIUS - 2;
+    if (d > max) to = { x: to.x * max / d, z: to.z * max / d };
+    const col = o.color ?? elColor(o.els);
+    for (const p of [from, to]) { this.fx.shockwave(p, col, 2.2, 0.35); this.pfx.burst(p, [col, 0x101018], 26, 4, { y: this.gy(p.x, p.z) + 1, abs: true, up: 0.8, size: 0.7 }); }
+    pl.pos.x = to.x; pl.pos.z = to.z; pl.pos.y = this.gy(to.x, to.z) + 0.05; pl.vel?.set?.(0, 0, 0); pl.dash = null;
+    pl.invuln = Math.max(pl.invuln, o.invuln ?? 0.3);
+    return from;
+  }
   shield(o) {
     const pl = this.g.player;
     if (pl.shieldEnd) { const f = pl.shieldEnd; pl.shieldEnd = null; f(this.api); }
@@ -579,6 +595,7 @@ export class Combat {
   summon(o) {
     const pos = { ...(o.pos || this.api.target) }, mesh = summonMesh(o.style), sc = o.scale || 1;
     mesh.position.set(pos.x, this.gy(pos.x, pos.z), pos.z); mesh.scale.setScalar(0.01); this.scene.add(mesh);
+    if (mesh.userData.tint) mesh.traverse(m => { if (m.material) { m.material = m.material.clone(); m.material.color.copy(hdr(o.color ?? elColor(o.els), 2)); } });
     this.fx.shockwave(pos, o.style === 'volcano' ? 0xff6a2b : 0x58e27a, 3 * sc);
     this.summons.push({ o, pos, mesh, t: 0, acc: 0, sc });
   }
@@ -589,9 +606,10 @@ export class Combat {
       s.mesh.scale.setScalar(Math.max(0.01, s.sc * (1 - (1 - grow) ** 3) * Math.max(0, shrink)));
       if (o.style === 'burningTree' && Math.random() < 0.7) this.pfx.emit(s.pos.x + (Math.random() - 0.5) * 1.5, b + 1.5 + Math.random() * 2, s.pos.z + (Math.random() - 0.5) * 1.5, 0, 2.5, 0, Math.random() < 0.5 ? 0xff6a2b : 0xffc040, 0.9, 0.5, 0, 1);
       if (o.style === 'volcano' && Math.random() < 0.8) this.pfx.emit(s.pos.x + (Math.random() - 0.5) * 0.8, b + 2.6, s.pos.z + (Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 2, 5, (Math.random() - 0.5) * 2, Math.random() < 0.6 ? 0xff6a2b : 0x553322, 1.2, 0.7, -6, 0.5);
+      if (o.style === 'spirit') { s.mesh.position.y = b; s.mesh.children.forEach((m, k) => { m.position.y = (k === 1 ? 1.4 : 2.3) + Math.sin(s.t * 3) * 0.2; }); if (Math.random() < 0.5) this.pfx.emit(s.pos.x + (Math.random() - 0.5), b + 1 + Math.random() * 1.6, s.pos.z + (Math.random() - 0.5), 0, 0.8, 0, o.color ?? elColor(o.els), 0.5, 0.6); }
       if (o.style === 'tree' && Math.random() < 0.3) this.pfx.emit(s.pos.x + (Math.random() - 0.5) * 3, b + 2 + Math.random() * 2, s.pos.z + (Math.random() - 0.5) * 3, 0, -0.6, 0, 0x8fffa0, 0.4, 1.5);
       if (s.acc >= o.interval && s.t > 0.3) { s.acc = 0; o.act(this.api, s); }
-      if (s.t >= o.duration) { this.scene.remove(s.mesh); this.summons.splice(i, 1); }
+      if (s.t >= o.duration) { this.scene.remove(s.mesh); if (s.mesh.userData.tint) s.mesh.traverse(m => { m.material?.dispose?.(); if (m.userData.ownGeo) m.geometry.dispose(); }); this.summons.splice(i, 1); }
     }
   }
 
@@ -609,6 +627,12 @@ function summonMesh(style) {
   if (style === 'volcano') {
     add(new THREE.ConeGeometry(1, 1, 9, 1, true), solidMat(0x3a2a22), [2.6, 2.6, 2.6], [0, 1.3, 0]);
     add(GEO.cyl, glowMat(0xff6a2b, 2), [0.7, 0.2, 0.7], [0, 2.45, 0]);
+  } else if (style === 'spirit') {
+    // A called spirit, shikigami or double: a glowing body under a halo, its colour set by the summon.
+    add(GEO.sphere, glowMat(0xffffff, 2.4, 0.9), [0.38, 0.38, 0.38], [0, 2.3, 0]);
+    add(GEO.cone, glowMat(0xffffff, 1.4, 0.55), [0.45, 1.3, 0.45], [0, 1.4, 0]).rotation.x = Math.PI;
+    const halo = add(new THREE.TorusGeometry(0.55, 0.04, 6, 32), glowMat(0xffffff, 2.2, 0.8), [1, 1, 1], [0, 2.3, 0]); halo.rotation.x = Math.PI / 2; halo.userData.ownGeo = true;
+    g.userData.tint = true;
   } else {
     const burning = style === 'burningTree';
     add(GEO.cyl, solidMat(0x5a3a22), [0.28, 2.6, 0.28], [0, 1.3, 0]);

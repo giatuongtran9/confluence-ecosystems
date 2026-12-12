@@ -378,11 +378,60 @@ const QUAD_KITS = {
       (a, s) => { const O = [W, F, E, A]; s.n = (s.n || 0) + 1; a.projectile({ dir: a.dir, ...bolt(O[(s.n - 1) % 4], 11) }); }),
     secondary: T('devourer', 'Spore Meadow', 7, 22, 'A meadow of spores for 4s that you lead with your aim. It feeds you, and strikes water, wood, fire and earth in turn.',
       a => a.zone({ pos: a.target, radius: 5, duration: 4, tick: 0.4, dmg: 6, healPlayer: 2, cycle: [A, W, F, E], style: 'grove', els: [A, W, F, E] })),
-    ultimate: T('slayer', 'Primordial Flood', 18, 50, 'Three floods roll out from the target one after another, and then six cracks of lava open outward from where they rose.',
+    ultimate: T('slayer', 'Primordial Flood', 18, 50, 'A great shadow beast of water rises at the target and floods the ground three times over; then six cracks of lava open outward from where it stood.',
       a => { const at = a.target; [8, 11, 14].forEach((r, i) => a.after(i * 0.4, api => api.wave({ from: at, arc: 360, speed: 14, range: r, dmg: 22, kb: 6, style: i === 1 ? 'mud' : 'wave', els: i === 1 ? [E, A] : [A] })));
         ring(6).forEach(d => { for (let i = 0; i < 6; i++) a.after(1.4 + i * 0.07, api => api.explode({ pos: add(at, d, 2 + i * 1.8), radius: 1.7, dmg: 16, style: 'lava', els: [F, E] })); }); }),
   },
 };
+// The school and form of each triple and quad technique.
+const KIT_FORMS = {
+  'Dew-Edge Darts': ['mage', 'Piercing Ray'],
+  'Misty Grove': ['mage', 'Weather'],
+  'Ten-Mile Bamboo Sea': ['rite', 'Super-Tier'],
+  'Cinder Leaf-Blades': ['guild', 'Slayer'],
+  'Ring of Smouldering Swords': ['guild', 'Requip'],
+  'Forest-Felling Pyre': ['grimoire', 'Qi-Severing Blade'],
+  'Iron Seed Shot': ['grimoire', 'Trap Runes'],
+  'Rootspike Rows': ['grimoire', 'Creation'],
+  'Iron Forest Rising': ['rite', 'Wall of Stakes'],
+  'Quench Needles': ['mage', 'Piercing Ray'],
+  'Steam Veil': ['monster', 'Poison Breath'],
+  'Thousand-Fold Tempering': ['guild', 'Requip'],
+  'Spring-Ice Pebbles': ['guild', 'Moulding'],
+  'Cold-Spring Geysers': ['grimoire', 'Trap Runes'],
+  'Ice-Vein Mountain': ['rite', 'Time Halt'],
+  'Slag Shot': ['guild', 'Slayer'],
+  'Bellows Blast': ['mage', 'Whirlwind'],
+  'Casting of Ten Thousand Blades': ['grimoire', 'Creation'],
+  'Sap-Fire Drops': ['mage', 'Hellfire'],
+  'Monsoon Front': ['mage', 'Weather'],
+  'Season of Fire and Flood': ['monster', 'Storm'],
+  'Silt Seeds': ['cursed', 'Cursed Buds'],
+  'Reedbed Snare': ['monster', 'Steel Thread'],
+  'Delta of Ten Thousand Roots': ['rite', 'Black Hole'],
+  'Ash-Bloom Seeds': ['cursed', 'Ember Swarm'],
+  'Kiln Wall': ['grimoire', 'Creation'],
+  'Ash Into Forest': ['rite', 'Super-Tier'],
+  'Mud-Steam Ball': ['guild', 'Moulding'],
+  'Scalding Faults': ['cursed', 'Disaster Flames'],
+  'Primeval Hot Spring': ['rite', 'Super-Tier'],
+  'Twin Spirit Bolts': ['guild', 'Star Key'],
+  'Storm Step': ['monster', 'Storm'],
+  'Storm Without a Centre': ['monster', 'Storm'],
+  'Shattering Frost Seed': ['cursed', 'Nail Resonance'],
+  'Cold Garden Cage': ['grimoire', 'Seal'],
+  'Great Glacier Garden': ['rite', 'Super-Tier'],
+  'Ember-Iron Pellets': ['mage', 'Piercing Ray'],
+  'Pyre Rampart': ['mage', 'Ward'],
+  'Burning Iron Forest': ['rite', 'Summoning'],
+  'Siege Bolt': ['grimoire', 'Creation'],
+  'Forge-Sea Tide': ['guild', 'Slayer'],
+  'Molten Sea Rising': ['rite', 'Meteor Fall'],
+  'Season Seeds': ['mage', 'Flower Field'],
+  'Spore Meadow': ['monster', 'Poison Breath'],
+  'Primordial Flood': ['cursed', 'Shadow Beast'],
+};
+for (const kit of [...Object.values(TRIPLE_KITS), ...Object.values(QUAD_KITS)]) for (const slot of ['primary', 'secondary', 'ultimate']) [kit[slot].school, kit[slot].form] = KIT_FORMS[kit[slot].name];
 const TRIPLE_KITS_BY_KEY = Object.fromEntries(Object.entries(TRIPLE_KITS).map(([k, v]) => [rootKey(k.split('+')), v]));
 const QUAD_KITS_BY_KEY = Object.fromEntries(Object.entries(QUAD_KITS).map(([k, v]) => [rootKey(k.split('+')), v]));
 
@@ -427,9 +476,9 @@ export function channelOf(slot, def) {
   if (slot === 'ultimate') return 'charge';
   const used = new Set(), api = { pos: { x: 0, z: 0 }, dir: { x: 0, z: -1, y: 0 }, target: { x: 0, z: -8 }, potency: 1,
     after: (t, fn) => fn(api), heal() {}, flash() {}, shake() {}, nearest: () => null, nearestN: () => [] };
-  for (const n of ['projectile', 'explode', 'zone', 'wave', 'strike', 'line', 'dash', 'shield', 'orbiters', 'summon', 'great']) api[n] = () => { used.add(n); };
+  for (const n of ['projectile', 'explode', 'zone', 'wave', 'strike', 'line', 'dash', 'shield', 'orbiters', 'summon', 'great', 'blink']) api[n] = () => { used.add(n); };
   def.cast(api, {});
-  if (used.has('dash') || used.has('shield') || used.has('orbiters')) return 'instant';
+  if (used.has('dash') || used.has('shield') || used.has('orbiters') || used.has('blink')) return 'instant';
   return used.has('zone') ? 'steer' : 'gather';
 }
 

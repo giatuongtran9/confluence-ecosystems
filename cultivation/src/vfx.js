@@ -417,8 +417,8 @@ export class Transients {
     return this.add(m, life, k => { const up = k < 0.15 ? k / 0.15 : k > 0.7 ? 1 - (k - 0.7) / 0.3 : 1; const e = 1 - (1 - up) ** 3; m.scale.set(w, h * e, w); m.position.y = gy + h * e / 2 - 0.05; });
   }
   // Vertical beam of light.
-  pillar(p, color, h = 8, r = 0.6, life = 0.5) {
-    const m = new THREE.Mesh(G.cyl, new THREE.MeshBasicMaterial({ color: hdr(color, 2.5), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  pillar(p, color, h = 8, r = 0.6, life = 0.5, k = 2.5) {
+    const m = new THREE.Mesh(G.cyl, new THREE.MeshBasicMaterial({ color: hdr(color, k), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
     m.position.set(p.x, h / 2 + this.ground(p.x, p.z), p.z);
     return this.add(m, life, (k, o) => { const s = r * (1 - k * 0.7); o.scale.set(s, h, s); o.material.opacity = 1 - k; }, { dispose: true });
   }

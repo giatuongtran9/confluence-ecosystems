@@ -9,7 +9,7 @@ function mockApi() {
   const api = { pos: { x: 0, z: 0 }, dir: { x: 0, z: -1 }, target: { x: 0, z: -8 }, potency: 1, calls,
     after: (t, fn) => { calls.push(['after', t]); fn(api); }, heal: () => {}, flash: () => {}, shake: () => {},
     nearest: () => ({ pos: { x: 2, z: 2 } }), nearestN: () => [{ pos: { x: 2, z: 2 } }] };
-  for (const n of ['projectile', 'explode', 'zone', 'wave', 'strike', 'line', 'dash', 'shield', 'orbiters', 'summon', 'great']) api[n] = rec(n);
+  for (const n of ['projectile', 'explode', 'zone', 'wave', 'strike', 'line', 'dash', 'shield', 'orbiters', 'summon', 'great', 'blink']) api[n] = rec(n);
   return api;
 }
 
@@ -112,13 +112,18 @@ test('125 spells, each in exactly one book, and every spell belongs to one of th
   assert.equal(Object.keys(S.SCHOOLS).length, 6);
   for (const r of R.allRoots()) for (const s of K.kitFor(r).spells) {
     use[s.name] = (use[s.name] || 0) + 1;
-    assert.ok(S.SCHOOLS[s.school], `${s.name} has a school`);
+    assert.ok(S.SCHOOLS[s.school] && s.form, `${s.name} has a school and a form`);
   }
   assert.equal(Object.keys(use).length, 125);
   assert.equal(Math.max(...Object.values(use)), 1, 'no spell is in two books');
   // No book has two spells of the same school.
   for (const r of R.allRoots()) { const sc = K.kitFor(r).spells.map(s => s.school); assert.equal(new Set(sc).size, sc.length, r.join('+')); }
-  assert.deepEqual(K.kitFor(['fire']).spells.map(s => s.name), ['Fire Lotus', 'Meteor Shower', "Flame Beast's Fist", 'Furnace Realm']);
+  assert.deepEqual(K.kitFor(['fire']).spells.map(s => s.name), ['Fire Lotus', 'Meteor Shower', 'Dome of Black Flame', 'Opening Flame Arrow']);
+  // Each school is many kinds of magic, not one: at least five forms each, and the curse arts seal many kinds of realm.
+  const forms = {};
+  for (const r of R.allRoots()) for (const s of [...K.kitFor(r).spells, ...K.kitFor(r).slots]) if (s.school) (forms[s.school] ||= new Set()).add(s.form);
+  for (const k of Object.keys(S.SCHOOLS)) assert.ok(forms[k].size >= 5, `${k} has ${forms[k].size} forms`);
+  assert.ok([...forms.cursed].filter(f => f.startsWith('Realm')).length >= 6, 'six kinds of sealed realm');
   assert.deepEqual(K.kitFor(['water', 'fire']).spells.slice(0, 2).map(s => s.name), ['Steam Cannon', 'Boiling Rain']);
 });
 
