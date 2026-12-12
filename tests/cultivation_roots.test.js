@@ -83,7 +83,9 @@ test('techniques are held: left click gathers, Q charges, right click gathers, s
   assert.equal(sec(['fire']), 'instant');            // Phoenix Dash
   assert.equal(sec(['earth']), 'instant');           // Stone Skin
   assert.equal(sec(['earth', 'water']), 'steer');    // Swamp
-  assert.equal(sec(['wood', 'fire', 'earth']), 'steer'); // Three Talents Array
+  assert.equal(sec(['metal', 'water', 'fire']), 'steer'); // Steam Veil
+  assert.equal(sec(['wood', 'fire', 'earth']), 'gather'); // Kiln Wall
+  assert.equal(sec(['metal', 'wood', 'water', 'fire']), 'instant'); // Storm Step
   assert.equal(sec(['metal']), 'gather');            // Sword Fan
 });
 
@@ -104,13 +106,30 @@ test('every root has its own spellbook on E, F, C, X (and Z for the five phases)
   assert.equal(new Set(books).size, 31, 'no two roots share a spellbook');
 });
 
-test('the spell library: 20 phase, 20 pair, 10 triple and 5 quad spells, each used by some root, none by too many', async () => {
+test('125 spells, each in exactly one book, and every spell belongs to one of the six schools', async () => {
   const [, R, K] = await load(), S = await import('../cultivation/src/spells.js'), use = {};
-  assert.deepEqual(S.SPELL_COUNTS, { phase: 20, pair: 20, triple: 10 });
-  for (const r of R.allRoots()) for (const s of K.kitFor(r).spells) use[s.name] = (use[s.name] || 0) + 1;
-  assert.equal(Object.keys(use).length, 55);
-  assert.ok(Math.max(...Object.values(use)) <= 5, 'no spell is in more than five books');
-  // A heavenly root knows all four of its phase's spells, and a dual root both spells of its pair.
-  assert.deepEqual(K.kitFor(['fire']).spells.map(s => s.name), ['Flame Serpent', 'Phoenix Feathers', 'Fire Lotus', 'Meteor Shower']);
+  assert.deepEqual(S.SPELL_COUNTS, { phase: 20, pair: 20, triple: 10, new: 70 });
+  assert.equal(Object.keys(S.SCHOOLS).length, 6);
+  for (const r of R.allRoots()) for (const s of K.kitFor(r).spells) {
+    use[s.name] = (use[s.name] || 0) + 1;
+    assert.ok(S.SCHOOLS[s.school], `${s.name} has a school`);
+  }
+  assert.equal(Object.keys(use).length, 125);
+  assert.equal(Math.max(...Object.values(use)), 1, 'no spell is in two books');
+  // No book has two spells of the same school.
+  for (const r of R.allRoots()) { const sc = K.kitFor(r).spells.map(s => s.school); assert.equal(new Set(sc).size, sc.length, r.join('+')); }
+  assert.deepEqual(K.kitFor(['fire']).spells.map(s => s.name), ['Fire Lotus', 'Meteor Shower', "Flame Beast's Fist", 'Furnace Realm']);
   assert.deepEqual(K.kitFor(['water', 'fire']).spells.slice(0, 2).map(s => s.name), ['Steam Cannon', 'Boiling Rain']);
+});
+
+test('every skill of every root is its own: no technique or spell appears for two roots', async () => {
+  const [, R, K] = await load(), seen = new Map();
+  for (const r of R.allRoots()) for (const s of [...K.kitFor(r).slots, ...K.kitFor(r).spells]) {
+    assert.ok(!seen.has(s.name), `${s.name} is in both ${seen.get(s.name)} and ${r.join('+')}`);
+    seen.set(s.name, r.join('+'));
+  }
+  assert.equal(seen.size, 31 * 3 + 30 * 4 + 5);
+  // The triple and quad techniques are drawn from the schools too.
+  const S = await import('../cultivation/src/spells.js');
+  for (const r of R.allRoots().filter(x => x.length === 3 || x.length === 4)) for (const s of K.kitFor(r).slots) assert.ok(S.SCHOOLS[s.school], `${r} ${s.name}`);
 });

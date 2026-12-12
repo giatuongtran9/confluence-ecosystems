@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { ELEMENTS, ORDER, CYCLE, reactionOf, sortRoots } from './elements.js';
 import { TIERS, allRoots, describeRoot, rootKey, pairRelation } from './roots.js';
-import { kitFor, CHANNELS } from './kits.js';
+import { kitFor, CHANNELS, SCHOOLS } from './kits.js';
 import { ARTS, artCd } from './arts.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -108,8 +108,8 @@ export class UI {
       <p class="motto">“${kit.motto}”</p>
       <p class="blurb">${d.tier.blurb}</p>
       <div class="passive"><b>Passive · ${d.passive.name}</b> ${d.passive.desc} <span class="pot">Potency ×${d.passive.potency}</span></div>
-      <div class="abilities">${kit.slots.map(s => `<div class="ab"><kbd>${s.input}</kbd><div><h3>${s.name}</h3><p>${s.desc}</p><small>${CHANNELS[s.channel]} · ${s.cd}s cooldown${s.qi ? ` · ${s.qi} qi` : ''}</small></div></div>`).join('')}</div>
-      <div class="spellbook"><h4>Spellbook · ${kit.spells.length} spells of this root</h4>${kit.spells.map(s => `<div class="ab"><kbd>${s.input}</kbd><div><h3><span class="cn">${s.cn}</span> ${s.name}</h3><p>${s.desc}</p><small>${s.els.map(e => ELEMENTS[e].glyph).join('')} · ${s.cd}s cooldown · ${s.qi} qi</small></div></div>`).join('')}</div>
+      <div class="abilities">${kit.slots.map(s => `<div class="ab"><kbd>${s.input}</kbd><div><h3>${s.name}</h3><p>${s.desc}</p><small>${s.school ? `${SCHOOLS[s.school].name} · ` : ''}${CHANNELS[s.channel]} · ${s.cd}s cooldown${s.qi ? ` · ${s.qi} qi` : ''}</small></div></div>`).join('')}</div>
+      <div class="spellbook"><h4>Spellbook · ${kit.spells.length} spells of this root</h4>${kit.spells.map(s => `<div class="ab"><kbd>${s.input}</kbd><div><h3><span class="cn">${s.cn}</span> ${s.name}</h3><p>${s.desc}</p><small>${s.els.map(e => ELEMENTS[e].glyph).join('')} · ${SCHOOLS[s.school].name} · ${s.cd}s cooldown · ${s.qi} qi</small></div></div>`).join('')}</div>
       <div class="arts-list"><h4>Secret Arts · keys 1–6, coloured by your roots</h4>${ARTS.map(a => `<div><kbd>${a.n}</kbd><b>${a.cn}</b> ${a.name}<small> · ${a.cd}s · ${a.qi} qi</small></div>`).join('')}</div>
       <div class="reactions"><h4>Reactions ${reactions.length ? `(${reactions.length})` : ''}</h4>${reactions.length ? `<ul>${reactions.join('')}</ul>` : '<p class="none">A single root cannot react with itself, but every hit lands with full purity. Marks: ' + `${ELEMENTS[roots[0]].mark}, ${ELEMENTS[roots[0]].markDesc}.</p>`}</div>`;
   }

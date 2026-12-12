@@ -1,13 +1,13 @@
 // Technique kits: left click (primary), right click (secondary) and Q (ultimate) for each of the 31 spirit roots,
 // and each root's spellbook (spells.js) on E, F, C, X (and Z).
-// Single and dual roots are hand-built. Triple, quad and five-phase kits are composed from their phases, so each
-// combination fires its own bolts and reacts in its own order. Kits only describe intent through `api`
+// Every root's three techniques are its own: no technique appears in two kits, and no spell in two spellbooks.
+// The triple and quad kits draw on the six schools of spells.js. Kits only describe intent through `api`
 // (see combat.js), which keeps this file free of Three.js and testable in Node.
-import { ELEMENTS, CYCLE, reactionOf, reactionOrder, sortRoots } from './elements.js';
+import { ELEMENTS, CYCLE, reactionOf, sortRoots } from './elements.js';
 import { rootKey, isHarmonious, pairRelation } from './roots.js';
 
-import { rot, add, fan, ring, around, spellbookFor } from './spells.js';
-export { rot };
+import { rot, add, fan, ring, around, spellbookFor, SCHOOLS } from './spells.js';
+export { rot, SCHOOLS };
 
 const name = e => ELEMENTS[e].name;
 
@@ -222,47 +222,178 @@ const TRIPLE_TITLES = {
 // Four Symbols: the guardian of the missing phase is absent (Earth is the centre, the Yellow Dragon).
 const GUARDIAN = { wood: 'Azure Dragon', fire: 'Vermilion Bird', metal: 'White Tiger', water: 'Black Tortoise', earth: 'Yellow Dragon' };
 
+// Every triple and quad has its own three techniques; none is shared with another root. Each is tagged with the
+// school (spells.js) it was drawn from.
+const GOLD = 0xf3e2a6, ICE = 0xbfe8ff, MUD = 0x8a6a44, flat = d => { const h = Math.hypot(d.x, d.z) || 1; return { x: d.x / h, z: d.z / h }; };
+const M = 'metal', W = 'wood', A = 'water', F = 'fire', E = 'earth', COL = e => ELEMENTS[e].color;
+const T = (school, name, cd, qi, desc, cast) => ({ school, name, cd, ...(qi ? { qi } : {}), desc, cast });
+
+const TRIPLE_KITS = {
+  'metal+wood+water': {
+    primary: T('mage', 'Dew-Edge Darts', 0.36, 0, 'A leaf-blade of bamboo between two dewdrops: the blade pierces, the drops leap on to another beast.',
+      a => { a.projectile({ dir: a.dir, style: 'leafBlade', speed: 30, dmg: 11, pierce: 1, range: 22, els: [W, M] }); fan(a.dir, 2, 14).forEach(d => a.projectile({ dir: d, style: 'droplet', speed: 26, dmg: 7, bounce: 1, range: 20, els: [A] })); }),
+    secondary: T('realm', 'Misty Grove', 6, 20, 'A grove of mist for 4s that you lead with your aim. It strikes metal, then water, then wood, each feeding the next.',
+      a => a.zone({ pos: a.target, radius: 4.8, duration: 4, tick: 0.35, dmg: 7, slow: 0.45, cycle: [M, A, W], style: 'rain', color: 0x9fe8c0, els: [M, A, W] })),
+    ultimate: T('rite', 'Ten-Mile Bamboo Sea', 18, 50, 'Bamboo bursts up in twelve rows for ten paces around the target, rain falls on it for 5s, and swords of dew drop among the stems.',
+      a => { const at = a.target; ring(12).forEach(d => a.line({ from: at, dir: d, length: 10, count: 6, interval: 0.05, radius: 1.4, dmg: 22, root: 1, style: 'bamboo', els: [W, M] }));
+        a.zone({ pos: at, radius: 9, duration: 5, tick: 0.4, dmg: 6, slow: 0.4, style: 'rain', els: [A, W], delay: 0.4 });
+        for (let i = 0; i < 16; i++) a.strike({ pos: around(at, 8), delay: 0.8 + i * 0.15, radius: 1.6, dmg: 26, style: 'iceSword', color: ICE, els: [M, A] }); }),
+  },
+  'metal+wood+fire': {
+    primary: T('slayer', 'Cinder Leaf-Blades', 0.38, 0, 'Two burning leaf-blades that seek the beasts and burst into flame.',
+      a => fan(a.dir, 2, 12).forEach((d, i) => a.projectile({ dir: d, style: 'leafBlade', color: 0xffa040, speed: 28, dmg: 8, homing: 3, range: 22, explode: { radius: 1.4, dmg: 5, style: 'fire' }, els: i ? [F] : [M, W] }))),
+    secondary: T('grimoire', 'Ring of Smouldering Swords', 9, 25, 'Six red-hot swords circle you for 6s, each throwing burning leaf-blades at the nearest beast.',
+      a => a.orbiters({ count: 6, radius: 2, style: 'moltenSword', els: [M, W, F], mode: 'turret', duration: 6, interval: 0.7, range: 13,
+        shotFor: el => ({ style: 'leafBlade', color: 0xffa040, speed: 28, dmg: 9, range: 15, explode: { radius: 1.2, dmg: 5, style: 'fire' }, els: [el] }) })),
+    ultimate: T('grimoire', 'Forest-Felling Pyre', 18, 50, 'One axe-stroke of qi sixty paces long fells everything along your aim, and the felled line goes up in flames behind it.',
+      a => { const p = a.pos, d = flat(a.dir); a.great({ kind: 'cleave', dir: a.dir, length: 60, dmg: 160, width: 1.4, depth: 2.4 });
+        for (let i = 1; i <= 10; i++) a.after(0.5 + i * 0.06, api => api.zone({ pos: add(p, d, i * 5), radius: 2.6, duration: 5, tick: 0.4, dmg: 6, style: 'fire', els: [F, W] })); }),
+  },
+  'metal+wood+earth': {
+    primary: T('grimoire', 'Iron Seed Shot', 0.4, 0, 'A heavy iron seed. Where it lands or strikes, roots snatch at whatever is there.',
+      a => a.projectile({ dir: a.dir, style: 'seed', color: GOLD, speed: 26, dmg: 13, kb: 2, range: 20, els: [M],
+        onEnd: (api, p) => api.zone({ pos: p, radius: 1.4, duration: 1.2, tick: 0.4, dmg: 3, root: 0.4, style: 'vines', els: [W] }) })),
+    secondary: T('grimoire', 'Rootspike Rows', 6, 20, 'Three rows burst up in a fan: iron spikes on the outside that daze, roots in the middle that bind.',
+      a => fan(a.dir, 3, 36).forEach((d, i) => a.line({ dir: d, length: 13, count: 8, interval: 0.045, radius: 1.4, dmg: 16, ...(i === 1 ? { root: 1.6 } : { stun: 0.5 }), style: i === 1 ? 'vine' : 'ironSpike', els: i === 1 ? [W] : [M, E] }))),
+    ultimate: T('rite', 'Iron Forest Rising', 18, 50, 'An iron forest bursts out of the ground around the target in three widening rings, and roots hold everything inside it for 4s.',
+      a => { const at = a.target; [3, 6, 9].forEach((r, j) => ring(6 + j * 4).forEach((d, i) => a.strike({ pos: add(at, rot(d, j * 15), r), delay: 0.4 + j * 0.3 + i * 0.02, radius: 1.6, dmg: 30, stun: 0.6, style: 'pillar', color: j % 2 ? 0x9adf6a : GOLD, els: j % 2 ? [W, E] : [M, E] })));
+        a.zone({ pos: at, radius: 9, duration: 4, tick: 0.5, dmg: 6, root: 0.5, style: 'vines', els: [W, E], delay: 0.6 }); }),
+  },
+  'metal+water+fire': {
+    primary: T('mage', 'Quench Needles', 0.32, 0, 'Needles by turns red-hot and frozen: each one sets the next to react.',
+      (a, s) => { s.n = (s.n || 0) + 1; a.projectile(s.n % 2 ? { dir: a.dir, style: 'moltenSword', size: 0.7, speed: 36, dmg: 11, pierce: 1, range: 22, els: [F, M] } : { dir: a.dir, style: 'shard', color: ICE, speed: 36, dmg: 10, freeze: 0.3, range: 22, els: [A] }); }),
+    secondary: T('realm', 'Steam Veil', 6, 20, 'A veil of steam for 4s that you lead with your aim. It is fire and water by turns, scalding and slowing.',
+      a => a.zone({ pos: a.target, radius: 4.5, duration: 4, tick: 0.35, dmg: 8, slow: 0.4, alternate: true, style: 'steam', els: [F, A] })),
+    ultimate: T('slayer', 'Thousand-Fold Tempering', 18, 50, 'Five times a hammer of white-hot qi falls on the target and five times frost quenches it; then the whole forge bursts in steam.',
+      a => { const at = a.target; for (let i = 0; i < 5; i++) { a.strike({ pos: around(at, 1.5), delay: 0.4 + i * 0.5, radius: 4, dmg: 34, style: 'moltenSword', els: [M, F], shake: 0.3 });
+        a.after(0.7 + i * 0.5, api => api.explode({ pos: at, radius: 4.5, dmg: 16, freeze: 0.4, style: 'frost', els: [A] })); }
+        a.after(3.1, api => api.explode({ pos: at, radius: 9, dmg: 110, kb: 10, style: 'steam', els: [F, A], shake: 1 })); }),
+  },
+  'metal+water+earth': {
+    primary: T('slayer', 'Spring-Ice Pebbles', 0.36, 0, 'A pebble sheathed in ice that skips from beast to beast, chilling each.',
+      a => a.projectile({ dir: a.dir, style: 'rock', size: 0.7, speed: 24, dmg: 11, bounce: 2, freeze: 0.25, range: 20, els: [E, A] })),
+    secondary: T('grimoire', 'Cold-Spring Geysers', 6, 20, 'Six cold springs burst out of the rock down your aim, throwing beasts up and freezing them.',
+      a => { const p = a.pos, d = flat(a.dir); for (let i = 0; i < 6; i++) a.after(i * 0.08, api => api.explode({ pos: add(p, d, 3 + i * 2.2), radius: 2, dmg: 16, kb: 6, freeze: 0.5, style: 'eruption', color: ICE, els: [A, E] })); }),
+    ultimate: T('rite', 'Ice-Vein Mountain', 18, 50, 'A mountain of ice grows out of the target in three rings of pillars, then the cold in its veins freezes everything for nine paces.',
+      a => { const at = a.target; [2.5, 5, 7.5].forEach((r, j) => ring(5 + j * 4).forEach(d => a.strike({ pos: add(at, d, r), delay: 0.3 + j * 0.25, radius: 1.7, dmg: 32, style: 'pillar', color: ICE, els: [M, E] })));
+        a.after(1.2, api => api.explode({ pos: at, radius: 9, dmg: 50, freeze: 2, style: 'frost', els: [A], shake: 0.8 })); }),
+  },
+  'metal+fire+earth': {
+    primary: T('slayer', 'Slag Shot', 0.4, 0, 'A lump of molten slag that bursts where it lands.',
+      a => a.projectile({ dir: a.dir, style: 'lava', size: 0.8, speed: 22, dmg: 12, range: 20, explode: { radius: 1.6, dmg: 8, style: 'lava' }, els: [F, E] })),
+    secondary: T('slayer', 'Bellows Blast', 6, 20, 'A blast of furnace air in a cone, knocking beasts back and peppering them with embers.',
+      a => { a.wave({ dir: a.dir, arc: 70, speed: 22, range: 11, width: 1.8, dmg: 20, kb: 8, style: 'dust', color: 0xffa050, els: [F, E] });
+        fan(a.dir, 8, 60).forEach(d => a.projectile({ dir: d, style: 'ember', speed: 26, dmg: 6, range: 12, els: [F] })); }),
+    ultimate: T('grimoire', 'Casting of Ten Thousand Blades', 18, 50, 'A pool of molten metal floods the target, and from it twenty-four new-cast swords rise and fly outward in a spiral.',
+      a => { const at = a.target; a.zone({ pos: at, radius: 5, duration: 4, tick: 0.35, dmg: 7, style: 'lava', els: [F, E] }); a.explode({ pos: at, radius: 5, dmg: 50, style: 'lava', els: [E, F], shake: 0.6 });
+        for (let i = 0; i < 24; i++) a.projectile({ from: at, height: 1, dir: { x: Math.cos(i * 0.785), z: Math.sin(i * 0.785) }, style: 'moltenSword', size: 1.3, speed: 26, dmg: 24, pierce: 3, range: 16, delay: 0.5 + i * 0.06, els: [M, F] }); }),
+  },
+  'wood+water+fire': {
+    primary: T('mage', 'Sap-Fire Drops', 0.36, 0, 'A drop of burning sap and a seeking leaf: the drop bursts into flame, the leaf heals you.',
+      a => { a.projectile({ dir: a.dir, style: 'droplet', color: 0xffb040, speed: 26, dmg: 9, range: 20, explode: { radius: 1.6, dmg: 7, style: 'fire' }, els: [F] });
+        a.projectile({ dir: rot(a.dir, 8), style: 'leaf', speed: 22, dmg: 6, homing: 4, heal: 0.15, range: 20, els: [W, A] }); }),
+    secondary: T('realm', 'Monsoon Front', 6, 20, 'A front of warm rain for 4s that you lead with your aim. It strikes water, then wood, then fire, each feeding the next.',
+      a => a.zone({ pos: a.target, radius: 5, duration: 4, tick: 0.4, dmg: 7, slow: 0.35, cycle: [A, W, F], style: 'rain', els: [A, W, F] })),
+    ultimate: T('devourer', 'Season of Fire and Flood', 18, 50, 'A waterspout rises over the target and follows your aim, while a ring of fires burns around where it rose, and you heal.',
+      a => { const at = a.target; a.great({ kind: 'spout', pos: at, duration: 6, dmg: 12 }); a.heal(20);
+        ring(8).forEach((d, i) => a.zone({ pos: add(at, d, 9), radius: 2.5, duration: 6, tick: 0.4, dmg: 6, style: 'fire', els: [F, W], delay: 0.3 + i * 0.05 })); }),
+  },
+  'wood+water+earth': {
+    primary: T('devourer', 'Silt Seeds', 0.36, 0, 'Two seeds of wet silt that seek the beasts and slow them.',
+      a => fan(a.dir, 2, 14).forEach(d => a.projectile({ dir: d, style: 'seed', color: MUD, speed: 22, dmg: 9, slow: 0.4, homing: 2, range: 20, els: [W, E] }))),
+    secondary: T('grimoire', 'Reedbed Snare', 7, 20, 'A bed of reeds for 4s that you lead with your aim, holding fast every beast it passes over.',
+      a => a.zone({ pos: a.target, radius: 4.5, duration: 4, tick: 0.5, dmg: 7, root: 0.5, slow: 0.3, style: 'vines', color: 0x9fd8a0, els: [W, A] })),
+    ultimate: T('devourer', 'Delta of Ten Thousand Roots', 18, 50, 'A river delta opens at the target for 6s: its whirlpool drags beasts in from eight paces, ten rivers of roots bind them, and the mud bursts when it ends.',
+      a => { const at = a.target; a.zone({ pos: at, radius: 8, duration: 6, tick: 0.4, dmg: 7, pull: 4, slow: 0.4, style: 'whirlpool', els: [A, W],
+        onEnd: (api, p) => api.explode({ pos: p, radius: 6, dmg: 70, stun: 1, style: 'mud', els: [E, A], shake: 0.7 }) });
+        a.after(0.5, api => ring(10).forEach(d => api.line({ from: at, dir: d, length: 9, count: 6, interval: 0.05, radius: 1.4, dmg: 14, root: 1.5, style: 'vine', els: [W, E] }))); }),
+  },
+  'wood+fire+earth': {
+    primary: T('mage', 'Ash-Bloom Seeds', 0.38, 0, 'A smouldering seed that turns toward the beasts and bursts in a bloom of fire.',
+      a => a.projectile({ dir: a.dir, style: 'seed', color: 0xff9a40, speed: 22, dmg: 9, homing: 1.5, range: 20, explode: { radius: 1.8, dmg: 8, style: 'fire' }, els: [W, F] })),
+    secondary: T('grimoire', 'Kiln Wall', 6, 20, 'A wall of fired clay rises across your aim at the target, and flames burst along its foot.',
+      a => { const at = a.target, side = rot(flat(a.dir), 90); a.line({ from: add(at, side, -6.4), dir: side, length: 11, count: 8, interval: 0.04, radius: 1.4, dmg: 18, kb: 5, style: 'spike', els: [E] });
+        for (let i = -2; i <= 2; i++) a.after(0.35 + Math.abs(i) * 0.05, api => api.explode({ pos: add(at, side, i * 2.4), radius: 1.8, dmg: 12, style: 'fire', els: [F, W] })); }),
+    ultimate: T('rite', 'Ash Into Forest', 20, 50, 'The field at the target burns for 2s; then out of the ash a sky-high tree bursts up, binding beasts, shielding you and making the meadow flower.',
+      a => { const at = a.target; a.zone({ pos: at, radius: 9, duration: 2, tick: 0.3, dmg: 8, style: 'fire', els: [F, W] });
+        a.after(2, api => api.great({ kind: 'tree', pos: at, dmg: 120, heal: 30, duration: 15 })); }),
+  },
+  'water+fire+earth': {
+    primary: T('devourer', 'Mud-Steam Ball', 0.4, 0, 'A ball of hot mud that slows what it hits and bursts in steam.',
+      a => a.projectile({ dir: a.dir, style: 'orb', color: MUD, size: 1.1, speed: 20, dmg: 11, slow: 0.3, range: 20, explode: { radius: 1.8, dmg: 8, style: 'steam' }, els: [E, A] })),
+    secondary: T('slayer', 'Scalding Faults', 6, 20, 'Three cracks split the ground in a fan, and steam blasts out of the end of each.',
+      a => { const p = a.pos; fan(a.dir, 3, 40).forEach(d => { a.line({ dir: d, length: 12, count: 7, interval: 0.04, radius: 1.3, dmg: 14, style: 'spike', els: [E] });
+        a.after(0.35, api => api.explode({ pos: add(p, flat(d), 13), radius: 2.6, dmg: 18, kb: 6, style: 'steam', els: [F, A] })); }); }),
+    ultimate: T('rite', 'Primeval Hot Spring', 18, 50, 'The ground heaves up at the target and throws off what stands on it; then a pit of boiling mud opens there for 4s, dragging beasts in and bursting with steam.',
+      a => { const at = a.target; a.great({ kind: 'uplift', pos: at, radius: 8, dmg: 140 });
+        a.zone({ pos: at, radius: 6, duration: 4, tick: 0.4, dmg: 6, pull: 3, slow: 0.4, style: 'mud', els: [A, E], delay: 1.2 });
+        for (let i = 0; i < 6; i++) a.after(1.5 + i * 0.6, api => api.explode({ pos: around(at, 4), radius: 3, dmg: 24, style: 'steam', els: [F], shake: 0.2 })); }),
+  },
+};
+
+// Four Symbols: three guardians and the centre (Earth is the Yellow Dragon); the guardian of the missing phase is absent.
+const QUAD_KITS = {
+  'metal+wood+water+fire': { // no earth
+    primary: T('mage', 'Twin Spirit Bolts', 0.3, 0, 'Each shot is two bolts, of two phases next to each other in the cycle, so they always react; the pair moves on with every shot.',
+      (a, s) => { const O = [W, F, M, A]; s.i = ((s.i ?? -1) + 1) % 4; fan(a.dir, 2, 8).forEach((d, k) => a.projectile({ dir: d, ...bolt(O[(s.i + k) % 4], 9) })); }),
+    secondary: T('slayer', 'Storm Step', 8, 22, 'You dash through the beasts as a storm, and the ground behind you strikes with each phase in turn.',
+      a => a.dash({ dir: a.dir, dist: 10, duration: 0.25, dmg: 20, els: [M, W, A, F], trail: { radius: 1.6, duration: 3, tick: 0.35, dmg: 5, cycle: [W, F, M, A], style: 'rain', color: 0xc8b0ff, els: [W, F, M, A] } })),
+    ultimate: T('devourer', 'Storm Without a Centre', 18, 50, 'Four storms rise around the target, one for each phase, and for 7s they hunt your aim at different speeds, pulling beasts in until they meet.',
+      a => { const at = a.target; [W, F, M, A].forEach((el, i) => a.zone({ pos: add(at, ring(4)[i], 7), radius: 3.5, duration: 7, tick: 0.3, dmg: 8, pull: 1.5, follow: 'cursor', speed: 4 + i * 2, style: 'whirlpool', color: COL(el), els: [el] })); }),
+  },
+  'metal+wood+water+earth': { // no fire
+    primary: T('grimoire', 'Shattering Frost Seed', 0.4, 0, 'A frozen seed that shatters into three shards on whatever it hits.',
+      a => a.projectile({ dir: a.dir, style: 'seed', color: ICE, speed: 26, dmg: 12, range: 20, els: [A, W],
+        onHit: (api, p) => ring(3).forEach(d => api.projectile({ from: p, height: 1.2, dir: d, style: 'shard', color: GOLD, speed: 26, dmg: 5, range: 6, els: [M] })) })),
+    secondary: T('realm', 'Cold Garden Cage', 7, 22, 'A square cage of qi for 4s that you lead with your aim. Inside, earth, metal, water and wood strike in turn and hold beasts fast.',
+      a => a.zone({ pos: a.target, radius: 5, duration: 4, tick: 0.4, dmg: 7, root: 0.4, slow: 0.4, cycle: [E, M, A, W], style: 'array', sides: 4, els: [E, M, A, W] })),
+    ultimate: T('rite', 'Great Glacier Garden', 18, 50, 'A sky-high tree bursts up at the target in a garden of ice: three rings of frost roll out from it, freezing what its roots have bound.',
+      a => { const at = a.target; a.great({ kind: 'tree', pos: at, dmg: 130, heal: 30, duration: 18 });
+        for (let i = 0; i < 3; i++) a.after(0.8 + i * 0.5, api => api.wave({ from: at, arc: 360, speed: 14, range: 10 + i * 3, dmg: 18, freeze: 1, style: 'wave', color: ICE, els: [A, M] })); }),
+  },
+  'metal+wood+fire+earth': { // no water
+    primary: T('slayer', 'Ember-Iron Pellets', 0.34, 0, 'Three small pellets in a fan, each of the next phase in the cycle.',
+      (a, s) => { const O = [W, F, E, M]; s.i = ((s.i ?? -1) + 1) % 4; fan(a.dir, 3, 14).forEach((d, k) => a.projectile({ dir: d, ...bolt(O[(s.i + k) % 4], 7), size: 0.75 })); }),
+    secondary: T('mage', 'Pyre Rampart', 9, 25, 'A burning ward closes round you for 5s, and a ring of fire throws back every beast near you.',
+      a => { a.shield({ amount: 70, duration: 5, el: F }); a.wave({ arc: 360, speed: 18, range: 6, dmg: 18, kb: 8, style: 'wave', color: COL(F), els: [F, W] }); }),
+    ultimate: T('rite', 'Burning Iron Forest', 18, 50, 'Three burning trees burst up around the target for 7s and hurl fire, while rows of iron spikes break out of the ground between them.',
+      a => { const at = a.target; ring(3).forEach(d => a.summon({ pos: add(at, d, 5), style: 'burningTree', scale: 1.1, duration: 7, interval: 0.4, act: (api, s) => { const e = api.nearest(s.pos, 14);
+        if (e) api.projectile({ from: s.pos, height: 3, toward: e.pos, style: 'fireball', size: 0.8, speed: 22, dmg: 12, range: 16, explode: { radius: 1.8, dmg: 8 }, els: [F, W] }); } }));
+        ring(6).forEach((d, i) => a.after(0.4 + i * 0.08, api => api.line({ from: at, dir: rot(d, 30), length: 9, count: 6, interval: 0.04, radius: 1.4, dmg: 22, stun: 0.6, style: 'ironSpike', els: [M, E] }))); }),
+  },
+  'metal+water+fire+earth': { // no wood
+    primary: T('grimoire', 'Siege Bolt', 0.42, 0, 'A heavy iron-shod bolt that punches through everything; every third one bursts in the phase of the turn.',
+      (a, s) => { const O = [E, M, A, F]; s.n = (s.n || 0) + 1; const el = O[s.n % 4];
+        a.projectile({ dir: a.dir, style: 'rock', size: 0.8, speed: 30, dmg: 14, pierce: 99, kb: 4, range: 22, els: [E, M], ...(s.n % 3 === 0 ? { explode: { radius: 2.2, dmg: 14, style: 'element', color: COL(el), els: [el] } } : {}) }); }),
+    secondary: T('slayer', 'Forge-Sea Tide', 6, 22, 'A tide of cold water rolls out in front of you, and a tide of fire follows on its heels to boil it.',
+      a => { const d = a.dir; a.wave({ dir: d, arc: 100, speed: 18, range: 13, width: 1.8, dmg: 16, kb: 6, style: 'wave', els: [A] });
+        a.after(0.25, api => api.wave({ dir: d, arc: 100, speed: 18, range: 13, width: 1.8, dmg: 18, style: 'wave', color: COL(F), els: [F] })); }),
+    ultimate: T('rite', 'Molten Sea Rising', 18, 50, 'Four meteors fall around the target; then a sea-tide rolls out from it and quenches the craters in a storm of steam.',
+      a => { const at = a.target; ring(4).forEach((d, i) => a.strike({ pos: add(at, rot(d, 45), 5), delay: 0.7 + i * 0.2, radius: 4, dmg: 50, style: 'meteor', els: [F, E], shake: 0.4 }));
+        a.after(1.8, api => { api.wave({ from: at, arc: 360, speed: 16, range: 12, dmg: 30, kb: 10, style: 'wave', els: [A] });
+          ring(4).forEach(d => api.after(0.4, b => b.explode({ pos: add(at, rot(d, 45), 5), radius: 4, dmg: 30, style: 'steam', els: [A, M], shake: 0.3 }))); }); }),
+  },
+  'wood+water+fire+earth': { // no metal
+    primary: T('rite', 'Season Seeds', 0.4, 0, 'Each shot is a seed of the next season: a spring leaf that heals, a summer ember, an autumn stone and a winter drop.',
+      (a, s) => { const O = [W, F, E, A]; s.n = (s.n || 0) + 1; a.projectile({ dir: a.dir, ...bolt(O[(s.n - 1) % 4], 11) }); }),
+    secondary: T('devourer', 'Spore Meadow', 7, 22, 'A meadow of spores for 4s that you lead with your aim. It feeds you, and strikes water, wood, fire and earth in turn.',
+      a => a.zone({ pos: a.target, radius: 5, duration: 4, tick: 0.4, dmg: 6, healPlayer: 2, cycle: [A, W, F, E], style: 'grove', els: [A, W, F, E] })),
+    ultimate: T('slayer', 'Primordial Flood', 18, 50, 'Three floods roll out from the target one after another, and then six cracks of lava open outward from where they rose.',
+      a => { const at = a.target; [8, 11, 14].forEach((r, i) => a.after(i * 0.4, api => api.wave({ from: at, arc: 360, speed: 14, range: r, dmg: 22, kb: 6, style: i === 1 ? 'mud' : 'wave', els: i === 1 ? [E, A] : [A] })));
+        ring(6).forEach(d => { for (let i = 0; i < 6; i++) a.after(1.4 + i * 0.07, api => api.explode({ pos: add(at, d, 2 + i * 1.8), radius: 1.7, dmg: 16, style: 'lava', els: [F, E] })); }); }),
+  },
+};
+const TRIPLE_KITS_BY_KEY = Object.fromEntries(Object.entries(TRIPLE_KITS).map(([k, v]) => [rootKey(k.split('+')), v]));
+const QUAD_KITS_BY_KEY = Object.fromEntries(Object.entries(QUAD_KITS).map(([k, v]) => [rootKey(k.split('+')), v]));
+
 function tripleKit(els) {
-  const order = reactionOrder(els), harmony = isHarmonious(els), [title, motto] = TRIPLE_TITLES[rootKey(els)];
-  return {
-    title, motto: `${motto} ${harmony ? 'Three Talents in accord.' : 'Three Calamities at war.'}`,
-    primary: { name: 'Three Talents Bolt', cd: 0.4, desc: `Fire one bolt of each phase at once: ${order.map(name).join(', ')}.`,
-      cast: a => fan(a.dir, 3, 12).forEach((d, i) => a.projectile({ dir: d, ...bolt(order[i], 9) })) },
-    secondary: { name: 'Three Talents Array', cd: 6, qi: 20, desc: `A triangular array for 4s that pulses ${order.map(name).join(' → ')} in turn, setting off reactions.`,
-      cast: a => a.zone({ pos: a.target, radius: 4.8, duration: 4, tick: 0.35, dmg: 9, cycle: order, style: 'array', sides: 3, els: order }) },
-    ultimate: { name: harmony ? 'Heaven-Earth-Man Accord' : 'Clash of Three Calamities', cd: 15, qi: 50,
-      desc: `Strike the cursor with ${order.map(name).join(', then ')}; each strike reacts with the last. Then all three converge${harmony ? ' and heal you' : ' in a violent blast'}.`,
-      cast: a => {
-        const at = a.target;
-        order.forEach((el, i) => a.strike({ pos: at, delay: 0.45 + i * 0.3, radius: 5.5, dmg: 38, style: 'pillar', color: ELEMENTS[el].color, els: [el], shake: 0.3 }));
-        a.after(0.45 + order.length * 0.3 + 0.15, api => {
-          api.explode({ pos: at, radius: harmony ? 6.5 : 7.5, dmg: harmony ? 60 : 95, kb: 9, style: 'chaos', els: [], colors: order, shake: 0.9 });
-          if (harmony) api.heal(30);
-        });
-      } },
-  };
+  const harmony = isHarmonious(els), key = rootKey(els), [title, motto] = TRIPLE_TITLES[key];
+  return { title, motto: `${motto} ${harmony ? 'Three Talents in accord.' : 'Three Calamities at war.'}`, ...TRIPLE_KITS_BY_KEY[key] };
 }
 
 function quadKit(els) {
-  const order = reactionOrder(els), missing = CYCLE.find(e => !els.includes(e));
-  return {
-    title: `Four Symbols without the ${GUARDIAN[missing]}`, motto: `Three guardians and the centre hold, but ${name(missing)} is the gap in the cycle.`,
-    primary: { name: 'Four Phase Rotation', cd: 0.3, desc: `Each shot is the next phase (${order.map(name).join(' → ')}), so consecutive hits react. Every fourth shot fires all four.`,
-      cast: (a, s) => {
-        s.n = (s.n || 0) + 1;
-        if (s.n % 4 === 0) fan(a.dir, 4, 16).forEach((d, i) => a.projectile({ dir: d, ...bolt(order[i], 13) }));
-        else a.projectile({ dir: a.dir, ...bolt(order[(s.i = ((s.i ?? -1) + 1) % 4)], 13) });
-      } },
-    secondary: { name: 'Four Symbols Guardians', cd: 9, qi: 25, desc: 'Four guardian orbs, one per phase, circle you for 8s and fire at nearby enemies.',
-      cast: a => a.orbiters({ count: 4, radius: 2, style: 'orb', els: order, mode: 'turret', duration: 8, interval: 0.75, range: 13, shotFor: el => bolt(el, 10) }) },
-    ultimate: { name: `Four Symbols Seal (lacking ${name(missing)})`, cd: 15, qi: 50, desc: 'Four pillars fall around the cursor and seal it. The sealed ground erupts once per phase, stunning all inside.',
-      cast: a => {
-        const at = a.target;
-        ring(4).forEach((d, i) => a.strike({ pos: add(at, rot(d, 45), 5), delay: 0.5, radius: 1.6, dmg: 20, style: 'pillar', color: ELEMENTS[order[i]].color, els: [order[i]] }));
-        a.zone({ pos: at, radius: 5.5, duration: 2.2, tick: 99, dmg: 0, style: 'array', sides: 4, els: order, delay: 0.5 });
-        order.forEach((el, i) => a.after(0.75 + i * 0.3, api => api.explode({ pos: at, radius: 5.8, dmg: 34, stun: 0.6, style: 'element', color: ELEMENTS[el].color, els: [el], shake: 0.35 })));
-      } },
-  };
+  const missing = CYCLE.find(e => !els.includes(e));
+  return { title: `Four Symbols without the ${GUARDIAN[missing]}`, motto: `Three guardians and the centre hold, but ${name(missing)} is the gap in the cycle.`, ...QUAD_KITS_BY_KEY[rootKey(els)] };
 }
 
 function fiveKit() {
