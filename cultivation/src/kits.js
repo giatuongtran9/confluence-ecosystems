@@ -1,17 +1,14 @@
-// Technique kits: left click (primary), right click (secondary) and Q (ultimate) for each of the 31 spirit roots.
+// Technique kits: left click (primary), right click (secondary) and Q (ultimate) for each of the 31 spirit roots,
+// and each root's spellbook (spells.js) on E, F, C, X (and Z).
 // Single and dual roots are hand-built. Triple, quad and five-phase kits are composed from their phases, so each
 // combination fires its own bolts and reacts in its own order. Kits only describe intent through `api`
 // (see combat.js), which keeps this file free of Three.js and testable in Node.
 import { ELEMENTS, CYCLE, reactionOf, reactionOrder, sortRoots } from './elements.js';
 import { rootKey, isHarmonious, pairRelation } from './roots.js';
 
-// --- small vector helpers on {x, z} -------------------------------------------------------------------------------
-// Rotates the horizontal part of a direction; a 3D aim keeps its pitch (y).
-export const rot = (d, deg) => { const a = deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a); return { x: d.x * c - d.z * s, z: d.x * s + d.z * c, y: d.y }; };
-const add = (p, d, k = 1) => ({ x: p.x + d.x * k, z: p.z + d.z * k });
-const fan = (dir, count, spread) => Array.from({ length: count }, (_, i) => rot(dir, count === 1 ? 0 : -spread / 2 + spread * i / (count - 1)));
-const ring = count => Array.from({ length: count }, (_, i) => ({ x: Math.cos(i / count * Math.PI * 2), z: Math.sin(i / count * Math.PI * 2) }));
-const around = (c, r) => { const a = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * r; return { x: c.x + Math.cos(a) * d, z: c.z + Math.sin(a) * d }; };
+import { rot, add, fan, ring, around, spellbookFor } from './spells.js';
+export { rot };
+
 const name = e => ELEMENTS[e].name;
 
 // The signature bolt of each phase, used by composed kits and by single-root reactions.
@@ -314,7 +311,7 @@ export function kitFor(els) {
   else if (roots.length === 3) kit = tripleKit(roots);
   else if (roots.length === 4) kit = quadKit(roots);
   else kit = fiveKit();
-  return { key, roots, ...kit, slots: ['primary', 'secondary', 'ultimate'].map(slot => ({ slot, input: { primary: 'LMB', secondary: 'RMB', ultimate: 'Q' }[slot], ...kit[slot], qi: kit[slot].qi || 0, channel: channelOf(slot, kit[slot]) })) };
+  return { key, roots, ...kit, spells: spellbookFor(roots), slots: ['primary', 'secondary', 'ultimate'].map(slot => ({ slot, input: { primary: 'LMB', secondary: 'RMB', ultimate: 'Q' }[slot], ...kit[slot], qi: kit[slot].qi || 0, channel: channelOf(slot, kit[slot]) })) };
 }
 
 export const DUAL_KEYS = Object.keys(DUAL_BY_KEY);

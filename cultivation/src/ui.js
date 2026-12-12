@@ -25,7 +25,7 @@ export class UI {
           <div class="slots"></div>
         </div>
         <div class="crosshair"><i></i></div>
-        <div class="hud-help"><b>WASD</b> move · <b>Space</b> jump ×2 · <b>Shift</b> dash · tap or hold <b>LMB</b> <b>RMB</b> <b>Q</b> to gather, steer and charge · <b>1–6</b> secret arts · <b>V</b> view · <b>R</b> mend the valley · <b>G</b> graphics · <b>Tab</b>/<b>Esc</b> roots</div>
+        <div class="hud-help"><b>WASD</b> move · <b>Space</b> jump ×2 · <b>Shift</b> dash · tap or hold <b>LMB</b> <b>RMB</b> <b>Q</b> to gather, steer and charge · <b>E F C X</b> spells · <b>1–6</b> secret arts · <b>V</b> view · <b>R</b> mend the valley · <b>G</b> graphics · <b>Tab</b>/<b>Esc</b> roots</div>
       </div>
       <div id="nums"></div>
       <div id="flash"></div>
@@ -109,6 +109,7 @@ export class UI {
       <p class="blurb">${d.tier.blurb}</p>
       <div class="passive"><b>Passive · ${d.passive.name}</b> ${d.passive.desc} <span class="pot">Potency ×${d.passive.potency}</span></div>
       <div class="abilities">${kit.slots.map(s => `<div class="ab"><kbd>${s.input}</kbd><div><h3>${s.name}</h3><p>${s.desc}</p><small>${CHANNELS[s.channel]} · ${s.cd}s cooldown${s.qi ? ` · ${s.qi} qi` : ''}</small></div></div>`).join('')}</div>
+      <div class="spellbook"><h4>Spellbook · ${kit.spells.length} spells of this root</h4>${kit.spells.map(s => `<div class="ab"><kbd>${s.input}</kbd><div><h3><span class="cn">${s.cn}</span> ${s.name}</h3><p>${s.desc}</p><small>${s.els.map(e => ELEMENTS[e].glyph).join('')} · ${s.cd}s cooldown · ${s.qi} qi</small></div></div>`).join('')}</div>
       <div class="arts-list"><h4>Secret Arts · keys 1–6, coloured by your roots</h4>${ARTS.map(a => `<div><kbd>${a.n}</kbd><b>${a.cn}</b> ${a.name}<small> · ${a.cd}s · ${a.qi} qi</small></div>`).join('')}</div>
       <div class="reactions"><h4>Reactions ${reactions.length ? `(${reactions.length})` : ''}</h4>${reactions.length ? `<ul>${reactions.join('')}</ul>` : '<p class="none">A single root cannot react with itself, but every hit lands with full purity. Marks: ' + `${ELEMENTS[roots[0]].mark}, ${ELEMENTS[roots[0]].markDesc}.</p>`}</div>`;
   }
@@ -123,6 +124,11 @@ export class UI {
     this.slotEls = kit.slots.map(s => {
       const el = h('div', 'slot', `<div class="icon" style="--g:${gradient(kit.roots)}"><span>${FORM[s.slot]}</span></div><div class="cd"></div><kbd>${s.input}</kbd><div class="name">${s.name}</div>${s.qi ? `<div class="cost">${s.qi}</div>` : ''}${s.channel !== 'instant' ? `<div class="hold">${{ gather: 'hold', steer: 'steer', charge: 'charge' }[s.channel]}</div><div class="fill"></div>` : ''}`);
       slots.appendChild(el); return el;
+    });
+    slots.appendChild(h('div', 'slot-sep'));
+    this.spellEls = kit.spells.map(s => {
+      const el = h('div', 'slot spell', `<div class="icon" style="--g:${gradient(s.els)}"><span>${s.cn}</span></div><div class="cd"></div><kbd>${s.input}</kbd><div class="name">${s.name}</div><div class="cost">${s.qi}</div>`);
+      el.title = `${s.name}: ${s.desc}`; slots.appendChild(el); return el;
     });
     const arts = $('.arts', this.hud); arts.innerHTML = '';
     this.artEls = ARTS.map(a => { const el = h('div', 'art', `<span>${a.cn}</span><div class="cd"></div><kbd>${a.n}</kbd>`); el.title = `${a.name}: ${a.desc}`; el.style.setProperty('--g', gradient(kit.roots)); arts.appendChild(el); return el; });
@@ -140,6 +146,12 @@ export class UI {
         const hl = g.holds[s.slot], hd = s.slot === 'ultimate' ? (g.charge ? Math.min(1, g.charge.t / 1.2) : -1) : hl ? (hl.kind === 'steer' ? 1 - hl.ext / 6 : hl.k) : -1;
         el.classList.toggle('holding', hd >= 0); el.classList.toggle('full', hd >= 1 && s.channel !== 'steer');
         if (hd >= 0) el.querySelector('.fill').style.height = `${hd * 100}%`;
+        el.classList.toggle('noqi', p.qi < s.qi); el.classList.toggle('cooling', cd > 0); el.classList.toggle('ready', cd <= 0 && p.qi >= s.qi);
+      });
+      g.kit.spells.forEach((s, i) => {
+        const el = this.spellEls[i], cd = g.cooldowns[s.slot], k = cd / s.cd;
+        el.querySelector('.cd').style.background = k > 0 ? `conic-gradient(rgba(0,0,0,.72) ${k * 360}deg, transparent 0)` : 'none';
+        el.querySelector('.cd').textContent = cd > 0.5 ? Math.ceil(cd) : '';
         el.classList.toggle('noqi', p.qi < s.qi); el.classList.toggle('cooling', cd > 0); el.classList.toggle('ready', cd <= 0 && p.qi >= s.qi);
       });
       ARTS.forEach((a, i) => {

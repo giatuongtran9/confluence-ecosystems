@@ -86,3 +86,31 @@ test('techniques are held: left click gathers, Q charges, right click gathers, s
   assert.equal(sec(['wood', 'fire', 'earth']), 'steer'); // Three Talents Array
   assert.equal(sec(['metal']), 'gather');            // Sword Fan
 });
+
+test('every root has its own spellbook on E, F, C, X (and Z for the five phases), and every spell casts', async () => {
+  const [, R, K] = await load(), books = [];
+  for (const r of R.allRoots()) {
+    const kit = K.kitFor(r), want = r.length === 5 ? 5 : 4;
+    assert.equal(kit.spells.length, want, `${r} has ${want} spells`);
+    assert.deepEqual(kit.spells.map(s => s.input), ['E', 'F', 'C', 'X', 'Z'].slice(0, want));
+    for (const s of kit.spells) {
+      assert.ok(s.name && s.cn && s.desc && s.cd > 0 && s.qi > 0 && s.qi <= 50, `${r} ${s.name} is described`);
+      assert.ok(s.els.length && s.els.every(e => r.includes(e)), `${r} ${s.name} is of its own phases`);
+      for (let i = 0; i < 3; i++) { const api = mockApi(); s.cast(api, {}); assert.ok(api.calls.length > 0, `${r} ${s.name} does something`); }
+    }
+    assert.equal(new Set(kit.spells.map(s => s.name)).size, want, `${r} has no spell twice`);
+    books.push(kit.spells.map(s => s.name).sort().join('|'));
+  }
+  assert.equal(new Set(books).size, 31, 'no two roots share a spellbook');
+});
+
+test('the spell library: 20 phase, 20 pair, 10 triple and 5 quad spells, each used by some root, none by too many', async () => {
+  const [, R, K] = await load(), S = await import('../cultivation/src/spells.js'), use = {};
+  assert.deepEqual(S.SPELL_COUNTS, { phase: 20, pair: 20, triple: 10 });
+  for (const r of R.allRoots()) for (const s of K.kitFor(r).spells) use[s.name] = (use[s.name] || 0) + 1;
+  assert.equal(Object.keys(use).length, 55);
+  assert.ok(Math.max(...Object.values(use)) <= 5, 'no spell is in more than five books');
+  // A heavenly root knows all four of its phase's spells, and a dual root both spells of its pair.
+  assert.deepEqual(K.kitFor(['fire']).spells.map(s => s.name), ['Flame Serpent', 'Phoenix Feathers', 'Fire Lotus', 'Meteor Shower']);
+  assert.deepEqual(K.kitFor(['water', 'fire']).spells.slice(0, 2).map(s => s.name), ['Steam Cannon', 'Boiling Rain']);
+});

@@ -10,6 +10,7 @@ import { World, WATER, SUN_DIR, FOG_COLOR, skyMaterial } from './world.js';
 import { Combat } from './combat.js';
 import { UI } from './ui.js';
 import { kitFor } from './kits.js';
+import { SPELL_KEYS } from './spells.js';
 import { ChannelFX } from './channel.js';
 import { Circles } from './circles.js';
 import { Great } from './great.js';
@@ -64,6 +65,7 @@ class Game {
     this.target = { x: 0, z: -8 }; this.targetClamped = { x: 0, z: -8 };
     this.cooldowns = { primary: 0, secondary: 0, ultimate: 0 };
     for (const a of ARTS) this.cooldowns[artCd(a.id)] = 0;
+    for (let i = 0; i < SPELL_KEYS.length; i++) this.cooldowns[`spell${i}`] = 0;
     this.input = { keys: new Set(), lmb: false, rmb: false };
     this.yaw = 0; this.pitch = -0.12; this.firstPerson = false;
     this.time = 0; this.shakeAmt = 0; this.paused = true; this.mode = null; this.wave = 0;
@@ -133,6 +135,7 @@ class Game {
       if (e.code === 'KeyV') { this.firstPerson = !this.firstPerson; this.player.firstPerson = this.firstPerson; }
       if (e.code === 'KeyR' && !this.world.mending) { this.great.reset(); this.arts.reset(); this.world.beginMend(); this.ui.toast('The valley mends itself'); }
       const art = ARTS.find(a => a.key === e.code); if (art) this.arts.cast(art.id);
+      const si = SPELL_KEYS.indexOf(e.code); if (si >= 0) this.castSpell(si);
       if (e.code === 'KeyG') { this.autoQ = null; this.setQuality((this.quality + 1) % 3, true); }
     });
     addEventListener('keyup', e => { I.keys.delete(e.code); if (e.code === 'KeyQ') this.endCharge(true); });
@@ -160,6 +163,21 @@ class Game {
     p.qi -= s.qi; this.cooldowns[slot] = s.cd;
     s.cast(mult === 1 && size === 1 && !capture ? this.combat.api : this.scaledApi(mult, size, capture), this.kitState); p.castT = 0.35;
     if (slot !== 'primary') this.particles.burst(p.pos, this.kit.roots.map(e => ELEMENTS[e].color), 16, 4, { y: p.pos.y + 1.2, abs: true, up: 0.6, size: 0.6 });
+    return true;
+  }
+  // A spell from the root's spellbook (E, F, C, X, Z): cast at once, through a circle that opens at the hand.
+  castSpell(i) {
+    if (this.paused || this.player.dead) return false;
+    const s = this.kit.spells[i], p = this.player;
+    if (!s || this.cooldowns[s.slot] > 0) return false;
+    if (p.qi < s.qi) { this.ui.toast('Not enough qi'); return false; }
+    p.qi -= s.qi; this.cooldowns[s.slot] = s.cd;
+    s.cast(this.combat.api, this.kitState); p.castT = 0.35;
+    p.mesh.updateMatrixWorld(true);
+    const hand = p.rig.armL.userData.hand.getWorldPosition(new THREE.Vector3()), dir = new THREE.Vector3(this.aim3.x, this.aim3.y, this.aim3.z);
+    this.circles.loose('spell', { at: hand.addScaledVector(dir, 0.4), dir, roots: s.els, size: 0.62, k: 1 });
+    this.particles.burst(p.pos, s.els.map(e => ELEMENTS[e].color), 18, 4, { y: p.pos.y + 1.2, abs: true, up: 0.6, size: 0.6 });
+    this.shake(0.08);
     return true;
   }
   // A charged or gathered technique: the same technique with more damage, a wider reach and bigger shots.

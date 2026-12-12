@@ -100,6 +100,13 @@ footer .btn { padding: 12px 24px; font-size: 16px; }
 .bar.qi i { background: linear-gradient(90deg, #2c6a90, #59a8c8); }
 .bar.shield { height: 5px; border: 0; background: transparent; } .bar.shield i { background: #e8c86a; box-shadow: 0 0 6px #e8c86a; }
 .slots { display: flex; gap: 12px; }
+.slot.spell { width: 60px; height: 60px; align-self: flex-end; }
+.slot.spell .icon span { font-size: 15px; }
+.slot.spell .name { font-size: 8.5px; }
+.slot-sep { width: 2px; align-self: stretch; margin: 6px 2px; background: var(--line-2); border-radius: 1px; opacity: .7; }
+.spellbook { display: grid; gap: 6px; margin: 10px 0; }
+.spellbook h4 { margin: 0 0 2px; }
+.spellbook .cn { font-family: var(--serif); color: var(--seal); margin-right: 2px; }
 .arts { display: flex; gap: 7px; }
 .art { position: relative; width: 44px; height: 44px; border-radius: 50%; border: 2px solid var(--line-2); background: var(--g); overflow: hidden; display: grid; place-items: center; box-shadow: 0 6px 14px -10px rgba(35,40,31,.8); transition: border-color .15s, transform .15s; }
 .art span { font: 700 13px var(--serif); color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.7); letter-spacing: 1px; position: relative; }
@@ -128,7 +135,7 @@ footer .btn { padding: 12px 24px; font-size: 16px; }
 @keyframes slotFull { to { box-shadow: 0 0 26px 2px rgba(255,236,180,1); } }
 .slot.cooling .icon span { opacity: 0; }
 .slot.noqi .icon { filter: grayscale(.8) brightness(.7); }
-.hud-help { position: absolute; left: 16px; bottom: 14px; font-size: 12px; color: var(--ink-2); background: rgba(251,246,234,.82); border: 1px solid var(--line); padding: 4px 10px; border-radius: 6px; max-width: 30vw; }
+.hud-help { position: absolute; left: 16px; bottom: 14px; font-size: 11px; line-height: 1.45; color: var(--ink-2); background: rgba(251,246,234,.82); border: 1px solid var(--line); padding: 4px 10px; border-radius: 6px; max-width: max(170px, calc(50vw - 352px)); }
 .hud-help b { color: var(--ink); }
 
 /* --- floating text and screen effects --- */
