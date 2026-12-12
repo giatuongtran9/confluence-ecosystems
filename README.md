@@ -24,6 +24,11 @@ A second, separate game lives in `cultivation/`: a third-person cultivation sand
   - **Left click gathers.** Tap for a quick shot, or hold and qi gathers into an orb in your hand, with motes of your phases circling it and the ground's grass, earth, water or embers drawn up to it. Let go to loose it, up to ×2.5 damage and almost twice the size.
   - **Right click** goes three ways, read from what the technique does: fields on the ground (rain, swamp, root snares, the formation arrays, the geyser, lava) are **steered** with your aim while you hold, joined to your hand by a thread of qi and kept alive as long as your qi lasts (up to 6s more); dashes, shields and guardians go off at once; the rest gather like left click.
   - **Q charges.** Formation circles gather in the sky over the target, one per stage, with a column of light reaching down; at full charge, held a moment longer, it goes off by itself, for up to ×1.6 damage and a wider reach.
+- **Casting circles.** Every technique is cast through a formation circle (法阵) that draws itself in with a sweep of light. Each circle has two layers turning against each other: an outer band of script (the opening of the Thousand Character Classic), the eight trigrams and a ring of ticks, and an inner star of your phases around their glyph.
+  - While you gather, the circle opens in front of your hand and widens and spins faster as it fills. When you let go, it flares and two or three more open one after another along the technique's path.
+  - Dashes, shields and guardians open a circle on the ground under you. Fields are laid down by a circle drawn under them, which follows them while you steer.
+  - Charging Q stacks circles in the sky and widens one at your feet.
+  - Every great technique lays a great circle over the valley where it falls: 11 to 26 metres across, with another in the sky for the falling sun and for Chaos.
 - **Great techniques reshape the valley.** Each heavenly root's Q, and the five-phase root's, works at the scale of the whole valley rather than one fight:
   - **Metal, Heaven-Splitting Sword Qi:** a blade of light seventy metres long falls along your aim and cuts a trench through the ground; walls, halls and trees it crosses are split in two along the line.
   - **Wood, Jianmu, the Sky-Ladder Tree:** a thirty-metre world tree bursts from the ground, heaving the earth into root ridges, sending out vines that bind, making the meadow bloom, and healing and shielding you; it sinks back after 22 seconds.
@@ -39,6 +44,11 @@ A second, separate game lives in `cultivation/`: a third-person cultivation sand
 - Hits leave an element **mark**. A hit of another phase on a marked enemy sets off one of ten **reactions** (Wildfire, Magma, Ore Vein, Frost Edge, Bloom, Steam Burst, Felling, Uproot, Mudslide, Molten). Every pair of phases reacts in exactly one direction, so multi-root kits react with themselves.
 - Fewer roots are purer: potency runs from ×1.5 (heavenly) down to ×0.9 (five-phase).
 - **Realistic rendering, all procedural.** Stone, plaster, lacquer, wood, tile, bamboo, rock, soil and sand are generated at load into one texture array and mapped tri-planar with relief. Roofs are curved hip roofs with upturned corners; pines, broadleaf trees, maples and bamboo use leaf and needle cards that sway in the wind; the meadow is a field of curved grass blades. A sky with sun and clouds lights the scene through image-based lighting, under soft shadows, bloom, fog and a ring of distant snow-capped ranges.
+- **Realistic effects.**
+  - Particles are drawn from a procedural atlas: flame tongues white-hot at the root, billowing smoke, sparks and soft glows.
+  - Dust, ash, mud and smoke use ordinary blending, so they darken the scene instead of glowing. Every blast rolls a ring of dust (or mist, around water and ice) along the ground, and fire leaves smoke climbing.
+  - Fireballs, lava bombs, meteors and the falling sun are wrapped in turbulent flame that streams back along their flight.
+  - Flying swords are polished steel with a qi-lit edge; water bolts are glossy water, ice shards faceted ice, and leaves real leaves.
 - Two modes: **Wander the Valley** (a sandbox with practice dummies) and **Beast Tide** (endless waves).
 
 ![The sect valley: gate, main hall, pagoda and the ranges beyond](cultivation/screenshots/valley.png)
@@ -55,6 +65,14 @@ A second, separate game lives in `cultivation/`: a third-person cultivation sand
 | --- | --- | --- |
 | ![A long trench cut along the path through the broken gate](cultivation/screenshots/great-cleave.jpg) | ![A mesa of rock with the gate on top hanging in the sky](cultivation/screenshots/great-uplift.jpg) | ![A tall waterspout carrying pieces of the gate](cultivation/screenshots/great-spout.jpg) |
 
+| Gathering through a circle at the hand | Loosed: more circles open along the path | Charging Q: circles in the sky and at your feet |
+| --- | --- | --- |
+| ![A Water and Wood circle in front of the cultivator's hand](cultivation/screenshots/circle-gather.jpg) | ![A stack of circles thrown along the shot](cultivation/screenshots/circle-loose.jpg) | ![Stacked sky circles over the target and a wide circle on the ground](cultivation/screenshots/circle-charge.jpg) |
+
+| Return to Chaos: the great circles over the valley | A blast: flames, and dust rolling out along the ground |
+| --- | --- |
+| ![A huge circle drawing itself in the sky and another on the ground](cultivation/screenshots/circle-great.jpg) | ![Flame tongues and a brown dust cloud at the sect gate](cultivation/screenshots/fire-dust.jpg) |
+
 | Fire: the sun lands | Wood: the world tree | Five phases: the valley drawn into chaos | R: the valley mends |
 | --- | --- | --- | --- |
 | ![A red dome of fire over the sect gate](cultivation/screenshots/great-sun.jpg) | ![A huge tree grown in the middle of the valley](cultivation/screenshots/great-tree.jpg) | ![Buildings lifted into a swirling cloud of pieces](cultivation/screenshots/great-chaos.jpg) | ![Pieces flying back into place](cultivation/screenshots/mend.jpg) |
@@ -66,10 +84,11 @@ A second, separate game lives in `cultivation/`: a third-person cultivation sand
 | `cultivation/src/kits.js` | Every technique, written against the combat `api` (no Three.js) |
 | `cultivation/src/world.js` | Terrain and craters, the grass field and its fire, frost and growth, the valley's buildings as breakable pieces with support and debris physics; terrain sculpting, cutting pieces in two, and the mend |
 | `cultivation/src/great.js` | The valley-scale great techniques: sword qi, world tree, waterspout, falling sun, mesa and Primordial Chaos |
+| `cultivation/src/circles.js` | Casting circles: the procedural formation textures, the draw-in shader, hand, ground, sky and great circles |
 | `cultivation/src/channel.js` | The look of held techniques: the gathering orb, the thread to a steered field, the release |
 | `cultivation/src/textures.js`, `shapes.js` | Procedural surface textures, foliage atlas and creature skins; roof, tree, trunk, boulder and grass-blade geometry |
 | `cultivation/src/combat.js` | Projectiles, explosions, zones, waves, strikes, dashes, shields, orbiters, summons; hits and reactions |
-| `cultivation/src/actors.js`, `vfx.js`, `ui.js`, `main.js` | Player and beasts, particles and effect meshes, the DOM interface, the renderer and game loop |
+| `cultivation/src/actors.js`, `vfx.js`, `ui.js`, `main.js` | Player and beasts; the particle atlas, smoke, flame shader, projectile meshes and effect meshes; the DOM interface; the renderer and game loop |
 
 ## Repository layout
 

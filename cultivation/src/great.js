@@ -4,61 +4,26 @@
 // world's own pieces and height field, so what they break stays broken until the valley is mended.
 import * as THREE from 'three';
 import { ELEMENTS } from './elements.js';
-import { hdr, projectileMesh, softTexture } from './vfx.js';
+import { hdr, projectileMesh, softTexture, flameMaterial, flameMesh, NOISE_GLSL } from './vfx.js';
 
 const V = new THREE.Vector3(), V2 = new THREE.Vector3(), Q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0);
 const ease = k => k * k * (3 - 2 * k), clamp01 = k => Math.max(0, Math.min(1, k));
 const add = (o, ...m) => { for (const x of m) o.add(x); return o; };
 // How close to the caster each great technique may land.
+const GEO_FS = new THREE.SphereGeometry(1, 32, 22);
 const NEAR = { tree: 18, sun: 24, uplift: 13, spout: 13, chaos: 26 };
 
-// Dust and smoke: soft, lit-looking clouds (normal blending, so they darken what is behind them).
-class Smoke {
-  constructor(scene, max = 2500) {
-    this.max = max; this.i = 0;
-    const g = new THREE.BufferGeometry();
-    this.pos = new Float32Array(max * 3); this.vel = new Float32Array(max * 3); this.col = new Float32Array(max * 3);
-    this.size = new Float32Array(max); this.alpha = new Float32Array(max); this.life = new Float32Array(max); this.max0 = new Float32Array(max); this.grow = new Float32Array(max);
-    g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
-    g.setAttribute('color', new THREE.BufferAttribute(this.col, 3).setUsage(THREE.DynamicDrawUsage));
-    g.setAttribute('size', new THREE.BufferAttribute(this.size, 1).setUsage(THREE.DynamicDrawUsage));
-    g.setAttribute('alpha', new THREE.BufferAttribute(this.alpha, 1).setUsage(THREE.DynamicDrawUsage));
-    this.mat = new THREE.ShaderMaterial({
-      uniforms: { uScale: { value: 600 }, uMap: { value: softTexture() } },
-      vertexShader: `attribute float size; attribute float alpha; attribute vec3 color; varying vec3 vC; varying float vA; uniform float uScale;
-        void main(){ vC = color; vA = alpha; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = size * uScale / -mv.z; gl_Position = projectionMatrix * mv; }`,
-      fragmentShader: `varying vec3 vC; varying float vA; uniform sampler2D uMap;
-        void main(){ vec4 t = texture2D(uMap, gl_PointCoord); float d = length(gl_PointCoord - 0.5); float a = t.a * smoothstep(0.5, 0.15, d) * vA; if (a < 0.004) discard;
-          gl_FragColor = vec4(vC * (0.85 + 0.3 * (0.5 - gl_PointCoord.y)), a); }`,
-      transparent: true, depthWrite: false,
-    });
-    this.points = new THREE.Points(g, this.mat); this.points.frustumCulled = false; this.points.renderOrder = 2; scene.add(this.points);
-  }
-  emit(x, y, z, vx, vy, vz, color, size, life, grow = 2) {
-    const i = this.i, i3 = i * 3; this.i = (this.i + 1) % this.max;
-    this.pos[i3] = x; this.pos[i3 + 1] = y; this.pos[i3 + 2] = z; this.vel[i3] = vx; this.vel[i3 + 1] = vy; this.vel[i3 + 2] = vz;
-    const c = new THREE.Color(color); this.col[i3] = c.r; this.col[i3 + 1] = c.g; this.col[i3 + 2] = c.b;
-    this.size[i] = size; this.life[i] = life; this.max0[i] = life; this.grow[i] = grow;
-  }
-  update(dt) {
-    for (let i = 0; i < this.max; i++) {
-      if (this.life[i] <= 0) { this.alpha[i] = 0; continue; }
-      this.life[i] -= dt; const i3 = i * 3, k = 1 - this.life[i] / this.max0[i], drag = Math.exp(-dt * 1.6);
-      this.vel[i3] *= drag; this.vel[i3 + 1] = this.vel[i3 + 1] * drag + dt * 0.6; this.vel[i3 + 2] *= drag;
-      this.pos[i3] += this.vel[i3] * dt; this.pos[i3 + 1] += this.vel[i3 + 1] * dt; this.pos[i3 + 2] += this.vel[i3 + 2] * dt;
-      this.size[i] += this.grow[i] * dt;
-      this.alpha[i] = Math.min(1, k * 8) * (1 - k) * 0.75;
-    }
-    const a = this.points.geometry.attributes; a.position.needsUpdate = a.size.needsUpdate = a.alpha.needsUpdate = a.color.needsUpdate = true;
-  }
-}
-
 // A rim-lit shell (sun corona, singularity halo, dome of a blast).
-function rimMaterial(color, power = 2, k = 2.4) {
+// With rough set, the shell is broken up by noise, like a front of hot air and dust rather than a glass bubble.
+function rimMaterial(color, power = 2, k = 2.4, rough = 0) {
   return new THREE.ShaderMaterial({
     uniforms: { uC: { value: hdr(color, k) }, uO: { value: 1 } },
-    vertexShader: `varying vec3 vN; varying vec3 vV; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
-    fragmentShader: `varying vec3 vN; varying vec3 vV; uniform vec3 uC; uniform float uO; void main(){ float r = pow(1.0 - abs(dot(vN, vV)), ${power.toFixed(1)}); gl_FragColor = vec4(uC, (0.08 + r) * uO); }`,
+    vertexShader: `varying vec3 vN; varying vec3 vV; varying vec3 vP; void main(){ vP = position; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `${NOISE_GLSL}
+      varying vec3 vN; varying vec3 vV; varying vec3 vP; uniform vec3 uC; uniform float uO;
+      void main(){ float r = pow(1.0 - abs(dot(vN, vV)), ${power.toFixed(1)});
+        float n = ${rough ? 'fbm3(vP * 5.0)' : '0.5'}, a = mix(0.08 + r, smoothstep(0.35, 0.75, n) * (0.25 + r * 1.2), ${rough.toFixed(2)});
+        gl_FragColor = vec4(uC * (0.8 + n * 0.6), a * uO); }`,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   });
 }
@@ -82,13 +47,12 @@ function funnelMaterial(color, alpha) {
 export class Great {
   constructor(game) {
     this.g = game; this.scene = game.scene; this.P = game.particles; this.fx = game.transients;
-    this.smoke = new Smoke(game.scene);
+    this.smoke = game.smoke;
     this.light = new THREE.PointLight(0xffb060, 0, 140, 1.2); game.scene.add(this.light); // always present: no shader recompiles
     this.list = [];
   }
   get W() { return this.g.world; }
   get C() { return this.g.combat; }
-  resize(scale) { this.smoke.mat.uniforms.uScale.value = scale; }
   cast(o) {
     // A great technique is cast out into the valley: if the aim lands close (a tree or wall in the way), push it out
     // along the aim so the caster is not standing inside it.
@@ -99,8 +63,24 @@ export class Great {
     }
     const it = { o, t: 0, kind: o.kind, objs: [] };
     this[`${o.kind}Start`](it);
+    this.circles(it);
     this.list.push(it);
     return it;
+  }
+  // Every great technique is laid down by a great circle drawn over the valley where it falls (and, for the sun and
+  // Chaos, another in the sky where it gathers; for the sword qi, one standing before you that the blade comes through).
+  circles(it) {
+    const C = this.g.circles, o = it.o, roots = this.g.kit.roots, P = this.g.player; if (!C) return;
+    const R = { tree: 13, sun: 16, uplift: 11, spout: 8, chaos: 26 }[o.kind];
+    if (o.pos && R) C.spawn({ roots, flat: true, at: new THREE.Vector3(o.pos.x, 0, o.pos.z), follow: o.kind === 'spout' ? it.pos : null, size: R,
+      life: o.kind === 'chaos' ? 4.4 : o.kind === 'spout' ? it.dur : 1.9, draw: 0.8, grow: 0.6, spin: 0.3, fade: 1.2, bright: 2 });
+    if (o.kind === 'sun') C.spawn({ roots, at: new THREE.Vector3(o.pos.x, this.gy(o.pos.x, o.pos.z) + 46, o.pos.z), dir: UP, size: 11, life: 1.4, draw: 0.6, grow: 0.5, spin: -0.6, fade: 0.6, swell: 0.4 });
+    if (o.kind === 'chaos') C.spawn({ roots, at: new THREE.Vector3(o.pos.x, this.gy(o.pos.x, o.pos.z) + 18, o.pos.z), dir: UP, size: 12, life: 3.9, draw: 0.9, grow: 0.8, spin: 0.9, fade: 0.5, swell: 0.6 });
+    if (o.kind === 'cleave') {
+      const d = new THREE.Vector3(o.dir.x, 0, o.dir.z).normalize();
+      C.spawn({ roots, at: new THREE.Vector3(P.pos.x, P.pos.y + 1.6, P.pos.z).addScaledVector(d, 2.2), dir: d, size: 1.8, life: 0.45, draw: 0.15, grow: 0.15, spin: 4, fade: 0.4, swell: 0.6 });
+      C.spawn({ roots, at: new THREE.Vector3(P.pos.x, P.pos.y + 6, P.pos.z).addScaledVector(d, 6), dir: new THREE.Vector3(d.x, 0.35, d.z).normalize(), size: 4.5, life: 0.7, draw: 0.25, grow: 0.3, spin: -1.2, fade: 0.6, swell: 0.3 });
+    }
   }
   update(dt) {
     this.light.intensity = 0;
@@ -108,7 +88,6 @@ export class Great {
       const it = this.list[i]; it.t += dt;
       if (this[`${it.kind}Update`](it, dt) === false) { this.end(it); this.list.splice(i, 1); }
     }
-    this.smoke.update(dt);
   }
   end(it) {
     it.onEnd?.();
@@ -146,7 +125,7 @@ export class Great {
     }
   }
   dome(at, color, r, life = 0.6, k = 2.4) {
-    const m = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 24, 0, Math.PI * 2, 0, Math.PI / 2), rimMaterial(color, 2.2, k));
+    const m = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 24, 0, Math.PI * 2, 0, Math.PI / 2), rimMaterial(color, 2.2, k, 1));
     m.position.set(at.x, at.y, at.z);
     this.fx.add(m, life, (q, o) => { o.scale.setScalar(0.5 + r * (1 - (1 - q) ** 3)); o.material.uniforms.uO.value = (1 - q) ** 1.5; }, { dispose: true, geo: true });
   }
@@ -393,10 +372,14 @@ export class Great {
     const o = it.o; it.c = new THREE.Vector3(o.pos.x, this.gy(o.pos.x, o.pos.z), o.pos.z); it.R = o.radius || 20;
     const core = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 20), new THREE.MeshBasicMaterial({ color: new THREE.Color(6, 4.2, 2.4) }));
     const corona = new THREE.Mesh(new THREE.SphereGeometry(1.45, 32, 20), rimMaterial(0xff8a2a, 1.6, 2.2));
-    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTexture(), color: new THREE.Color(2.4, 1.2, 0.4), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTexture(), color: new THREE.Color(1.5, 0.72, 0.22), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
     halo.scale.setScalar(7);
     core.userData.ownGeo = corona.userData.ownGeo = true;
-    it.sun = this.addObj(it, add(new THREE.Group(), core, corona, halo));
+    // Its surface boils: two shells of flame turning through each other.
+    const boil = flameMesh(GEO_FS, flameMaterial(0xfff4d0, 0xffa040, 0xc03a0a, { speed: 1.4, scale: 1.8 })); boil.scale.setScalar(1.18);
+    const boil2 = flameMesh(GEO_FS, flameMaterial(0xffd080, 0xff6a1a, 0x701808, { opacity: 0.6, speed: 1.1, scale: 1.2 })); boil2.scale.setScalar(1.4);
+    it.sun = this.addObj(it, add(new THREE.Group(), core, boil, boil2, corona, halo), false);
+    for (const m of [core, corona, halo]) m.userData.own = true;
     it.corona = corona; it.halo = halo;
   }
   sunUpdate(it, dt) {
@@ -413,7 +396,7 @@ export class Great {
       return true;
     }
     const s = it.t - it.t0;
-    this.light.position.set(c.x, c.y + 6 + s * 4, c.z); this.light.color.set(0xff7a30); this.light.intensity = 5000 * Math.exp(-s * 2.2);
+    this.light.position.set(c.x, c.y + 6 + s * 4, c.z); this.light.color.set(0xff7a30); this.light.intensity = 2400 * Math.exp(-s * 2.6);
     // The smoke column and its spreading cap.
     if (s < 3.5) for (let i = 0; i < 4; i++) {
       const a = Math.random() * 6.28, r = Math.random() * 3.5, up = 8 + Math.random() * 10;
@@ -431,12 +414,12 @@ export class Great {
     this.hitArea(c, R * 1.1, { dmg: o.dmg, els: ['fire'], kb: 16 });
     this.C.zone({ pos: { x: c.x, z: c.z }, radius: R * 0.35, duration: 6, tick: 0.4, dmg: 10, style: 'lava', els: ['fire'] });
     const top = new THREE.Vector3(c.x, this.gy(c.x, c.z), c.z);
-    this.dome(top, 0xffc070, R * 1.3, 0.7, 3); this.dome(top, 0xff5a20, R * 0.9, 1.2, 2);
+    this.dome(top, 0xffc070, R * 1.3, 0.7, 1.5); this.dome(top, 0xff5a20, R * 0.9, 1.2, 1.2);
     this.fx.shockwave(c, 0xffa050, R * 1.8, 0.9); this.fx.shockwave(c, 0xffffff, R * 1.1, 0.5);
     this.P.burst({ x: c.x, z: c.z }, [0xffd070, 0xff6a2b, 0xff3010], 400, R * 1.6, { up: 1.2, size: 1.4, life: 1.2, grav: -10 });
     this.dust(c.x, c.z, R * 1.2, 90, 0x5a4a40, 3, 7);
     this.rocks(top, 30, 18, 0.8);
-    this.g.shake(2.2); this.g.ui.flash(0xfff0c0, 0.55);
+    this.g.shake(2.2); this.g.ui.flash(0xfff0c0, 0.25);
   }
 
   // --- Wood: Jianmu, the Sky-Ladder Tree --------------------------------------------------------------------------
@@ -530,7 +513,10 @@ export class Great {
       it.cracked = true;
       const cols = Object.keys(ELEMENTS);
       for (let i = 0; i < 5; i++) {
-        const a = i / 5 * Math.PI * 2 + 0.3, dx = Math.cos(a), dz = Math.sin(a), L = R * 0.9;
+        const a = i / 5 * Math.PI * 2 + 0.3, dx = Math.cos(a), dz = Math.sin(a);
+        // A crack heading for the caster stops short of their feet.
+        const P = this.g.player.pos, along = (P.x - c.x) * dx + (P.z - c.z) * dz, off = Math.abs((P.x - c.x) * -dz + (P.z - c.z) * dx);
+        const L = along > 0 && off < 4 ? Math.max(4, Math.min(R * 0.9, along - 5)) : R * 0.9;
         W.sculpt(c.x - L - 2, c.z - L - 2, c.x + L + 2, c.z + L + 2, (x, z, h) => {
           const s = (x - c.x) * dx + (z - c.z) * dz; if (s < 3 || s > L) return undefined;
           const q = Math.abs((x - c.x) * -dz + (z - c.z) * dx) / (1.3 + Math.sin(s * 0.7) * 0.3); if (q >= 1) return undefined;

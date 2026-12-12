@@ -4,13 +4,14 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { Particles, Transients, formationTexture, spinTexture, GEO, hdr } from './vfx.js';
+import { Particles, Smoke, Transients, GEO, hdr } from './vfx.js';
 import { createPlayer, setPlayerRoots, updatePlayerVisuals, createEnemy, updateEnemy, ARENA_RADIUS } from './actors.js';
 import { World, WATER, SUN_DIR, FOG_COLOR, skyMaterial } from './world.js';
 import { Combat } from './combat.js';
 import { UI } from './ui.js';
 import { kitFor } from './kits.js';
 import { ChannelFX } from './channel.js';
+import { Circles } from './circles.js';
 import { Great } from './great.js';
 import { describeRoot } from './roots.js';
 import { ELEMENTS, sortRoots } from './elements.js';
@@ -49,9 +50,9 @@ class Game {
     scene.add(sun, sun.target);
 
     this.world = new World(scene, renderer);
-    this.particles = new Particles(scene); this.transients = new Transients(scene);
+    this.particles = new Particles(scene); this.transients = new Transients(scene); this.smoke = this.particles.smoke = new Smoke(scene);
     this.particles.ground = this.transients.ground = (x, z) => this.world.floorAt(x, z);
-    this.chan = new ChannelFX(scene, this.particles, (x, z) => this.world.floorAt(x, z)); this.holds = { primary: null, secondary: null };
+    this.chan = new ChannelFX(scene, this.particles, (x, z) => this.world.floorAt(x, z)); this.circles = new Circles(scene, (x, z) => this.world.floorAt(x, z)); this.holds = { primary: null, secondary: null };
     this.player = createPlayer(scene);
     this.enemies = [];
     this.ui = new UI(this);
@@ -88,7 +89,7 @@ class Game {
 
   start(mode, roots) {
     for (const e of this.enemies) this.scene.remove(e.mesh);
-    this.enemies = []; this.combat.reset(); this.great.reset(); this.ui.clearNumbers(); this.endCharge(false); this.cancelHolds();
+    this.enemies = []; this.combat.reset(); this.great.reset(); this.ui.clearNumbers(); this.endCharge(false); this.cancelHolds(); this.circles.clear();
     this.world.reset();
     this.setRoots(roots);
     const p = this.player;
@@ -173,10 +174,19 @@ class Game {
   beginHold(slot) {
     if (this.paused || this.player.dead || this.holds[slot]) return;
     const s = this.kit.slots.find(x => x.slot === slot), p = this.player;
-    if (s.channel === 'instant') { this.tryCast(slot, true); return; }
+    const roots = this.kit.roots;
+    if (s.channel === 'instant') {
+      // Dashes, shields and guardians: a circle opens on the ground under you.
+      if (this.tryCast(slot, true)) this.circles.spawn({ roots, flat: true, at: p.pos, size: 2.4, life: 0.35, draw: 0.14, grow: 0.12, spin: 3, swell: 0.5, fade: 0.4 });
+      return;
+    }
     if (s.channel === 'steer') {
       const zones = [];
-      if (this.tryCast(slot, true, 1, zones)) this.holds[slot] = { slot, kind: 'steer', t: 0, zones, ext: 0 };
+      if (this.tryCast(slot, true, 1, zones)) {
+        this.holds[slot] = { slot, kind: 'steer', t: 0, zones, ext: 0 };
+        // Each field is laid down by a circle drawn on the ground under it, which follows it as you lead it.
+        for (const z of zones) this.circles.spawn({ roots, flat: true, at: new THREE.Vector3(z.pos.x, 0, z.pos.z), follow: z.pos, size: (z.o.radius || 3) * 1.15, life: 0.8, draw: 0.35, grow: 0.3, spin: 1.4, fade: 0.6, alpha: 0.85 });
+      }
       return;
     }
     if (p.qi < s.qi) { this.ui.toast('Not enough qi'); return; }
@@ -213,7 +223,13 @@ class Game {
       if (this.cooldowns[slot] > 0) { if ((h.wait += dt) > 0.6) this.holds[slot] = null; continue; }
       const k = h.t < TAP ? 0 : h.k, at = this.chanAt ? this.chanAt.clone() : null;
       this.holds[slot] = null;
-      if (this.tryCast(slot, true, 1 + k * G.dmg, null, 1 + k * G.size) && k > 0.05) {
+      const ok = this.tryCast(slot, true, 1 + k * G.dmg, null, 1 + k * G.size);
+      if (ok && at) {
+        // Loosed through the circle: it flares, and more open one after another along the technique's path.
+        const dir = new THREE.Vector3(this.aim3.x, this.aim3.y, this.aim3.z), big = slot === 'primary' ? 1 : 1.35;
+        this.circles.loose('hand', { at: at.clone().addScaledVector(dir, 0.45 + 0.45 * k * big), dir, roots: this.kit.roots, size: (0.36 + 0.5 * k) * big, k: 0.4 + 0.6 * k });
+      }
+      if (ok && k > 0.05) {
         this.shake(0.08 + 0.3 * k);
         if (at) { this.chan.releaseDir = V.set(this.aim3.x, this.aim3.y, this.aim3.z); this.chan.release(at, k, this.transients); }
         if (k >= 1) this.ui.flash(0xfff4d0, 0.06);
@@ -230,7 +246,9 @@ class Game {
   }
   drawChannel(t, dt) {
     const p = this.player, c = p.channel;
-    if (!c || p.dead) { this.chanAt = null; this.chan.update(t, dt, null, null); return; }
+    if (!c || p.dead) { this.chanAt = null; this.chan.update(t, dt, null, null); this.circles.drop('hand'); this.circles.drop('feet'); return; }
+    if (c.kind !== 'gather') this.circles.drop('hand');
+    if (c.kind !== 'charge') this.circles.drop('feet');
     p.mesh.updateMatrixWorld(true);
     const hand = p.rig.armL.userData.hand.getWorldPosition(new THREE.Vector3());
     const aim = V.set(this.aim3.x, this.aim3.y, this.aim3.z);
@@ -238,9 +256,14 @@ class Game {
       const big = this.holds.primary ? 1 : 1.35;
       const at = this.chanAt = hand.addScaledVector(aim, 0.16 + 0.3 * c.k * big);
       this.chan.update(t, dt, { at, k: c.t < TAP ? 0 : c.k, big }, null);
+      // The casting circle opens in front of the hand, wider and faster as the qi gathers.
+      this.circles.hold('hand', { roots: this.kit.roots, at: new THREE.Vector3().copy(at).addScaledVector(aim, 0.45 + 0.45 * c.k * big), dir: aim, size: (0.36 + 0.5 * c.k) * big,
+        k: 0.45 + 0.55 * c.k, spin: 1 + 4 * c.k, draw: 0.2, grow: 0.16 });
     } else if (c.kind === 'charge') {
       const at = this.chanAt = hand.add(V.set(0, 0.25 + 0.35 * c.k, 0)), ring = this.chargeRings[0];
-      this.chan.update(t, dt, { at, k: c.k, big: 0.95 }, ring ? { from: at.clone(), to: ring.position.clone(), k: c.k } : null);
+      this.chan.update(t, dt, { at, k: c.k, big: 0.95 }, ring ? { from: at.clone(), to: ring.at.clone(), k: c.k } : null);
+      // And a circle under your feet, widening as the charge fills.
+      this.circles.hold('feet', { roots: this.kit.roots, flat: true, at: p.pos, size: 1.6 + 2.4 * c.k, k: 0.5 + 0.5 * c.k, spin: 0.8 + 2.5 * c.k, draw: 0.35, grow: 0.3 });
     } else {
       const h = this.holds.primary?.kind === 'steer' ? this.holds.primary : this.holds.secondary, z = h.zones.find(q => this.combat.zones.includes(q));
       this.chanAt = hand;
@@ -257,7 +280,7 @@ class Game {
   endCharge(cast) {
     if (!this.charge) return;
     const k = Math.min(1, this.charge.t / CHARGE_TIME); this.charge = null;
-    for (const r of this.chargeRings) { this.scene.remove(r); r.material.map.dispose(); r.material.dispose(); }
+    this.chargeRings.forEach((r, i) => this.circles.drop(`sky${i}`, cast ? { swell: 0.5 + i * 0.1, fade: 0.5 } : { fade: 0.25 }));
     this.chargeRings = [];
     if (this.chargeBeam) { this.scene.remove(this.chargeBeam); this.chargeBeam.material.dispose(); this.chargeBeam = null; }
     if (cast && this.tryCast('ultimate', true, 1 + k * 0.6) && k > 0.5) {
@@ -273,17 +296,16 @@ class Game {
     const k = Math.min(1, this.charge.t / CHARGE_TIME), want = 1 + Math.floor(k * 4.99), t = this.targetClamped;
     const cols = this.kit.roots.map(e => ELEMENTS[e].color), gy = this.world.floorAt(t.x, t.z), sky = gy + 9;
     while (this.chargeRings.length < want) {
-      const i = this.chargeRings.length, map = spinTexture(formationTexture(this.kit.roots.length > 2 ? this.kit.roots.length : 0));
-      const m = new THREE.Mesh(GEO.plane, new THREE.MeshBasicMaterial({ map, color: hdr(cols[i % cols.length], 1.5), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
-      m.userData.born = this.time; this.scene.add(m); this.chargeRings.push(m);
+      // Each stage opens one more circle, in the next of the caster's phases.
+      const i = this.chargeRings.length, rr = this.kit.roots, roots = [...rr.slice(i % rr.length), ...rr.slice(0, i % rr.length)];
+      const m = this.circles.hold(`sky${i}`, { roots, at: new THREE.Vector3(t.x, sky + i * 1.4, t.z), dir: new THREE.Vector3(0, 1, 0), size: 2.6 + i * 0.9, draw: 0.3, grow: 0.3, spin: i % 2 ? -1.5 : 1.5 });
+      this.chargeRings.push(m);
       this.particles.burst({ x: t.x, z: t.z }, cols, 24, 4, { y: sky + i * 1.4, up: 0.1, size: 0.8 });
       this.transients.shockwave({ x: t.x, z: t.z }, cols[i % cols.length], 3 + i, 0.5, sky + i * 1.4 - gy);
     }
     this.chargeRings.forEach((m, i) => {
-      const age = Math.min(1, (this.time - m.userData.born) / 0.35), grow = 1 - (1 - age) ** 3;
-      m.position.set(t.x, sky + i * 1.4 + (1 - grow) * 2, t.z);
-      m.scale.setScalar((2.6 + i * 0.9) * (0.4 + 0.6 * grow) + Math.sin(this.time * 4 + i) * 0.08);
-      m.material.map.rotation += dt * (i % 2 ? -1.5 : 1.5) * (1 + k); m.material.opacity = (0.55 + 0.45 * k) * grow;
+      const grow = 1 - (1 - Math.min(1, m.t / 0.35)) ** 3;
+      this.circles.hold(`sky${i}`, { at: V.set(t.x, sky + i * 1.4 + (1 - grow) * 2, t.z), size: 2.6 + i * 0.9 + Math.sin(this.time * 4 + i) * 0.08, spin: (i % 2 ? -1.5 : 1.5) * (1 + k), k: 0.55 + 0.45 * k });
     });
     // The column of light from the circles to the ground, and the mark it will strike.
     if (!this.chargeBeam) {
@@ -465,7 +487,7 @@ class Game {
     this.player.channel = this.channelPose();
     updatePlayerVisuals(this.player, t, this.paused ? 0 : dt);
     this.drawChannel(t, this.paused ? 0 : dt);
-    this.particles.update(this.paused ? 0 : dt); this.transients.update(this.paused ? 0 : dt);
+    this.particles.update(this.paused ? 0 : dt); this.transients.update(this.paused ? 0 : dt); this.circles.update(this.paused ? 0 : dt);
     this.shakeAmt = Math.max(0, this.shakeAmt - dt * 2.5);
     const sh = this.shakeAmt * this.shakeAmt * 0.5;
     this.camera.position.copy(this.camPos).add(V.set((Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh));
@@ -499,7 +521,7 @@ class Game {
     this.renderer.setSize(w, h); this.composer.setSize(w, h); this.bloom.setSize(w, h);
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
     this.particles.mat.uniforms.uScale.value = h * this.renderer.getPixelRatio() / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)));
-    this.great?.resize(this.particles.mat.uniforms.uScale.value);
+    this.smoke.mat.uniforms.uScale.value = this.particles.mat.uniforms.uScale.value;
   }
 }
 

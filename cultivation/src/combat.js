@@ -230,7 +230,12 @@ export class Combat {
     const every = s === 'fireball' || s === 'chaos' || s === 'lava' ? 0.012 : 0.025;
     while (p.trailAcc > every) {
       p.trailAcc -= every;
-      if (s === 'fireball' || s === 'ember') P.emit(x + r() * 0.3, p.y + r() * 0.3, z + r() * 0.3, r(), 1 + Math.random(), r(), Math.random() < 0.5 ? 0xffb040 : p.color, s === 'ember' ? 0.4 : 0.8, 0.35, 0, 1.5);
+      if (s === 'fireball' || s === 'ember') {
+        P.emit(x + r() * 0.3, p.y + r() * 0.3, z + r() * 0.3, r(), 1 + Math.random(), r(), Math.random() < 0.5 ? 0xffb040 : p.color, s === 'ember' ? 0.4 : 0.8, 0.35, 0, 1.5);
+        if (s === 'fireball' && Math.random() < 0.22) this.g.smoke.emit(x + r() * 0.3, p.y + r() * 0.3, z + r() * 0.3, r() * 0.5, 0.8, r() * 0.5, 0x3d3733, 0.5 * (p.o.size || 1), 1.1, 0.9, 0.5, 1.5);
+        if (Math.random() < 0.15) P.emit(x, p.y, z, r() * 4, 1 + Math.random() * 2, r() * 4, 0xffc060, 0.12, 0.6, -3, 0.5);
+      }
+      else if (s === 'droplet' && Math.random() < 0.3) P.emit(x + r() * 0.2, p.y + r() * 0.2, z + r() * 0.2, r(), r(), r(), 0xdff2ff, 0.16, 0.35, -6, 0);
       else if (s === 'lava') P.emit(x, p.y, z, r(), 0.5, r(), Math.random() < 0.6 ? 0xff7a2a : 0x553322, 0.7, 0.5, -1, 1);
       else if (s === 'chaos') { const c = p.o.colors ? ELEMENTS[p.o.colors[Math.floor(Math.random() * p.o.colors.length)]].color : 0xffffff; P.emit(x + r() * 0.6, p.y + r() * 0.6, z + r() * 0.6, r() * 2, r() * 2, r() * 2, c, 0.9, 0.5, 0, 2); }
       else if (s === 'rock') P.emit(x + r() * 0.4, p.y - 0.2, z + r() * 0.4, 0, 0, 0, 0x8a7050, 0.5, 0.3, -2);
@@ -243,6 +248,7 @@ export class Combat {
     this.W.blast(at, 0.9 + (o.size || 1) * 0.4 + (o.explode ? o.explode.radius * 0.5 : 0), 1.6 + (o.dmg || 0) * 0.14 * this.g.passive.potency + (o.kb || 0) * 0.3, { metal: els.includes('metal') });
     this.W.affect(p.x, p.z, o.explode ? o.explode.radius : 1.1, els);
     this.pfx.burst({ x: p.x, z: p.z }, piece ? [p.color, 0xd8cbb0] : [p.color, 0x9a8a6a], 10, 4, { y: p.y, size: 0.55, life: 0.4, abs: true });
+    if (p.y < this.gy(p.x, p.z) + 1.2) this.pfx.dust({ x: p.x, z: p.z }, 0.9 + (o.size || 1) * 0.3, { count: 5, life: 0.9, color: els.includes('water') ? 0xe2e9ee : 0x8f826c });
     if (o.explode) this.explode({ pos: v2(p.x, p.z), els, color: p.color, style: o.style === 'fireball' ? 'fire' : 'small', ...o.explode });
   }
   hostileShot(e, dmg) {
@@ -291,6 +297,13 @@ export class Combat {
     }
     this.fx.shockwave(at, col, r);
     this.fx.groundFlash(at, col, r * 0.9, 0.3);
+    // A ring of dust (or mist, over water and ice) rolls out along the ground, and fire leaves smoke climbing.
+    const wet = els.includes('water') || s === 'frost' || s === 'steam';
+    if (r >= 1.2) P.dust(at, r * 0.85, { color: wet ? 0xe2e9ee : 0x8f826c, life: 1.1 + r * 0.12 });
+    if (s === 'fire' || s === 'lava' || s === 'eruption') for (let i = 0; i < 4 + r * 2; i++) {
+      const a = Math.random() * 6.28, d = Math.random() * r * 0.5;
+      this.g.smoke.emit(at.x + Math.cos(a) * d, gyv + 0.5 + Math.random(), at.z + Math.sin(a) * d, Math.cos(a), 2 + Math.random() * 2.5, Math.sin(a), Math.random() < 0.5 ? 0x3a3432 : 0x55493f, 1 + r * 0.3, 2 + Math.random() * 1.5, 1 + r * 0.3, 0.9, 1.2);
+    }
     if (s === 'fire' || s === 'lava') P.burst(at, [0xffd070, 0xff6a2b, 0xff3010], 18 + r * 10, r * 2.6, { up: 0.9, size: 1, life: 0.5 });
     else if (s === 'eruption') {
       P.burst(at, [o.color ?? 0xff6a2b, 0xffc040, 0x553322], 50, r * 2.5, { up: 2, size: 1.1, life: 0.9, grav: -16 });
