@@ -500,14 +500,13 @@ export class Great {
     const disc = new THREE.Mesh(new THREE.RingGeometry(1.5, 4.5, 96), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 1.6, 2.8), transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
     disc.rotation.x = -Math.PI / 2 + 0.3; hole.userData.ownGeo = rim.userData.ownGeo = disc.userData.ownGeo = true;
     it.hole = this.addObj(it, add(new THREE.Group(), hole, rim, disc)); it.hole.position.copy(it.core); it.hole.scale.setScalar(0.001); it.disc = disc;
-    it.sun0 = this.g.sun.intensity; it.env0 = this.scene.environmentIntensity;
-    it.onEnd = () => { this.g.sun.intensity = it.sun0; this.scene.environmentIntensity = it.env0; };
+    it.onEnd = () => this.g.dim(it, 1);
     this.g.ui.flash(0xffffff, 0.25);
   }
   chaosUpdate(it, dt) {
     const o = it.o, c = it.c, R = it.R, W = this.W, LIFT = [0.4, 3.0], PULL = 3.6, BURST = 4.3;
     const dark = it.t < BURST ? clamp01(it.t / 1.2) : Math.max(0, 1 - (it.t - BURST) / 1.2);
-    this.g.sun.intensity = it.sun0 * (1 - 0.75 * dark); this.scene.environmentIntensity = it.env0 * (1 - 0.6 * dark);
+    this.g.dim(it, 1 - 0.75 * dark, 1 - 0.6 * dark);
     // The cracks, once.
     if (it.t > 0.5 && !it.cracked) {
       it.cracked = true;

@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { ELEMENTS, ORDER, CYCLE, reactionOf, sortRoots } from './elements.js';
 import { TIERS, allRoots, describeRoot, rootKey, pairRelation } from './roots.js';
 import { kitFor, CHANNELS } from './kits.js';
+import { ARTS, artCd } from './arts.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const h = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
@@ -20,10 +21,11 @@ export class UI {
         <div class="hud-stats"></div>
         <div class="hud-bottom">
           <div class="bars"><div class="bar hp"><i></i><span></span></div><div class="bar qi"><i></i><span></span></div><div class="bar shield"><i></i></div></div>
+          <div class="arts"></div>
           <div class="slots"></div>
         </div>
         <div class="crosshair"><i></i></div>
-        <div class="hud-help"><b>WASD</b> move · <b>Space</b> jump ×2 · <b>Shift</b> dash · tap or hold <b>LMB</b> <b>RMB</b> <b>Q</b> to gather, steer and charge · <b>V</b> view · <b>R</b> mend the valley · <b>G</b> graphics · <b>Tab</b>/<b>Esc</b> roots</div>
+        <div class="hud-help"><b>WASD</b> move · <b>Space</b> jump ×2 · <b>Shift</b> dash · tap or hold <b>LMB</b> <b>RMB</b> <b>Q</b> to gather, steer and charge · <b>1–6</b> secret arts · <b>V</b> view · <b>R</b> mend the valley · <b>G</b> graphics · <b>Tab</b>/<b>Esc</b> roots</div>
       </div>
       <div id="nums"></div>
       <div id="flash"></div>
@@ -107,6 +109,7 @@ export class UI {
       <p class="blurb">${d.tier.blurb}</p>
       <div class="passive"><b>Passive · ${d.passive.name}</b> ${d.passive.desc} <span class="pot">Potency ×${d.passive.potency}</span></div>
       <div class="abilities">${kit.slots.map(s => `<div class="ab"><kbd>${s.input}</kbd><div><h3>${s.name}</h3><p>${s.desc}</p><small>${CHANNELS[s.channel]} · ${s.cd}s cooldown${s.qi ? ` · ${s.qi} qi` : ''}</small></div></div>`).join('')}</div>
+      <div class="arts-list"><h4>Secret Arts · keys 1–6, coloured by your roots</h4>${ARTS.map(a => `<div><kbd>${a.n}</kbd><b>${a.cn}</b> ${a.name}<small> · ${a.cd}s · ${a.qi} qi</small></div>`).join('')}</div>
       <div class="reactions"><h4>Reactions ${reactions.length ? `(${reactions.length})` : ''}</h4>${reactions.length ? `<ul>${reactions.join('')}</ul>` : '<p class="none">A single root cannot react with itself, but every hit lands with full purity. Marks: ' + `${ELEMENTS[roots[0]].mark}, ${ELEMENTS[roots[0]].markDesc}.</p>`}</div>`;
   }
   showSelect(canResume) { this.selectEl.classList.add('open'); $('#go-resume').hidden = !canResume; this.hud.hidden = true; this.renderSelect(); }
@@ -121,6 +124,8 @@ export class UI {
       const el = h('div', 'slot', `<div class="icon" style="--g:${gradient(kit.roots)}"><span>${FORM[s.slot]}</span></div><div class="cd"></div><kbd>${s.input}</kbd><div class="name">${s.name}</div>${s.qi ? `<div class="cost">${s.qi}</div>` : ''}${s.channel !== 'instant' ? `<div class="hold">${{ gather: 'hold', steer: 'steer', charge: 'charge' }[s.channel]}</div><div class="fill"></div>` : ''}`);
       slots.appendChild(el); return el;
     });
+    const arts = $('.arts', this.hud); arts.innerHTML = '';
+    this.artEls = ARTS.map(a => { const el = h('div', 'art', `<span>${a.cn}</span><div class="cd"></div><kbd>${a.n}</kbd>`); el.title = `${a.name}: ${a.desc}`; el.style.setProperty('--g', gradient(kit.roots)); arts.appendChild(el); return el; });
   }
   update(dt) {
     const g = this.g, p = g.player;
@@ -136,6 +141,13 @@ export class UI {
         el.classList.toggle('holding', hd >= 0); el.classList.toggle('full', hd >= 1 && s.channel !== 'steer');
         if (hd >= 0) el.querySelector('.fill').style.height = `${hd * 100}%`;
         el.classList.toggle('noqi', p.qi < s.qi); el.classList.toggle('cooling', cd > 0); el.classList.toggle('ready', cd <= 0 && p.qi >= s.qi);
+      });
+      ARTS.forEach((a, i) => {
+        const el = this.artEls[i], cd = g.cooldowns[artCd(a.id)], k = cd / a.cd;
+        el.querySelector('.cd').style.background = k > 0 ? `conic-gradient(rgba(0,0,0,.72) ${k * 360}deg, transparent 0)` : 'none';
+        el.querySelector('.cd').textContent = cd > 0.5 ? Math.ceil(cd) : '';
+        el.classList.toggle('active', g.arts.list.some(it => it.kind === a.id));
+        el.classList.toggle('noqi', p.qi < a.qi); el.classList.toggle('ready', cd <= 0 && p.qi >= a.qi);
       });
       const st = g.stats;
       const ws = g.world.stats;

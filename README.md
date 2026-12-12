@@ -37,7 +37,14 @@ A second, separate game lives in `cultivation/`: a third-person cultivation sand
   - **Earth, Mountain-Moving Art:** the ground under the target, and everything standing on it, is torn out as a mesa, lifted into the sky and thrown to wherever you aim, where it lands as a hill.
   - **Five-phase, Return to Primordial Chaos:** the sky dims, five cracks of the five phases split the ground, everything within 36 metres is lifted into a vortex and drawn into a core, which then bursts.
   - They always land at least 13 to 26 metres out, so a tree or wall in your line of aim does not bring them down on you.
-- Controls: mouse to look, WASD to move, **Space** to jump (twice for a double jump), **Shift** to dash, **V** for first person, **R** to mend the valley (everything broken flies back and the ground smooths, like the destruction played backwards), **G** to cycle graphics quality (High, Medium, Low; it also steps down on its own if the frame rate drops), **Tab** or **Esc** for the root screen.
+- **Secret Arts (秘术), keys 1 to 6.** Six techniques every root can use, coloured by your phases. Each is our own cultivation take on a kind of magic found across fantasy stories, not a copy of any one series:
+  - **1 · Hundred-Circle Volley (百阵齐射):** nine circles open in a fan behind you and each fires a piercing ray at your aim, one after another.
+  - **2 · Phase-Dragon Exhalation (龙息):** for two seconds you breathe a torrent of your first phase along your aim and steer it as you look: fire, a water jet, a gale of blades, spores or sand. It stops at whatever it meets.
+  - **3 · Talisman Codex (符典):** a book opens at your shoulder; twelve paper talismans fly out, stick to beasts (or the ground round the target) and go off in a chain.
+  - **4 · Heaven-Swallowing Gourd (吞天葫芦):** a gourd draws in rubble, trees, roofs and beasts ahead of you for two seconds, shrinking everything into its mouth, then spits all of it out where you aim.
+  - **5 · Heavenly Tribulation (天劫):** storm cloud and three great circles gather over the target and the sky darkens; nine bolts of tribulation fall on the beasts beneath, then a pillar of light.
+  - **6 · Cave-Heaven Unfolding (洞天展开):** a dome of your own small world seals the ground 18 metres round you for ten seconds. Inside, its sky turns the colour of your phases, beasts are slowed, and each second every one of them is struck and marked with all your phases at once, while you recover qi and health.
+- Controls: mouse to look, WASD to move, **Space** to jump (twice for a double jump), **Shift** to dash, **1 to 6** for the Secret Arts, **V** for first person, **R** to mend the valley (everything broken flies back and the ground smooths, like the destruction played backwards), **G** to cycle graphics quality (High, Medium, Low; it also steps down on its own if the frame rate drops), **Tab** or **Esc** for the root screen.
 - **The valley is destructible.** Halls, the pagoda, the gate, houses, walls, lanterns and trees are built from pieces that break off, topple when what holds them up is gone, and fly as rubble that hurts beasts. Big blasts leave craters.
 - **The valley reacts to the elements.** Fire sets the grass alight, and the blaze spreads and chars timber. Water puts it out and frosts the grass. Wood grows burnt ground back and makes the meadow bloom. Burning grass hurts you unless Fire is one of your roots.
 - **Heavenly roots** (one phase) and **dual roots** have hand-built kits. Generating pairs (相生) restore qi on reactions; overcoming pairs (相克) hit harder. **Triple, quad and five-phase roots** compose their kits from their phases: Three Talents formations, the Four Symbols, and Primordial Chaos.
@@ -69,6 +76,14 @@ A second, separate game lives in `cultivation/`: a third-person cultivation sand
 | --- | --- | --- |
 | ![A Water and Wood circle in front of the cultivator's hand](cultivation/screenshots/circle-gather.jpg) | ![A stack of circles thrown along the shot](cultivation/screenshots/circle-loose.jpg) | ![Stacked sky circles over the target and a wide circle on the ground](cultivation/screenshots/circle-charge.jpg) |
 
+| 1 · Hundred-Circle Volley | 2 · Phase-Dragon Exhalation | 3 · Talisman Codex |
+| --- | --- | --- |
+| ![Nine circles in a fan firing rays at the target](cultivation/screenshots/art-volley.jpg) | ![A torrent of fire breathed along the path](cultivation/screenshots/art-breath.jpg) | ![A book at the shoulder and talismans flying out](cultivation/screenshots/art-codex.jpg) |
+
+| 4 · Heaven-Swallowing Gourd | 5 · Heavenly Tribulation | 6 · Cave-Heaven Unfolding |
+| --- | --- | --- |
+| ![A gourd drawing rubble into its mouth](cultivation/screenshots/art-gourd.jpg) | ![Lightning falling from a storm cloud over the gate](cultivation/screenshots/art-tribulation.jpg) | ![Inside a dome of a fiery sky ringed with light, the field ablaze](cultivation/screenshots/art-realm.jpg) |
+
 | Return to Chaos: the great circles over the valley | A blast: flames, and dust rolling out along the ground |
 | --- | --- |
 | ![A huge circle drawing itself in the sky and another on the ground](cultivation/screenshots/circle-great.jpg) | ![Flame tongues and a brown dust cloud at the sect gate](cultivation/screenshots/fire-dust.jpg) |
@@ -84,6 +99,7 @@ A second, separate game lives in `cultivation/`: a third-person cultivation sand
 | `cultivation/src/kits.js` | Every technique, written against the combat `api` (no Three.js) |
 | `cultivation/src/world.js` | Terrain and craters, the grass field and its fire, frost and growth, the valley's buildings as breakable pieces with support and debris physics; terrain sculpting, cutting pieces in two, and the mend |
 | `cultivation/src/great.js` | The valley-scale great techniques: sword qi, world tree, waterspout, falling sun, mesa and Primordial Chaos |
+| `cultivation/src/arts.js` | The six Secret Arts on keys 1 to 6: the volley, the breath, the talisman codex, the gourd, the tribulation and the cave-heaven |
 | `cultivation/src/circles.js` | Casting circles: the procedural formation textures, the draw-in shader, hand, ground, sky and great circles |
 | `cultivation/src/channel.js` | The look of held techniques: the gathering orb, the thread to a steered field, the release |
 | `cultivation/src/textures.js`, `shapes.js` | Procedural surface textures, foliage atlas and creature skins; roof, tree, trunk, boulder and grass-blade geometry |

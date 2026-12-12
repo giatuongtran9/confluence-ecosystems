@@ -13,6 +13,7 @@ import { kitFor } from './kits.js';
 import { ChannelFX } from './channel.js';
 import { Circles } from './circles.js';
 import { Great } from './great.js';
+import { Arts, ARTS, artCd } from './arts.js';
 import { describeRoot } from './roots.js';
 import { ELEMENTS, sortRoots } from './elements.js';
 
@@ -57,9 +58,12 @@ class Game {
     this.enemies = [];
     this.ui = new UI(this);
     this.aim3 = { x: 0, y: 0, z: -1 };
-    this.combat = new Combat(this); this.great = new Great(this);
+    this.combat = new Combat(this); this.great = new Great(this); this.arts = new Arts(this);
+    // Techniques that darken the sky ask for it here; the darkest wish wins, and it lifts when they let go.
+    this.sunBase = this.sun.intensity; this.envBase = scene.environmentIntensity; this.dims = new Map();
     this.target = { x: 0, z: -8 }; this.targetClamped = { x: 0, z: -8 };
     this.cooldowns = { primary: 0, secondary: 0, ultimate: 0 };
+    for (const a of ARTS) this.cooldowns[artCd(a.id)] = 0;
     this.input = { keys: new Set(), lmb: false, rmb: false };
     this.yaw = 0; this.pitch = -0.12; this.firstPerson = false;
     this.time = 0; this.shakeAmt = 0; this.paused = true; this.mode = null; this.wave = 0;
@@ -89,7 +93,7 @@ class Game {
 
   start(mode, roots) {
     for (const e of this.enemies) this.scene.remove(e.mesh);
-    this.enemies = []; this.combat.reset(); this.great.reset(); this.ui.clearNumbers(); this.endCharge(false); this.cancelHolds(); this.circles.clear();
+    this.enemies = []; this.combat.reset(); this.great.reset(); this.arts.reset(); this.dims.clear(); this.ui.clearNumbers(); this.endCharge(false); this.cancelHolds(); this.circles.clear();
     this.world.reset();
     this.setRoots(roots);
     const p = this.player;
@@ -127,7 +131,8 @@ class Game {
       if (e.code === 'Space') { e.preventDefault(); this.jump(); }
       if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') this.dodge();
       if (e.code === 'KeyV') { this.firstPerson = !this.firstPerson; this.player.firstPerson = this.firstPerson; }
-      if (e.code === 'KeyR' && !this.world.mending) { this.great.reset(); this.world.beginMend(); this.ui.toast('The valley mends itself'); }
+      if (e.code === 'KeyR' && !this.world.mending) { this.great.reset(); this.arts.reset(); this.world.beginMend(); this.ui.toast('The valley mends itself'); }
+      const art = ARTS.find(a => a.key === e.code); if (art) this.arts.cast(art.id);
       if (e.code === 'KeyG') { this.autoQ = null; this.setQuality((this.quality + 1) % 3, true); }
     });
     addEventListener('keyup', e => { I.keys.delete(e.code); if (e.code === 'KeyQ') this.endCharge(true); });
@@ -411,7 +416,7 @@ class Game {
       const c = V.set(e.pos.x, e.pos.y + e.height * 0.5, e.pos.z).sub(cam), t = c.dot(fwd);
       if (t > 0 && t < best && c.lengthSq() - t * t < (e.radius + 0.35) ** 2) { best = t; hit = { point: cam.clone().addScaledVector(fwd, t), dist: t, kind: 'enemy' }; }
     }
-    const aimPoint = hit ? hit.point : cam.clone().addScaledVector(fwd, 90);
+    const aimPoint = this.aimPoint = hit ? hit.point : cam.clone().addScaledVector(fwd, 90);
     const hand = this.firstPerson ? head : new THREE.Vector3(p.pos.x, p.pos.y + 1.45, p.pos.z).addScaledVector(right, 0.3);
     const a = aimPoint.clone().sub(hand).normalize();
     this.aim3 = { x: a.x, y: a.y, z: a.z };
@@ -453,7 +458,7 @@ class Game {
     this.updateAim();
     if (!this.player.dead) this.updatePlayer(dt);
     this.updateCharge(dt); this.updateHolds(dt);
-    this.combat.update(dt); this.great.update(dt); this.world.updateMend(dt);
+    this.combat.update(dt); this.great.update(dt); this.arts.update(dt); this.world.updateMend(dt);
     this.world.update(dt, { debris: (piece, sp) => this.debrisHit(piece, sp), flame: (x, y, z) => this.flame(x, y, z) });
     for (const e of this.enemies) if (e.alive) updateEnemy(e, dt, this, this.camera);
     this.enemies = this.enemies.filter(e => e.alive);
@@ -461,6 +466,12 @@ class Game {
     this.dpsWindow.push([this.time, this.stats.damage]);
     while (this.dpsWindow.length > 2 && this.time - this.dpsWindow[0][0] > 3) this.dpsWindow.shift();
     const first = this.dpsWindow[0]; this.stats.dps = (this.stats.damage - first[1]) / Math.max(0.5, this.time - first[0]);
+    this.applyDims();
+  }
+  dim(owner, sun = 1, env = sun) { if (sun >= 1 && env >= 1) this.dims.delete(owner); else this.dims.set(owner, [sun, env]); }
+  applyDims() {
+    let s = 1, e = 1; for (const [a, b] of this.dims.values()) { s = Math.min(s, a); e = Math.min(e, b); }
+    this.sun.intensity = this.sunBase * s; this.scene.environmentIntensity = this.envBase * e;
   }
   flame(x, y, z) {
     const P = this.particles, r = Math.random();
