@@ -1,7 +1,7 @@
-// Casting circles (法阵): the formation that opens in front of the hand as a technique is cast, the stack of circles
-// it throws along the technique's path when it is loosed, circles drawn on the ground under fields and dashes, and
-// the great circles laid over the valley by the great techniques. Each circle is two layers turning against each
-// other: an outer band of script, trigrams and ticks, and an inner star of the caster's phases around a glyph.
+// Magic circles: the circle that opens in front of the hand as a technique is cast, the stack of circles it throws
+// along the technique's path when it is loosed, circles drawn on the ground under fields and dashes, and the great
+// circles laid over the valley by the great techniques. Each circle is two layers turning against each other: an
+// outer band of runes, ticks and sigil-rings, and an inner star of the caster's elements around their sigils.
 // They draw themselves in with a sweep of light, then fade.
 import * as THREE from 'three';
 import { ELEMENTS, CYCLE } from './elements.js';
@@ -10,13 +10,8 @@ const V = new THREE.Vector3(), Q = new THREE.Quaternion(), Z = new THREE.Vector3
 const ease = k => 1 - (1 - k) ** 3, clamp01 = k => Math.max(0, Math.min(1, k));
 const FONT = '"Noto Serif CJK SC","Noto Serif SC","Source Han Serif SC","Songti SC","SimSun","Noto Sans CJK SC",serif';
 
-// The opening of the Thousand Character Classic, for the band of script round the rim.
-const SCRIPT = '天地玄黃宇宙洪荒日月盈昃辰宿列張寒來暑往秋收冬藏閏餘成歲律呂調陽';
-// The eight trigrams (乾兌離震巽坎艮坤), bottom line first: 1 is a whole line, 0 a broken one.
-const TRIGRAMS = [[1, 1, 1], [1, 1, 0], [1, 0, 1], [1, 0, 0], [0, 1, 1], [0, 1, 0], [0, 0, 1], [0, 0, 0]];
 // Each phase's star: {n/k}.
 const STAR = { metal: [8, 3], wood: [7, 2], water: [9, 4], fire: [6, 2], earth: [8, 2], ice: [6, 1], wind: [10, 3], thunder: [7, 3] };
-const CENTER = { 2: '合', 3: '才', 4: '象', 5: '元' };
 
 const cache = new Map();
 function canvas(S) { const c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d'); g.translate(S / 2, S / 2); g.strokeStyle = g.fillStyle = '#fff'; g.lineCap = 'round'; return [c, g]; }
@@ -30,23 +25,50 @@ function star(g, r, n, k, w) {
 }
 const gcd = (a, b) => (b ? gcd(b, a % b) : a);
 
+// A rune: a few angular strokes on a vertical stave, the same rune for the same seed.
+function runeGlyph(g, seed, s, w) {
+  let x = seed * 9301 + 49297; const rn = () => ((x = (x * 9301 + 49297) % 233280) / 233280);
+  g.lineWidth = w; g.beginPath(); g.moveTo(0, -s); g.lineTo(0, s);
+  for (let k = 0; k < 2 + Math.floor(rn() * 2); k++) { const y0 = (rn() * 2 - 1) * s, side = rn() < 0.5 ? -1 : 1, kind = rn();
+    if (kind < 0.4) { g.moveTo(0, y0); g.lineTo(side * s * 0.6, y0 + s * 0.5); }
+    else if (kind < 0.7) { g.moveTo(0, y0); g.lineTo(side * s * 0.6, y0 - s * 0.4); g.lineTo(0, y0 - s * 0.8); }
+    else { g.moveTo(-s * 0.5, y0); g.lineTo(s * 0.5, y0); } }
+  g.stroke(); if (rn() < 0.35) { g.beginPath(); g.arc(rn() < 0.5 ? -s * 0.4 : s * 0.4, -s * 0.7, s * 0.14, 0, Math.PI * 2); g.fill(); }
+}
+// Each element's sigil, drawn in lines (the alchemists' triangles for fire, water, earth and wind; a sword-cross for
+// metal, a branching tree for wood, a six-armed flake for ice, a forked bolt for thunder).
+export function sigil(g, el, r, w) {
+  g.lineWidth = w; g.lineJoin = 'round'; const tri = (up, bar) => { const s = up ? -1 : 1; g.beginPath(); g.moveTo(0, s * r); g.lineTo(r * 0.87, -s * r * 0.5); g.lineTo(-r * 0.87, -s * r * 0.5); g.closePath(); g.stroke(); if (bar) { g.beginPath(); g.moveTo(-r * 0.7, -s * r * 0.05); g.lineTo(r * 0.7, -s * r * 0.05); g.stroke(); } };
+  g.beginPath();
+  switch (el) {
+    case 'fire': tri(true, false); break;
+    case 'water': tri(false, false); break;
+    case 'earth': tri(false, true); break;
+    case 'wind': tri(true, true); break;
+    case 'metal': g.arc(0, 0, r * 0.45, 0, Math.PI * 2); g.moveTo(0, -r); g.lineTo(0, r); g.moveTo(-r * 0.55, -r * 0.45); g.lineTo(r * 0.55, -r * 0.45); g.stroke(); break;
+    case 'wood': g.moveTo(0, r); g.lineTo(0, -r); for (const y of [-0.2, 0.3]) { g.moveTo(0, y * r); g.lineTo(-r * 0.6, (y - 0.5) * r); g.moveTo(0, y * r); g.lineTo(r * 0.6, (y - 0.5) * r); } g.stroke(); break;
+    case 'ice': for (let i = 0; i < 3; i++) { const a = i / 3 * Math.PI; g.moveTo(Math.cos(a) * r, Math.sin(a) * r); g.lineTo(-Math.cos(a) * r, -Math.sin(a) * r); } for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2, x = Math.cos(a) * r * 0.6, y = Math.sin(a) * r * 0.6; g.moveTo(x, y); g.lineTo(x + Math.cos(a + 0.7) * r * 0.25, y + Math.sin(a + 0.7) * r * 0.25); g.moveTo(x, y); g.lineTo(x + Math.cos(a - 0.7) * r * 0.25, y + Math.sin(a - 0.7) * r * 0.25); } g.stroke(); break;
+    case 'thunder': g.moveTo(r * 0.3, -r); g.lineTo(-r * 0.35, r * 0.05); g.lineTo(r * 0.25, r * 0.05); g.lineTo(-r * 0.3, r); g.stroke(); break;
+  }
+}
+
 // The outer band, the same for every caster.
 function outerTexture() {
   if (cache.has('outer')) return cache.get('outer');
   const S = 1024, R = S / 2, [c, g] = canvas(S);
   ring(g, R - 8, 8); ring(g, R - 22, 2.5);
-  // Script.
-  g.font = `bold 40px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
-  for (let i = 0; i < SCRIPT.length; i++) { const a = i / SCRIPT.length * Math.PI * 2; g.save(); g.rotate(a); g.translate(0, -(R - 52)); g.fillText(SCRIPT[i], 0, 0); g.restore(); }
+  // A band of runes, as in the circles of the mage stories: angular strokes in a script of no real language.
+  for (let i = 0; i < 44; i++) { const a = i / 44 * Math.PI * 2; g.save(); g.rotate(a); g.translate(0, -(R - 52)); runeGlyph(g, i * 7 + 3, 15, 4); g.restore(); }
   ring(g, R - 82, 3);
   // Ticks.
   for (let i = 0; i < 180; i++) { const a = i / 180 * Math.PI * 2, l = i % 15 === 0 ? 22 : i % 5 === 0 ? 14 : 8; g.lineWidth = i % 15 === 0 ? 3.5 : 2; g.beginPath(); g.moveTo(Math.cos(a) * (R - 86), Math.sin(a) * (R - 86)); g.lineTo(Math.cos(a) * (R - 86 - l), Math.sin(a) * (R - 86 - l)); g.stroke(); }
   ring(g, R - 112, 2, 0.8);
-  // Trigrams, with nodes between them.
+  // Eight sigil-rings, each a small circle round a star or a triangle, with nodes between them.
   for (let i = 0; i < 8; i++) {
     const a = i / 8 * Math.PI * 2;
     g.save(); g.rotate(a); g.translate(0, -(R - 154));
-    TRIGRAMS[i].forEach((whole, j) => { const y = 16 - j * 16, w = 60; g.fillRect(-w / 2, y - 4, whole ? w : w * 0.42, 8); if (!whole) g.fillRect(w * 0.08, y - 4, w * 0.42, 8); });
+    ring(g, 30, 3.5); ring(g, 24, 1.5, 0.8);
+    if (i % 2) star(g, 22, 6, 2, 2.5); else { star(g, 22, 3, 1, 3); g.save(); g.rotate(Math.PI); star(g, 11, 3, 1, 2); g.restore(); }
     g.restore();
     g.save(); g.rotate(a + Math.PI / 8); g.translate(0, -(R - 154));
     ring(g, 14, 2.5); g.beginPath(); g.arc(0, 0, 5, 0, Math.PI * 2); g.fill();
@@ -69,7 +91,7 @@ function innerTexture(roots) {
     const [sn, sk] = STAR[roots[0]];
     star(g, R - 30, sn, sk, 5); star(g, R * 0.62, sn, 1, 2.5);
     ring(g, R * 0.36, 5); ring(g, R * 0.32, 2);
-    g.font = `bold ${Math.round(R * 0.42)}px ${FONT}`; g.fillText(ELEMENTS[roots[0]].glyph, 0, R * 0.02);
+    sigil(g, roots[0], R * 0.24, 9);
   } else {
     // The phases in generating order, each in a small circle at a point of the star.
     const order = CYCLE.filter(e => roots.includes(e)), rr = R - 30, small = n === 2 ? R * 0.28 : R * 0.2;
@@ -82,11 +104,10 @@ function innerTexture(roots) {
       g.save(); g.translate(x, y);
       g.globalCompositeOperation = 'destination-out'; g.beginPath(); g.arc(0, 0, small, 0, Math.PI * 2); g.fill(); g.globalCompositeOperation = 'source-over';
       ring(g, small, 4); ring(g, small - 10, 1.5);
-      g.font = `bold ${Math.round(small * 1.15)}px ${FONT}`; g.fillText(ELEMENTS[e].glyph, 0, small * 0.04);
+      sigil(g, e, small * 0.6, 5);
       g.restore();
     });
-    ring(g, R * 0.24, 4);
-    g.font = `bold ${Math.round(R * 0.28)}px ${FONT}`; g.fillText(CENTER[n], 0, R * 0.01);
+    ring(g, R * 0.24, 4); ring(g, R * 0.2, 1.5); star(g, R * 0.18, n === 2 ? 6 : n * 2 > 6 ? n * 2 : 6, n === 5 ? 2 : 2, 3);
   }
   const t = tex(c); cache.set(key, t); return t;
 }

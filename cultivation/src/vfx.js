@@ -399,10 +399,10 @@ export class Transients {
     }
   }
   // Expanding ring on the ground.
-  shockwave(p, color, radius, life = 0.45, y = 0.08) {
+  shockwave(p, color, radius, life = 0.45, y = 0.08, peak = 1) {
     const m = new THREE.Mesh(G.ring, new THREE.MeshBasicMaterial({ color: hdr(color, 2.5), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
     m.position.set(p.x, y + this.ground(p.x, p.z), p.z);
-    return this.add(m, life, (k, o) => { const s = 0.3 + radius * (1 - (1 - k) ** 3); o.scale.set(s, 1, s); o.material.opacity = 1 - k; }, { dispose: true });
+    return this.add(m, life, (k, o) => { const s = 0.3 + radius * (1 - (1 - k) ** 3); o.scale.set(s, 1, s); o.material.opacity = (1 - k) * peak; }, { dispose: true });
   }
   // Flat disc flash (an impact glow on the ground).
   groundFlash(p, color, radius, life = 0.35) {

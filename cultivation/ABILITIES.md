@@ -1,6 +1,6 @@
 # Abilities and their anime references
 
-Generated from the game's code: every root, every technique (LMB, RMB, Q) and every spell (E F C X Z), with the school it belongs to and the anime that school grew from. Names, characters and looks are original; the anime are inspiration only.
+Generated from the game's code: the six Secret Arts, then every root's techniques (LMB, RMB, Q) and spells (E F C X Z), with the school it belongs to and the anime that school grew from. Names, characters and looks are original; the anime are inspiration only.
 
 | School | Grew from |
 |---|---|
@@ -10,7 +10,17 @@ Generated from the game's code: every root, every technique (LMB, RMB, Q) and ev
 | 魔王术 Monster Lord's Arts | *That Time I Got Reincarnated as a Slime* |
 | 位阶 Tiered Rites | *Overlord* |
 | 咒法 Curse Arts | *Jujutsu Kaisen* |
-| (no school) | original xianxia cultivation: the heavenly and dual roots' own techniques |
+
+## Secret Arts (keys 1 to 6, every root)
+
+| Key | Ability | School | Anime reference |
+|---|---|---|---|
+| 1 | Hundred-Circle Barrage | Mage's Way | *Frieren* |
+| 2 | Slayer's Breath | Guild Magic | *Fairy Tail* |
+| 3 | Grimoire of Chained Runes | Grimoire Pages | *Black Clover* |
+| 4 | Glutton's Maw | Monster Lord's Arts | *That Time I Got Reincarnated as a Slime* |
+| 5 | Super-Tier: Ninefold Judgement | Tiered Rites | *Overlord* |
+| 6 | Realm of My Own | Curse Arts | *Jujutsu Kaisen* |
 
 ## Variant roots (异灵根)
 
@@ -55,61 +65,61 @@ Generated from the game's code: every root, every technique (LMB, RMB, Q) and ev
 
 ## 天灵根 · Heavenly Roots
 
-### 金 Metal: Sword Immortal
+### 金 Metal: Knight of a Hundred Blades
 
 | Key | Ability | School · form | Anime reference |
 |---|---|---|---|
-| LMB | Flying Sword | Cultivation (xianxia) | original cultivation |
-| RMB | Sword Fan | Cultivation (xianxia) | original cultivation |
-| Q | Heaven-Splitting Sword Qi | Cultivation (xianxia) | original cultivation |
+| LMB | Requip: Flying Blade | Guild Magic · Requip | *Fairy Tail* |
+| RMB | Requip: Winged Blade Armour | Guild Magic · Requip | *Fairy Tail* |
+| Q | World-Severing Cleave | Curse Arts · World Cut | *Jujutsu Kaisen* |
 | E | Ten Thousand Swords Fall | Guild Magic · Requip | *Fairy Tail* |
 | F | Sword Wheel | Grimoire Pages · Creation | *Black Clover* |
 | C | Open Shrine of Ten Thousand Cuts | Curse Arts · Realm · Open Shrine | *Jujutsu Kaisen* |
 | X | Severing of Space | Tiered Rites · Space Cut | *Overlord* |
 
-### 木 Wood: Verdant Sage
+### 木 Wood: Mage of the Flower Field
 
 | Key | Ability | School · form | Anime reference |
 |---|---|---|---|
-| LMB | Spirit Leaves | Cultivation (xianxia) | original cultivation |
-| RMB | Entangling Vines | Cultivation (xianxia) | original cultivation |
-| Q | Jianmu, the Sky-Ladder Tree | Cultivation (xianxia) | original cultivation |
+| LMB | Page of Healing Leaves | Grimoire Pages · Plant Healing | *Black Clover* |
+| RMB | Page of Binding Thorns | Grimoire Pages · Plant Binding | *Black Clover* |
+| Q | Spell of the Blooming World-Tree | Mage's Way · Flower Field | *Frieren* |
 | E | Grove of Renewal | Mage's Way · Flower Field | *Frieren* |
 | F | Strangling Roots | Grimoire Pages · Creation | *Black Clover* |
 | C | Budding Curse | Curse Arts · Cursed Buds | *Jujutsu Kaisen* |
 | X | Key of the Archer Star | Guild Magic · Star Key | *Fairy Tail* |
 
-### 水 Water: Tide Sovereign
+### 水 Water: Rain Mage
 
 | Key | Ability | School · form | Anime reference |
 |---|---|---|---|
-| LMB | Water Bolt | Cultivation (xianxia) | original cultivation |
-| RMB | Tidal Wave | Cultivation (xianxia) | original cultivation |
-| Q | Coiling Dragon Waterspout | Cultivation (xianxia) | original cultivation |
+| LMB | Water Bullet | Monster Lord's Arts · Water Bullet | *That Time I Got Reincarnated as a Slime* |
+| RMB | Wave of the Rain Mage | Guild Magic · Rain Body | *Fairy Tail* |
+| Q | Storm Dragon's Waterspout | Monster Lord's Arts · Storm Dragon | *That Time I Got Reincarnated as a Slime* |
 | E | Maelstrom | Monster Lord's Arts · Swallowing | *That Time I Got Reincarnated as a Slime* |
 | F | Frost Nova | Tiered Rites · Time Halt | *Overlord* |
 | C | Water Prison | Guild Magic · Water Prison | *Fairy Tail* |
 | X | Piercing Stream | Curse Arts · Compressed Stream | *Jujutsu Kaisen* |
 
-### 火 Fire: Vermilion Flame
+### 火 Fire: Flame Slayer
 
 | Key | Ability | School · form | Anime reference |
 |---|---|---|---|
-| LMB | Fireball | Cultivation (xianxia) | original cultivation |
-| RMB | Phoenix Dash | Cultivation (xianxia) | original cultivation |
-| Q | Great Sun Descends | Cultivation (xianxia) | original cultivation |
+| LMB | Third-Tier Fireball | Tiered Rites · Third Tier | *Overlord* |
+| RMB | Flame Slayer's Comet Charge | Guild Magic · Slayer | *Fairy Tail* |
+| Q | Super-Tier: Falling Sun | Tiered Rites · Super-Tier | *Overlord* |
 | E | Fire Lotus | Mage's Way · Hellfire | *Frieren* |
 | F | Meteor Shower | Tiered Rites · Meteor Fall | *Overlord* |
 | C | Dome of Black Flame | Monster Lord's Arts · Black Flame Dome | *That Time I Got Reincarnated as a Slime* |
 | X | Opening Flame Arrow | Curse Arts · Flame Arrow | *Jujutsu Kaisen* |
 
-### 土 Earth: Mountain Monarch
+### 土 Earth: Lord of the Floating Hills
 
 | Key | Ability | School · form | Anime reference |
 |---|---|---|---|
-| LMB | Stone Bullet | Cultivation (xianxia) | original cultivation |
-| RMB | Stone Skin | Cultivation (xianxia) | original cultivation |
-| Q | Mountain-Moving Art | Cultivation (xianxia) | original cultivation |
+| LMB | Page of the Stone Bullet | Grimoire Pages · Creation | *Black Clover* |
+| RMB | Rock-Iron Body | Guild Magic · Earth Armour | *Fairy Tail* |
+| Q | Gravity Lift: Floating Hill | Monster Lord's Arts · Gravity | *That Time I Got Reincarnated as a Slime* |
 | E | Earthquake | Guild Magic · Slayer | *Fairy Tail* |
 | F | Sand Burial | Monster Lord's Arts · Gravity | *That Time I Got Reincarnated as a Slime* |
 | C | Page of the Titan's Hand | Grimoire Pages · Creation | *Black Clover* |
@@ -121,21 +131,21 @@ Generated from the game's code: every root, every technique (LMB, RMB, Q) and ev
 
 | Key | Ability | School · form | Anime reference |
 |---|---|---|---|
-| LMB | Iron Shot | Cultivation (xianxia) | original cultivation |
-| RMB | Golden Bell | Cultivation (xianxia) | original cultivation |
-| Q | Iron Spike Forest | Cultivation (xianxia) | original cultivation |
+| LMB | Iron Slayer's Shards | Guild Magic · Slayer | *Fairy Tail* |
+| RMB | Golden Ward | Mage's Way · Defensive Ward | *Frieren* |
+| Q | Fifth-Tier Iron Stakes | Tiered Rites · Wall of Stakes | *Overlord* |
 | E | Iron Avalanche | Grimoire Pages · Creation | *Black Clover* |
 | F | Bell-Toll Quake | Curse Arts · Echo Fist | *Jujutsu Kaisen* |
 | C | Ore-Vein Rays | Mage's Way · Piercing Ray | *Frieren* |
 | X | Grasp of the Iron Heart | Tiered Rites · Heart Grasp | *Overlord* |
 
-### 金 Metal + 火 Fire: Heavenly Forge
+### 金 Metal + 火 Fire: Forge Knight
 
 | Key | Ability | School · form | Anime reference |
 |---|---|---|---|
-| LMB | Molten Sword | Cultivation (xianxia) | original cultivation |
-| RMB | Forge Sparks | Cultivation (xianxia) | original cultivation |
-| Q | Molten Sword Rain | Cultivation (xianxia) | original cultivation |
+| LMB | Requip: Red-Hot Blade | Guild Magic · Requip | *Fairy Tail* |
+| RMB | Molten Shrapnel | Monster Lord's Arts · Shrapnel | *That Time I Got Reincarnated as a Slime* |
+| Q | Tenth-Tier Rain of Molten Swords | Tiered Rites · Sword Rain | *Overlord* |
 | E | Forge Hammer | Guild Magic · Requip | *Fairy Tail* |
 | F | Molten Wheels | Grimoire Pages · Creation | *Black Clover* |
 | C | White-Hot Needle Rays | Mage's Way · Piercing Ray | *Frieren* |
@@ -145,9 +155,9 @@ Generated from the game's code: every root, every technique (LMB, RMB, Q) and ev
 
 | Key | Ability | School · form | Anime reference |
 |---|---|---|---|
-| LMB | Frost-Edge Sword | Cultivation (xianxia) | original cultivation |
-| RMB | Mirror-Lake Sword Ring | Cultivation (xianxia) | original cultivation |
-| Q | Glacial Sword Tomb | Cultivation (xianxia) | original cultivation |
+| LMB | Ice-Moulded Sword | Guild Magic · Moulding | *Fairy Tail* |
+| RMB | Ring of Mirror-Ice Swords | Mage's Way · Sword Ring | *Frieren* |
+| Q | Ninth-Tier Glacial Sword | Tiered Rites · Ninth Tier | *Overlord* |
 | E | Icicle Sword Rain | Guild Magic · Moulding | *Fairy Tail* |
 | F | Mirror-Lake Ward | Mage's Way · Ward | *Frieren* |
 | C | Water-Blade Sweep | Monster Lord's Arts · Water Blade | *That Time I Got Reincarnated as a Slime* |
@@ -157,9 +167,9 @@ Generated from the game's code: every root, every technique (LMB, RMB, Q) and ev
 
 | Key | Ability | School · form | Anime reference |
 |---|---|---|---|
-| LMB | Leaf Blades | Cultivation (xianxia) | original cultivation |
-| RMB | Bamboo Spear Thicket | Cultivation (xianxia) | original cultivation |
-| Q | Falling-Leaf Sword Storm | Cultivation (xianxia) | original cultivation |
+| LMB | Page of Razor Leaves | Grimoire Pages · Plant Blades | *Black Clover* |
+| RMB | Moulded Bamboo Spears | Guild Magic · Moulding | *Fairy Tail* |
+| Q | Whirlwind of Falling Blades | Mage's Way · Whirlwind | *Frieren* |
 | E | Leaf-Blade Whirl | Grimoire Pages · Wind Spirit | *Black Clover* |
 | F | Bamboo Cage | Tiered Rites · Wall of Stakes | *Overlord* |
 | C | Mantis Soul Take-Over | Guild Magic · Take-Over | *Fairy Tail* |
@@ -169,9 +179,9 @@ Generated from the game's code: every root, every technique (LMB, RMB, Q) and ev
 
 | Key | Ability | School · form | Anime reference |
 |---|---|---|---|
-| LMB | Seed Pod | Cultivation (xianxia) | original cultivation |
-| RMB | Root Snare Field | Cultivation (xianxia) | original cultivation |
-| Q | World-Tree Awakening | Cultivation (xianxia) | original cultivation |
+| LMB | Cursed Seed Pod | Curse Arts · Cursed Buds | *Jujutsu Kaisen* |
+| RMB | Cursed Flower Snare | Curse Arts · Flower Field | *Jujutsu Kaisen* |
+| Q | Page of the World Tree | Grimoire Pages · Creation | *Black Clover* |
 | E | Camphor Guardian | Tiered Rites · Summoning | *Overlord* |
 | F | Root Quake | Grimoire Pages · Seal | *Black Clover* |
 | C | Gaze of the Old Oak | Mage's Way · Binding Gaze | *Frieren* |
@@ -181,9 +191,9 @@ Generated from the game's code: every root, every technique (LMB, RMB, Q) and ev
 
 | Key | Ability | School · form | Anime reference |
 |---|---|---|---|
-| LMB | Ember Leaves | Cultivation (xianxia) | original cultivation |
-| RMB | Ember Seeds | Cultivation (xianxia) | original cultivation |
-| Q | Burning Forest | Cultivation (xianxia) | original cultivation |
+| LMB | Page of Burning Leaves | Grimoire Pages · Flame Spirit | *Black Clover* |
+| RMB | Seeded Blast Mines | Tiered Rites · Blast Mines | *Overlord* |
+| Q | Grove of Burning Treants | Monster Lord's Arts · Fire Treants | *That Time I Got Reincarnated as a Slime* |
 | E | Burning Thorns | Curse Arts · Ember Swarm | *Jujutsu Kaisen* |
 | F | Prairie Fire | Tiered Rites · Hellflame Seed | *Overlord* |
 | C | Wildfire Slayer Wings | Guild Magic · Slayer | *Fairy Tail* |
@@ -193,9 +203,9 @@ Generated from the game's code: every root, every technique (LMB, RMB, Q) and ev
 
 | Key | Ability | School · form | Anime reference |
 |---|---|---|---|
-| LMB | Rain Seeds | Cultivation (xianxia) | original cultivation |
-| RMB | Nourishing Rain | Cultivation (xianxia) | original cultivation |
-| Q | Verdant Tide | Cultivation (xianxia) | original cultivation |
+| LMB | Spell of Rain Seeds | Mage's Way · Ordinary Spell | *Frieren* |
+| RMB | Healing Rain of the Rain Mage | Guild Magic · Rain Body | *Fairy Tail* |
+| Q | Page of the Green Tide | Grimoire Pages · Plant Binding | *Black Clover* |
 | E | Lotus Pond | Mage's Way · Flower Field | *Frieren* |
 | F | Willow Lash | Monster Lord's Arts · Steel Thread | *That Time I Got Reincarnated as a Slime* |
 | C | Rite of the Rain Spirit | Tiered Rites · Summoning | *Overlord* |
@@ -205,21 +215,21 @@ Generated from the game's code: every root, every technique (LMB, RMB, Q) and ev
 
 | Key | Ability | School · form | Anime reference |
 |---|---|---|---|
-| LMB | Mud Ball | Cultivation (xianxia) | original cultivation |
-| RMB | Swamp | Cultivation (xianxia) | original cultivation |
-| Q | Mudslide | Cultivation (xianxia) | original cultivation |
+| LMB | Spell of the Mud Ball | Mage's Way · Ordinary Spell | *Frieren* |
+| RMB | Page of the Sucking Swamp | Grimoire Pages · Trap Runes | *Black Clover* |
+| Q | Seventh-Tier Mudslide | Tiered Rites · Landslide | *Overlord* |
 | E | Quicksand Vortex | Monster Lord's Arts · Gravity | *That Time I Got Reincarnated as a Slime* |
 | F | Mud Fists | Guild Magic · Moulding | *Fairy Tail* |
 | C | Layered Clay Ward | Mage's Way · Ward | *Frieren* |
 | X | Mud-Swap Clap | Curse Arts · Swap | *Jujutsu Kaisen* |
 
-### 水 Water + 火 Fire: Steam and Taiji
+### 水 Water + 火 Fire: Steam Mage
 
 | Key | Ability | School · form | Anime reference |
 |---|---|---|---|
-| LMB | Yin-Yang Orbs | Cultivation (xianxia) | original cultivation |
-| RMB | Scalding Geyser | Cultivation (xianxia) | original cultivation |
-| Q | Taiji Vortex | Cultivation (xianxia) | original cultivation |
+| LMB | Twin Spiral Orbs | Mage's Way · Twin Elements | *Frieren* |
+| RMB | Boiling Geyser | Monster Lord's Arts · Geyser | *That Time I Got Reincarnated as a Slime* |
+| Q | Vortex of Fire and Water | Curse Arts · Attraction | *Jujutsu Kaisen* |
 | E | Steam Cannon | Curse Arts · Repulsion | *Jujutsu Kaisen* |
 | F | Boiling Rain | Mage's Way · Weather | *Frieren* |
 | C | Page of the Geysers | Grimoire Pages · Trap Runes | *Black Clover* |
@@ -229,9 +239,9 @@ Generated from the game's code: every root, every technique (LMB, RMB, Q) and ev
 
 | Key | Ability | School · form | Anime reference |
 |---|---|---|---|
-| LMB | Lava Rock | Cultivation (xianxia) | original cultivation |
-| RMB | Volcanic Eruption | Cultivation (xianxia) | original cultivation |
-| Q | Volcano | Cultivation (xianxia) | original cultivation |
+| LMB | Page of the Lava Stone | Grimoire Pages · Creation | *Black Clover* |
+| RMB | Earth-Splitting Eruption | Curse Arts · Volcano | *Jujutsu Kaisen* |
+| Q | Rite of the Fire Mountain | Tiered Rites · Summoning | *Overlord* |
 | E | Molten Star | Guild Magic · Heavenly Body | *Fairy Tail* |
 | F | Lava Fissure | Tiered Rites · Blast Mine | *Overlord* |
 | C | Page of the Magma Spears | Grimoire Pages · Creation | *Black Clover* |
@@ -423,13 +433,13 @@ Generated from the game's code: every root, every technique (LMB, RMB, Q) and ev
 
 ## 五行灵根 · Five-Phase Roots
 
-### 金 Metal + 木 Wood + 水 Water + 火 Fire + 土 Earth: Primordial Chaos
+### 金 Metal + 木 Wood + 水 Water + 火 Fire + 土 Earth: Archmage of the Five Elements
 
 | Key | Ability | School · form | Anime reference |
 |---|---|---|---|
-| LMB | Five Phases Bolt | Cultivation (xianxia) | original cultivation |
-| RMB | Five Phases Wheel | Cultivation (xianxia) | original cultivation |
-| Q | Return to Primordial Chaos | Cultivation (xianxia) | original cultivation |
+| LMB | Five-Element Barrage | Mage's Way · Elemental Barrage | *Frieren* |
+| RMB | Rite of the Five-Element Wheel | Tiered Rites · Elemental Circle | *Overlord* |
+| Q | Gluttonous Devouring of the Valley | Monster Lord's Arts · Swallowing | *That Time I Got Reincarnated as a Slime* |
 | E | Rain of a Thousand Light Arrows | Mage's Way · Sky Arrows | *Frieren* |
 | F | Page of the Five Weapons | Grimoire Pages · Creation | *Black Clover* |
 | C | Five-Phase Disintegration | Monster Lord's Arts · Disintegration | *That Time I Got Reincarnated as a Slime* |
@@ -440,10 +450,9 @@ Generated from the game's code: every root, every technique (LMB, RMB, Q) and ev
 
 242 abilities.
 
-- original cultivation: 48
-- Fairy Tail: 35
-- Overlord: 35
-- Black Clover: 35
-- Frieren: 31
-- Jujutsu Kaisen: 30
-- That Time I Got Reincarnated as a Slime: 28
+- Fairy Tail: 45
+- Overlord: 44
+- Black Clover: 44
+- Frieren: 39
+- Jujutsu Kaisen: 35
+- That Time I Got Reincarnated as a Slime: 35

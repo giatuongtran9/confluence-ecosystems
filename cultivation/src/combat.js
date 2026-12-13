@@ -155,6 +155,9 @@ export class Combat {
     else dir = new V3(g.aim3.x, g.aim3.y, g.aim3.z).normalize();
     const color = o.color ?? elColor(o.els, 0xffffff);
     const mesh = projectileMesh(o.style, color, o.size || 1);
+    // Fire and lightning light the ground under them as they fly.
+    const lit = { fireball: [0xff8a3a, 16], lava: [0xff6a1a, 12], ballLightning: [0xc8b8ff, 12], ember: [0xff7a2a, 5], moltenSword: [0xff7a3a, 8] }[o.style];
+    if (lit) this.g.schoolfx?.follow(mesh, lit[0], lit[1] * (o.size || 1));
     const p = { o, mesh, color, x: from.x + dir.x * (o.lob ? 0 : 0.6), z: from.z + dir.z * (o.lob ? 0 : 0.6), y: y0, dir, t: 0, dist: 0,
       pierce: o.pierce || 0, bounce: o.bounce || 0, hitSet: new Set(), delay: o.delay || 0, radius: 0.35 * (o.size || 1) + 0.1 };
     if (o.lob) {
@@ -312,7 +315,7 @@ export class Combat {
     if (sfx && r >= 1) {
       if (s === 'fire' || s === 'lava' || s === 'eruption') { sfx.light(at, 0xff8a3a, Math.min(220, 30 + r * 20 + dmg * 0.8), r * 7, 0.45, 3); sfx.scar(at, r * 0.85, 'scorch', 12); }
       else if (s === 'frost') { sfx.light(at, 0xa8d8ff, 20 + r * 12, r * 6, 0.4, 3); sfx.scar(at, r * 1.05, 'frost', 12); }
-      else if (s === 'mud') sfx.scar(at, r * 0.8, 'wet', 9);
+      else if (s === 'mud' || s === 'steam' || (els.includes('water') && !els.includes('fire'))) sfx.scar(at, r * 0.75, 'wet', 9);
       else if (s === 'ray') sfx.light(at, col, 40 + r * 15, r * 8, 0.3, 4);
     }
     if (s === 'ray') { // a shaft of light straight down from the sky
@@ -327,8 +330,9 @@ export class Combat {
       this.fx.pillar(at, 0xffffff, 14, Math.min(1.6, r * 0.15), 0.6); this.fx.groundFlash(at, 0xffffff, r, 0.5);
       return;
     }
-    this.fx.shockwave(at, col, r);
-    this.fx.groundFlash(at, col, r * 0.9, 0.3);
+    // A soft ring of disturbed air and a brief glow, not a neon hoop: the dust and the light carry the blast.
+    this.fx.shockwave(at, new THREE.Color(col).lerp(new THREE.Color(0xffffff), 0.5).getHex(), r, 0.35, 0.08, 0.35);
+    this.fx.groundFlash(at, col, r * 0.9, 0.25);
     // A ring of dust (or mist, over water and ice) rolls out along the ground, and fire leaves smoke climbing.
     const wet = els.includes('water') || s === 'frost' || s === 'steam';
     if (r >= 1.2) P.dust(at, r * 0.85, { color: wet ? 0xe2e9ee : 0x8f826c, life: 1.1 + r * 0.12 });

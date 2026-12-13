@@ -24,50 +24,50 @@ const bolt = (el, d, extra = {}) => ({ ...BOLT[el](d), els: [el], ...extra });
 // --- Heavenly roots (one phase) ---------------------------------------------------------------------------------
 const SINGLE = {
   metal: {
-    title: 'Sword Immortal', motto: 'One sword, ten thousand edges.',
-    primary: { name: 'Flying Sword', cd: 0.32, desc: 'Loose a flying sword that pierces two foes.',
+    title: 'Knight of a Hundred Blades', motto: 'Change armour, change blade, never stop cutting.',
+    primary: { school: 'guild', form: 'Requip', name: 'Requip: Flying Blade', cd: 0.32, desc: 'A sword is called out of your armoury in a flash of light and thrown in the same motion. It passes through two beasts.',
       cast: a => a.projectile({ dir: a.dir, style: 'sword', speed: 36, dmg: 14, pierce: 2, range: 24, els: ['metal'] }) },
-    secondary: { name: 'Sword Fan', cd: 4, qi: 20, desc: 'Seven swords fan out and cut through everything in their path.',
-      cast: a => fan(a.dir, 7, 54).forEach((d, i) => a.projectile({ dir: d, style: 'sword', size: 1.2, speed: 30, dmg: 18, pierce: 99, range: 18, kb: 2, els: ['metal'], delay: Math.abs(i - 3) * 0.03 })) },
-    ultimate: { name: 'Heaven-Splitting Sword Qi', cd: 18, qi: 50, desc: 'A sword of qi a hundred paces long falls along your aim. Halls, trees, beasts and the hill itself are cut in two along the line, and the ground opens in a trench.',
-      cast: a => a.great({ kind: 'cleave', dir: a.dir, length: 70, dmg: 220, width: 1.6, depth: 3.2 }) },
+    secondary: { school: 'guild', form: 'Requip', name: 'Requip: Winged Blade Armour', cd: 4, qi: 20, desc: 'You change into winged armour in a burst of light and seven swords fly from its wings in a fan, cutting through everything in their path.',
+      cast: a => void a.vfx?.('requip', { color: 0xffe080 }) || fan(a.dir, 7, 54).forEach((d, i) => a.projectile({ dir: d, style: 'sword', size: 1.2, speed: 30, dmg: 18, pierce: 99, range: 18, kb: 2, els: ['metal'], delay: Math.abs(i - 3) * 0.03 })) },
+    ultimate: { school: 'cursed', form: 'World Cut', name: 'World-Severing Cleave', cd: 18, qi: 50, desc: 'A cut aimed at the world itself rather than anything in it. A seam of white a hundred paces long opens down your aim, and halls, trees, beasts and the hill are cut in two along it while the ground splits into a trench.',
+      cast: a => { a.vfx?.('cut', { from: a.pos, dir: a.dir, length: 70 }); a.great({ kind: 'cleave', dir: a.dir, length: 70, dmg: 220, width: 1.6, depth: 3.2 }); } },
   },
   wood: {
-    title: 'Verdant Sage', motto: 'The forest is patient. The forest endures.',
-    primary: { name: 'Spirit Leaves', cd: 0.36, desc: 'Two seeking leaves. Each hit heals you a little.',
+    title: 'Mage of the Flower Field', motto: 'A spell to make flowers bloom is still a spell.',
+    primary: { school: 'grimoire', form: 'Plant Healing', name: 'Page of Healing Leaves', cd: 0.36, desc: 'A page sheds two leaves that seek out beasts. Each leaf that strikes sends a little of its life back to heal you.',
       cast: a => fan(a.dir, 2, 16).forEach(d => a.projectile({ dir: d, style: 'leaf', speed: 22, dmg: 9, homing: 5, heal: 0.18, range: 22, els: ['wood'] })) },
-    secondary: { name: 'Entangling Vines', cd: 5, qi: 20, desc: 'Vines burst from the ground in a line, rooting everything they catch.',
+    secondary: { school: 'grimoire', form: 'Plant Binding', name: 'Page of Binding Thorns', cd: 5, qi: 20, desc: 'A page opens and thorned vines burst from the ground in a line, binding everything they catch.',
       cast: a => a.line({ dir: a.dir, length: 15, count: 9, interval: 0.045, radius: 1.7, dmg: 16, root: 2, style: 'vine', els: ['wood'] }) },
-    ultimate: { name: 'Jianmu, the Sky-Ladder Tree', cd: 20, qi: 50, desc: 'A tree tall enough to climb to heaven bursts up at the target. Its roots heave the land and throw whatever stands on it, beasts are bound and crushed, you are shielded and healed, and the whole meadow flowers.',
+    ultimate: { school: 'mage', form: 'Flower Field', name: 'Spell of the Blooming World-Tree', cd: 20, qi: 50, desc: 'An old spell meant only to make flowers bloom, cast with far too much mana. A tree tall enough to reach the clouds bursts up at the target: its roots heave the land and throw what stands on it, beasts are bound and crushed, you are shielded and healed, and the whole meadow flowers.',
       cast: a => a.great({ kind: 'tree', pos: a.target, dmg: 150, heal: 40, duration: 22 }) },
   },
   water: {
-    title: 'Tide Sovereign', motto: 'Water yields, and water wears down mountains.',
-    primary: { name: 'Water Bolt', cd: 0.34, desc: 'A bolt of water that bounces between two more enemies.',
+    title: 'Rain Mage', motto: 'The rain follows me, and the storm follows the rain.',
+    primary: { school: 'monster', form: 'Water Bullet', name: 'Water Bullet', cd: 0.34, desc: 'A bullet of water pressed hard enough to punch through hide. It bounces on to two more beasts.',
       cast: a => a.projectile({ dir: a.dir, style: 'droplet', speed: 27, dmg: 12, bounce: 2, range: 22, els: ['water'] }) },
-    secondary: { name: 'Tidal Wave', cd: 5, qi: 20, desc: 'A wide wave that pushes enemies far back and chills them.',
+    secondary: { school: 'guild', form: 'Rain Body', name: 'Wave of the Rain Mage', cd: 5, qi: 20, desc: 'Your body turns to water for an instant and breaks over the ground as a wide wave, throwing beasts far back and chilling them.',
       cast: a => a.wave({ dir: a.dir, arc: 75, speed: 17, range: 14, dmg: 20, kb: 9, style: 'wave', els: ['water'] }) },
-    ultimate: { name: 'Coiling Dragon Waterspout', cd: 20, qi: 50, desc: 'A waterspout rises at the target and follows your aim for 8s, tearing buildings loose and carrying them round and up, dragging beasts in. When it dies it flings everything it holds.',
+    ultimate: { school: 'monster', form: 'Storm Dragon', name: "Storm Dragon's Waterspout", cd: 20, qi: 50, desc: 'The storm that a sealed dragon carries with it touches down at the target and follows your aim for 8s, tearing buildings loose, carrying them round and up and dragging beasts in. When it dies it flings everything it holds.',
       cast: a => a.great({ kind: 'spout', pos: a.target, duration: 8, dmg: 14 }) },
   },
   fire: {
-    title: 'Vermilion Flame', motto: 'Burn bright. Burn everything.',
-    primary: { name: 'Fireball', cd: 0.4, desc: 'A fireball that explodes on impact and sets enemies burning.',
+    title: 'Flame Slayer', motto: 'Fire is for eating, and for burning everything else.',
+    primary: { school: 'rite', form: 'Third Tier', name: 'Third-Tier Fireball', cd: 0.4, desc: 'A third-tier spell, the first a battle mage learns: a fireball that bursts on impact and sets beasts burning.',
       cast: a => a.projectile({ dir: a.dir, style: 'fireball', speed: 23, dmg: 12, range: 22, explode: { radius: 2.3, dmg: 10 }, els: ['fire'] }) },
-    secondary: { name: 'Phoenix Dash', cd: 5, qi: 20, desc: 'Dash through enemies, scorching them and leaving a trail of fire.',
-      cast: a => a.dash({ dir: a.dir, dist: 9, duration: 0.22, dmg: 26, els: ['fire'], style: 'flame',
+    secondary: { school: 'guild', form: 'Slayer', name: "Flame Slayer's Comet Charge", cd: 5, qi: 20, desc: 'Fire bursts from your elbows and wings of flame open behind you; you drive through the beasts like a comet and leave a trail of fire.',
+      cast: a => void a.vfx?.('wings', { color: 0xff6a2b, duration: 0.6 }) || a.dash({ dir: a.dir, dist: 9, duration: 0.22, dmg: 26, els: ['fire'], style: 'flame',
         trail: { radius: 1.6, duration: 3, tick: 0.3, dmg: 5, style: 'fire', els: ['fire'] } }) },
-    ultimate: { name: 'Great Sun Descends', cd: 20, qi: 50, desc: 'A small sun forms high over the target, then falls into the valley. Nothing within twenty paces is left standing; the grass burns for fifty, and the crater glows with magma.',
-      cast: a => a.great({ kind: 'sun', pos: a.target, radius: 20, dmg: 280 }) },
+    ultimate: { school: 'rite', form: 'Super-Tier', name: 'Super-Tier: Falling Sun', cd: 20, qi: 50, desc: 'A super-tier rite drawn across the sky: a small sun forms high over the target, then falls into the valley. Nothing within twenty paces is left standing, the grass burns for fifty, and the crater glows with magma.',
+      cast: a => { a.vfx?.('skyCircle', { pos: a.target, height: 30, size: 16, school: 'rite', color: 0xffc070, life: 2.4 }); a.great({ kind: 'sun', pos: a.target, radius: 20, dmg: 280 }); } },
   },
   earth: {
-    title: 'Mountain Monarch', motto: 'Stand like the mountain. Fall like the avalanche.',
-    primary: { name: 'Stone Bullet', cd: 0.55, desc: 'A heavy stone that knocks enemies back and cracks on impact.',
+    title: 'Lord of the Floating Hills', motto: 'Turn gravity over, and the mountain falls up.',
+    primary: { school: 'grimoire', form: 'Creation', name: 'Page of the Stone Bullet', cd: 0.55, desc: 'A page creates a stone the size of a head and hurls it. It knocks beasts back and cracks apart on impact.',
       cast: a => a.projectile({ dir: a.dir, style: 'rock', size: 1.2, speed: 21, dmg: 22, kb: 6, range: 20, explode: { radius: 1.5, dmg: 8 }, els: ['earth'] }) },
-    secondary: { name: 'Stone Skin', cd: 7, qi: 20, desc: 'Gain a stone shield for 5s and blast nearby enemies away.',
+    secondary: { school: 'guild', form: 'Earth Armour', name: 'Rock-Iron Body', cd: 7, qi: 20, desc: 'Your skin turns to rock and iron for 5s, shielding you, and the ground round you bursts outward and throws beasts away.',
       cast: a => { a.shield({ amount: 60, duration: 5, el: 'earth' }); a.wave({ arc: 360, speed: 16, range: 5.5, dmg: 18, kb: 10, style: 'dust', els: ['earth'] }); } },
-    ultimate: { name: 'Mountain-Moving Art', cd: 18, qi: 50, desc: 'Tear the land at the target out of the ground, with every hall and tree on it, and raise it into the sky. Aim while it rises: it flies there and comes down as a new hill.',
-      cast: a => a.great({ kind: 'uplift', pos: a.target, radius: 9, dmg: 200 }) },
+    ultimate: { school: 'monster', form: 'Gravity', name: 'Gravity Lift: Floating Hill', cd: 18, qi: 50, desc: 'You turn gravity over the target upside down. The land there tears out of the ground with every hall and tree on it and rises into the sky; aim while it rises and it flies there and comes down as a new hill.',
+      cast: a => { a.vfx?.('gravity', { pos: a.target, radius: 9, duration: 2.5 }); a.great({ kind: 'uplift', pos: a.target, radius: 9, dmg: 200 }); } },
   },
 };
 
@@ -75,11 +75,11 @@ const SINGLE = {
 const DUAL = {
   'metal+water': {
     title: 'Frost Sword', motto: 'Metal gathers dew; the blade grows cold.',
-    primary: { name: 'Frost-Edge Sword', cd: 0.3, desc: 'A sword of ice that pierces two foes, sundering and chilling.',
+    primary: { school: 'guild', form: 'Moulding', name: 'Ice-Moulded Sword', cd: 0.3, desc: 'A sword moulded out of ice in your hand and thrown, piercing two beasts, cutting and chilling them.',
       cast: a => a.projectile({ dir: a.dir, style: 'sword', color: 0xbfe8ff, speed: 36, dmg: 12, pierce: 2, range: 24, els: ['metal', 'water'] }) },
-    secondary: { name: 'Mirror-Lake Sword Ring', cd: 4.5, qi: 20, desc: 'Twelve ice swords burst outward in every direction.',
+    secondary: { school: 'mage', form: 'Sword Ring', name: 'Ring of Mirror-Ice Swords', cd: 4.5, qi: 20, desc: 'Twelve swords of mirror-bright ice appear in a ring round you and burst outward in every direction.',
       cast: a => ring(12).forEach(d => a.projectile({ dir: d, style: 'sword', color: 0xbfe8ff, speed: 26, dmg: 16, pierce: 99, range: 13, els: ['metal', 'water'] })) },
-    ultimate: { name: 'Glacial Sword Tomb', cd: 14, qi: 50, desc: 'A colossal ice sword falls from the sky, freezing everything nearby, then shatters into shards.',
+    ultimate: { school: 'rite', form: 'Ninth Tier', name: 'Ninth-Tier Glacial Sword', cd: 14, qi: 50, desc: 'A ninth-tier rite: a colossal sword of ice falls from the sky onto the target, freezing everything near it, then shatters into flying shards.',
       cast: a => {
         const at = a.target;
         a.strike({ pos: at, delay: 0.7, radius: 6, dmg: 110, freeze: 2.5, style: 'iceSword', els: ['metal', 'water'], shake: 1, onImpact: api =>
@@ -88,18 +88,18 @@ const DUAL = {
   },
   'wood+water': {
     title: 'Spring Rain', motto: 'Water nourishes wood; the rain brings the spring.',
-    primary: { name: 'Rain Seeds', cd: 0.38, desc: 'Three seeking raindrops that chill, entwine and heal you.',
+    primary: { school: 'mage', form: 'Ordinary Spell', name: 'Spell of Rain Seeds', cd: 0.38, desc: 'One of the ordinary spells a travelling mage collects: three raindrops with seeds in them, which seek beasts, chill and bind them and heal you.',
       cast: a => fan(a.dir, 3, 22).forEach(d => a.projectile({ dir: d, style: 'droplet', color: 0x7fe8c0, size: 0.7, speed: 24, dmg: 6, homing: 4.5, heal: 0.2, range: 20, els: ['water', 'wood'] })) },
-    secondary: { name: 'Nourishing Rain', cd: 6, qi: 20, desc: 'Rain falls for 5s: enemies inside are slowed and hurt, and you heal while standing in it.',
+    secondary: { school: 'guild', form: 'Rain Body', name: 'Healing Rain of the Rain Mage', cd: 6, qi: 20, desc: 'The rain that always follows you falls over the target for 5s. Beasts in it are slowed and worn down; you heal while you stand in it.',
       cast: a => a.zone({ pos: a.target, radius: 5, duration: 5, tick: 0.4, dmg: 7, slow: 0.4, healPlayer: 6, style: 'rain', els: ['water', 'wood'] }) },
-    ultimate: { name: 'Verdant Tide', cd: 15, qi: 50, desc: 'A wave of green water sweeps forward; vines bloom from it and root every enemy struck.',
+    ultimate: { school: 'grimoire', form: 'Plant Binding', name: 'Page of the Green Tide', cd: 15, qi: 50, desc: 'A page pours out a wave of green water; vines bloom out of it and root every beast it strikes.',
       cast: a => a.wave({ dir: a.dir, arc: 110, speed: 13, range: 16, dmg: 32, kb: 5, root: 2.4, style: 'wave', color: 0x6ff0b0, els: ['water', 'wood'] }) },
   },
   'fire+wood': {
     title: 'Wildfire', motto: 'Wood feeds fire; the forest becomes a pyre.',
-    primary: { name: 'Ember Leaves', cd: 0.36, desc: 'Two burning leaves that seek their targets.',
+    primary: { school: 'grimoire', form: 'Flame Spirit', name: 'Page of Burning Leaves', cd: 0.36, desc: 'A page of the flame spirit sheds two burning leaves that seek out beasts.',
       cast: a => fan(a.dir, 2, 14).forEach(d => a.projectile({ dir: d, style: 'leaf', color: 0xffa040, speed: 23, dmg: 9, homing: 4.5, range: 22, els: ['wood', 'fire'] })) },
-    secondary: { name: 'Ember Seeds', cd: 5, qi: 20, desc: 'Scatter five seeds around the target. Each one bursts into flame a moment after landing.',
+    secondary: { school: 'rite', form: 'Blast Mines', name: 'Seeded Blast Mines', cd: 5, qi: 20, desc: 'Five seeds are sown round the target as mines; each one bursts into flame a moment after it lands.',
       cast: a => {
         const at = a.target;
         [{ x: 0, z: 0 }, ...ring(4)].forEach((d, i) => {
@@ -108,7 +108,7 @@ const DUAL = {
             onEnd: (api, p) => api.after(0.5, x => x.explode({ pos: p, radius: 2.7, dmg: 28, style: 'fire', els: ['wood', 'fire'] })) });
         });
       } },
-    ultimate: { name: 'Burning Forest', cd: 16, qi: 50, desc: 'Six burning trees rise in a ring for 6s, scorching the ground and hurling embers.',
+    ultimate: { school: 'monster', form: 'Fire Treants', name: 'Grove of Burning Treants', cd: 16, qi: 50, desc: 'Six treants of burning wood rise in a ring for 6s, scorching the ground under them and hurling burning leaves at the nearest beast.',
       cast: a => {
         const at = a.target;
         ring(6).forEach(d => {
@@ -123,12 +123,12 @@ const DUAL = {
   },
   'earth+fire': {
     title: 'Magma', motto: 'Fire makes earth; ash becomes stone becomes fire again.',
-    primary: { name: 'Lava Rock', cd: 0.5, desc: 'Lob molten rock at the cursor. It splashes and leaves a small lava pool.',
+    primary: { school: 'grimoire', form: 'Creation', name: 'Page of the Lava Stone', cd: 0.5, desc: 'A page creates a lump of molten rock and lobs it at the target. It splashes and leaves a small pool of lava.',
       cast: a => a.projectile({ lob: true, to: a.target, style: 'lava', speed: 22, dmg: 0, els: [],
         onEnd: (api, p) => { api.explode({ pos: p, radius: 2.1, dmg: 20, style: 'lava', els: ['fire', 'earth'] }); api.zone({ pos: p, radius: 1.5, duration: 2, tick: 0.35, dmg: 3, style: 'lava', els: ['fire'] }); } }) },
-    secondary: { name: 'Volcanic Eruption', cd: 5, qi: 20, desc: 'The ground erupts under the cursor, hurling enemies and leaving lava for 4s.',
+    secondary: { school: 'cursed', form: 'Volcano', name: 'Earth-Splitting Eruption', cd: 5, qi: 20, desc: 'Cursed flame is driven into the ground under the target, which splits and erupts, hurling beasts and leaving lava for 4s.',
       cast: a => { const at = a.target; a.explode({ pos: at, radius: 4, dmg: 36, kb: 6, style: 'eruption', els: ['earth', 'fire'], shake: 0.6 }); a.zone({ pos: at, radius: 3.8, duration: 4, tick: 0.3, dmg: 5, style: 'lava', els: ['fire'] }); } },
-    ultimate: { name: 'Volcano', cd: 16, qi: 50, desc: 'Raise a volcano for 5s that rains lava bombs on the area around it.',
+    ultimate: { school: 'rite', form: 'Summoning', name: 'Rite of the Fire Mountain', cd: 16, qi: 50, desc: 'A summoning rite calls a small volcano up out of the ground for 5s. It rains lava bombs on everything round it.',
       cast: a => {
         const at = a.target;
         a.explode({ pos: at, radius: 3, dmg: 40, kb: 8, style: 'eruption', els: ['earth'], shake: 0.8 });
@@ -141,32 +141,32 @@ const DUAL = {
   },
   'earth+metal': {
     title: 'Iron Mountain', motto: 'Earth bears metal; the mountain hides a blade.',
-    primary: { name: 'Iron Shot', cd: 0.45, desc: 'Three heavy iron shards that knock enemies back.',
+    primary: { school: 'guild', form: 'Slayer', name: "Iron Slayer's Shards", cd: 0.45, desc: 'You bite down on the iron in the ground and spit it out: three heavy shards that knock beasts back.',
       cast: a => fan(a.dir, 3, 18).forEach(d => a.projectile({ dir: d, style: 'shard', color: 0xd8c38a, speed: 28, dmg: 9, kb: 3, range: 15, els: ['earth', 'metal'] })) },
-    secondary: { name: 'Golden Bell', cd: 7, qi: 20, desc: 'A golden bell shields you for 5s and rings out a blast. When it fades, it shatters into shards.',
+    secondary: { school: 'mage', form: 'Defensive Ward', name: 'Golden Ward', cd: 7, qi: 20, desc: 'A ward of gold shields you for 5s and rings out a blast. When it fades it breaks into shards that fly outward.',
       cast: a => {
         a.wave({ arc: 360, speed: 18, range: 6, dmg: 20, kb: 11, style: 'dust', color: 0xffd877, els: ['earth', 'metal'] });
         a.shield({ amount: 80, duration: 5, el: 'metal', style: 'bell', onEnd: api => ring(12).forEach(d => api.projectile({ dir: d, style: 'shard', color: 0xffd877, speed: 26, dmg: 16, pierce: 1, range: 12, els: ['metal'] })) });
       } },
-    ultimate: { name: 'Iron Spike Forest', cd: 15, qi: 50, desc: 'Five rows of iron spikes erupt in a wide cone, stunning everything they impale.',
+    ultimate: { school: 'rite', form: 'Wall of Stakes', name: 'Fifth-Tier Iron Stakes', cd: 15, qi: 50, desc: 'A fifth-tier rite: five rows of iron stakes burst from the ground in a wide cone, stunning everything they impale.',
       cast: a => fan(a.dir, 5, 64).forEach(d => a.line({ dir: d, length: 14, count: 7, interval: 0.04, radius: 1.5, dmg: 30, stun: 0.9, style: 'ironSpike', els: ['earth', 'metal'] })) },
   },
   'metal+wood': {
     title: 'Blade and Thorn', motto: 'Metal fells wood, and the felled wood becomes a blade.',
-    primary: { name: 'Leaf Blades', cd: 0.34, desc: 'Three spinning razor leaves that cut through one foe each.',
+    primary: { school: 'grimoire', form: 'Plant Blades', name: 'Page of Razor Leaves', cd: 0.34, desc: 'A page throws three spinning leaves with edges like razors; each cuts through one beast.',
       cast: a => fan(a.dir, 3, 22).forEach(d => a.projectile({ dir: d, style: 'leafBlade', speed: 27, dmg: 8, pierce: 1, range: 20, els: ['metal', 'wood'] })) },
-    secondary: { name: 'Bamboo Spear Thicket', cd: 5, qi: 20, desc: 'A line of sharpened bamboo erupts toward the cursor.',
+    secondary: { school: 'guild', form: 'Moulding', name: 'Moulded Bamboo Spears', cd: 5, qi: 20, desc: 'Sharpened bamboo is moulded up out of the ground in a line toward your aim.',
       cast: a => a.line({ dir: a.dir, length: 14, count: 10, interval: 0.035, radius: 1.5, dmg: 26, kb: 2, style: 'bamboo', els: ['wood', 'metal'] }) },
-    ultimate: { name: 'Falling-Leaf Sword Storm', cd: 15, qi: 50, desc: 'A storm of leaf-blades follows your cursor for 5s, shredding everything inside.',
+    ultimate: { school: 'mage', form: 'Whirlwind', name: 'Whirlwind of Falling Blades', cd: 15, qi: 50, desc: 'A whirlwind full of leaf-blades follows your aim for 5s and shreds everything inside it.',
       cast: a => a.zone({ pos: a.target, radius: 4.5, duration: 5, tick: 0.15, dmg: 6, follow: 'cursor', speed: 9, style: 'leafStorm', els: ['wood', 'metal'] }) },
   },
   'earth+wood': {
     title: 'Ancient Root', motto: 'Wood parts earth; the roots split the mountain.',
-    primary: { name: 'Seed Pod', cd: 0.45, desc: 'A seed pod that bursts on impact, briefly rooting nearby enemies.',
+    primary: { school: 'cursed', form: 'Cursed Buds', name: 'Cursed Seed Pod', cd: 0.45, desc: 'A seed pod full of cursed buds that bursts on impact and roots the beasts round it for a breath.',
       cast: a => a.projectile({ dir: a.dir, style: 'seed', speed: 21, dmg: 14, range: 20, explode: { radius: 1.9, dmg: 8, root: 0.5 }, els: ['wood', 'earth'] }) },
-    secondary: { name: 'Root Snare Field', cd: 6, qi: 20, desc: 'Roots claw up through the ground for 3s, holding and crushing enemies.',
+    secondary: { school: 'cursed', form: 'Flower Field', name: 'Cursed Flower Snare', cd: 6, qi: 20, desc: 'A field of cursed flowers opens over the target for 3s; their roots claw up through the ground and hold and crush the beasts on it.',
       cast: a => a.zone({ pos: a.target, radius: 4.5, duration: 3, tick: 0.5, dmg: 9, root: 0.6, style: 'vines', els: ['wood', 'earth'] }) },
-    ultimate: { name: 'World-Tree Awakening', cd: 16, qi: 50, desc: 'A world tree bursts up beneath you: enemies are flung away and stunned, and you are shielded and healed.',
+    ultimate: { school: 'grimoire', form: 'Creation', name: 'Page of the World Tree', cd: 16, qi: 50, desc: 'A page creates a world tree right beneath you: beasts are flung away and stunned, and you are shielded and healed.',
       cast: a => {
         a.explode({ pos: a.pos, radius: 7.5, dmg: 60, kb: 15, stun: 1.2, style: 'eruption', color: 0x7ad35a, els: ['earth', 'wood'], shake: 1 });
         a.shield({ amount: 100, duration: 6, el: 'wood' }); a.heal(35);
@@ -175,30 +175,30 @@ const DUAL = {
   },
   'earth+water': {
     title: 'Mire', motto: 'Earth dams water; the flood becomes a swamp.',
-    primary: { name: 'Mud Ball', cd: 0.42, desc: 'A ball of mud that splashes on impact and slows.',
+    primary: { school: 'mage', form: 'Ordinary Spell', name: 'Spell of the Mud Ball', cd: 0.42, desc: 'An ordinary spell no mage takes seriously: a ball of mud that splashes on impact and slows.',
       cast: a => a.projectile({ dir: a.dir, style: 'orb', color: 0x9c7a4a, speed: 23, dmg: 13, range: 21, explode: { radius: 1.7, dmg: 6, slow: 0.5 }, els: ['water', 'earth'] }) },
-    secondary: { name: 'Swamp', cd: 6, qi: 20, desc: 'Turn the ground to sucking mud for 5s, crippling and wearing down enemies.',
+    secondary: { school: 'grimoire', form: 'Trap Runes', name: 'Page of the Sucking Swamp', cd: 6, qi: 20, desc: 'A page turns the ground over the target into sucking mud for 5s, crippling and wearing down the beasts in it.',
       cast: a => a.zone({ pos: a.target, radius: 5.5, duration: 5, tick: 0.5, dmg: 7, slow: 0.65, style: 'swamp', els: ['water', 'earth'] }) },
-    ultimate: { name: 'Mudslide', cd: 15, qi: 50, desc: 'A towering wall of mud rolls forward, burying and stunning everything it reaches.',
+    ultimate: { school: 'rite', form: 'Landslide', name: 'Seventh-Tier Mudslide', cd: 15, qi: 50, desc: 'A seventh-tier rite: a towering wall of mud rolls forward, burying and stunning everything it reaches.',
       cast: a => a.wave({ dir: a.dir, arc: 120, speed: 12, range: 17, dmg: 45, kb: 13, stun: 1.5, style: 'mud', els: ['water', 'earth'], shake: 0.6 }) },
   },
   'fire+water': {
-    title: 'Steam and Taiji', motto: 'Water quenches fire; from their clash rises steam.',
-    primary: { name: 'Yin-Yang Orbs', cd: 0.36, desc: 'A fire orb and a water orb spiral around each other. Water striking fire bursts into steam.',
+    title: 'Steam Mage', motto: 'Water quenches fire; from their clash rises steam.',
+    primary: { school: 'mage', form: 'Twin Elements', name: 'Twin Spiral Orbs', cd: 0.36, desc: 'An orb of fire and an orb of water spiral round each other. Water striking a burning beast bursts into steam.',
       cast: a => [['fire', 0], ['water', Math.PI]].forEach(([el, ph]) => a.projectile({ dir: a.dir, style: el === 'fire' ? 'fireball' : 'droplet', size: 0.8, speed: 24, dmg: 8, range: 21, wobble: { amp: 0.9, freq: 10, phase: ph }, els: [el] })) },
-    secondary: { name: 'Scalding Geyser', cd: 5, qi: 20, desc: 'A geyser of boiling water erupts under the cursor and lingers as scalding steam.',
+    secondary: { school: 'monster', form: 'Geyser', name: 'Boiling Geyser', cd: 5, qi: 20, desc: 'A geyser of boiling water erupts under the target and hangs there as scalding steam.',
       cast: a => { const at = a.target; a.after(0.25, api => { api.explode({ pos: at, radius: 3.6, dmg: 32, kb: 4, style: 'steam', els: ['fire', 'water'], shake: 0.4 }); api.zone({ pos: at, radius: 3, duration: 2.5, tick: 0.35, dmg: 5, style: 'steam', els: ['water'] }); }); } },
-    ultimate: { name: 'Taiji Vortex', cd: 16, qi: 50, desc: 'A spinning taiji for 4s that alternates fire and water, setting off a Steam Burst again and again.',
-      cast: a => a.zone({ pos: a.target, radius: 6, duration: 4, tick: 0.3, dmg: 7, pull: 2.5, alternate: true, style: 'taiji', els: ['fire', 'water'] }) },
+    ultimate: { school: 'cursed', form: 'Attraction', name: 'Vortex of Fire and Water', cd: 16, qi: 50, desc: 'A point that pulls opens over the target for 4s, and fire and water take turns falling into it, setting off a Steam Burst again and again.',
+      cast: a => { a.vfx?.('blue', { pos: a.target, duration: 4, radius: 6 }); a.zone({ pos: a.target, radius: 6, duration: 4, tick: 0.3, dmg: 7, pull: 2.5, alternate: true, style: 'whirlpool', color: 0x9a7aff, els: ['fire', 'water'] }); } },
   },
   'fire+metal': {
-    title: 'Heavenly Forge', motto: 'Fire melts metal, and from the melt a finer blade.',
-    primary: { name: 'Molten Sword', cd: 0.32, desc: 'A red-hot sword that pierces and sets its target burning.',
+    title: 'Forge Knight', motto: 'Fire melts metal, and from the melt a finer blade.',
+    primary: { school: 'guild', form: 'Requip', name: 'Requip: Red-Hot Blade', cd: 0.32, desc: 'A sword still red from the forge is called from your armoury and thrown. It pierces and sets its target burning.',
       cast: a => a.projectile({ dir: a.dir, style: 'sword', color: 0xff8a3a, speed: 34, dmg: 13, pierce: 1, range: 23, els: ['metal', 'fire'] }) },
-    secondary: { name: 'Forge Sparks', cd: 4, qi: 20, desc: 'A close-range cone of molten shrapnel.',
+    secondary: { school: 'monster', form: 'Shrapnel', name: 'Molten Shrapnel', cd: 4, qi: 20, desc: 'A close-range cone of molten shrapnel blown out of your palm.',
       cast: a => fan(a.dir, 11, 56).forEach(d => a.projectile({ dir: d, style: 'ember', speed: 28 + Math.random() * 6, dmg: 11, range: 9, els: ['fire', 'metal'] })) },
-    ultimate: { name: 'Molten Sword Rain', cd: 15, qi: 50, desc: 'For 2.5s, molten swords rain down around the cursor.',
-      cast: a => { const at = a.target; for (let i = 0; i < 30; i++) a.after(i * 0.08, api => api.strike({ pos: around(at, 6), delay: 0.35, radius: 1.9, dmg: 24, style: 'moltenSword', els: ['metal', 'fire'], shake: 0.12 })); } },
+    ultimate: { school: 'rite', form: 'Sword Rain', name: 'Tenth-Tier Rain of Molten Swords', cd: 15, qi: 50, desc: 'A tenth-tier rite drawn in the sky over the target: for 2.5s, molten swords rain down round it.',
+      cast: a => { const at = a.target; a.vfx?.('skyCircle', { pos: at, height: 18, size: 9, school: 'rite', color: 0xff9a50, life: 2.8 }); for (let i = 0; i < 30; i++) a.after(i * 0.08, api => api.strike({ pos: around(at, 6), delay: 0.35, radius: 1.9, dmg: 24, style: 'moltenSword', els: ['metal', 'fire'], shake: 0.12 })); } },
   },
 };
 
@@ -448,17 +448,17 @@ function quadKit(els) {
 function fiveKit() {
   const order = CYCLE; // generating order: every consecutive hit is a generating reaction.
   return {
-    title: 'Primordial Chaos', motto: 'Wood, Fire, Earth, Metal, Water, and around again, until there is nothing but the One.',
-    primary: { name: 'Five Phases Bolt', cd: 0.28, desc: 'Each shot is the next phase in the generating cycle. Every sixth shot is a Chaos Orb that carries all five.',
+    title: 'Archmage of the Five Elements', motto: 'Wood, Fire, Earth, Metal, Water, and around again, until there is nothing but the One.',
+    primary: { school: 'mage', form: 'Elemental Barrage', name: 'Five-Element Barrage', cd: 0.28, desc: 'Each shot is the next element in the cycle. Every sixth shot is an orb that carries all five.',
       cast: (a, s) => {
         s.n = (s.n || 0) + 1;
         if (s.n % 6 === 0) a.projectile({ dir: a.dir, style: 'chaos', size: 1.3, speed: 20, dmg: 40, pierce: 99, range: 22, els: [...order], colors: order });
         else a.projectile({ dir: a.dir, ...bolt(order[(s.n - 1) % 6], 12) });
       } },
-    secondary: { name: 'Five Phases Wheel', cd: 6, qi: 25, desc: 'A spinning pentagram for 5s that pulls enemies in and pulses all five phases in generating order.',
+    secondary: { school: 'rite', form: 'Elemental Circle', name: 'Rite of the Five-Element Wheel', cd: 6, qi: 25, desc: 'A spinning pentagram rite for 5s that pulls beasts in and pulses all five elements in turn.',
       cast: a => a.zone({ pos: a.target, radius: 5.2, duration: 5, tick: 0.3, dmg: 8, pull: 1.8, cycle: order, style: 'array', sides: 5, els: order }) },
-    ultimate: { name: 'Return to Primordial Chaos', cd: 30, qi: 80, desc: 'The valley comes loose: everything for forty paces rises into a darkening sky, the ground cracks in the five colours, all of it is drawn into one point over the target, and then it bursts.',
-      cast: a => { a.flash(0xffffff, 0.15); a.great({ kind: 'chaos', pos: a.target, radius: 36, dmg: 380 }); } },
+    ultimate: { school: 'monster', form: 'Swallowing', name: 'Gluttonous Devouring of the Valley', cd: 30, qi: 80, desc: 'Hunger opens over the target. Everything for forty paces rises into a darkening sky and is drawn into one point, the ground cracks in five colours, and then everything it has swallowed bursts.',
+      cast: a => { a.flash(0xffffff, 0.15); a.vfx?.('maw', { pos: a.target, radius: 7, duration: 2.5 }); a.great({ kind: 'chaos', pos: a.target, radius: 36, dmg: 380 }); } },
   };
 }
 

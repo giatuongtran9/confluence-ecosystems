@@ -214,17 +214,17 @@ function quadSignature(els) {
 // seen in one story (see the README), told again in qi, formations and the five phases rather than copied: names,
 // characters and looks are this valley's own.
 export const SCHOOLS = {
-  mage:     { cn: '法师道', name: "Mage's Way",
+  mage:     { cn: '法师道', name: "Mage's Way", anime: 'Frieren',
     note: 'Spells studied for a thousand years: piercing rays, layered wards, fields of flowers, a binding gaze, hellfire, whirlwinds, weather, arrows of light from the sky and mirror doubles.' },
-  guild:    { cn: '公会术', name: 'Guild Magic',
+  guild:    { cn: '公会术', name: 'Guild Magic', anime: 'Fairy Tail',
     note: 'Every guild-mate casts differently: slayer roars, armour changed in a blink, shapes moulded out of a phase, beast souls taken over, the bodies of heaven, spirits called through star-keys, words written in the air, water prisons and a light that judges only foes.' },
-  grimoire: { cn: '魔典页', name: 'Grimoire Pages',
+  grimoire: { cn: '魔典页', name: 'Grimoire Pages', anime: 'Black Clover',
     note: 'Each page of the grimoire holds a spell: creations of every kind, a blade that severs qi, trap runes, seals, a wind spirit and a siege engine.' },
-  monster:  { cn: '魔王术', name: "Monster Lord's Arts",
+  monster:  { cn: '魔王术', name: "Monster Lord's Arts", anime: 'That Time I Got Reincarnated as a Slime',
     note: 'The magic of monsters who became lords: sunlight focused through lenses of water, black lightning, domes of black flame, water blades, steel thread, shadow steps, storms, gravity, poison breath, disintegration and swallowing.' },
-  rite:     { cn: '位阶',   name: 'Tiered Rites',
+  rite:     { cn: '位阶',   name: 'Tiered Rites', anime: 'Overlord',
     note: 'Spells counted in tiers: hearts grasped from afar, space itself cut, time halted, servants called up, mines, walls of stakes, black holes, meteors and super-tier rites drawn across the whole sky.' },
-  cursed:   { cn: '咒法',   name: 'Curse Arts',
+  cursed:   { cn: '咒法',   name: 'Curse Arts', anime: 'Jujutsu Kaisen',
     note: 'Techniques of cursed qi: sealed realms, each with its own rule; a point that pulls, a point that pushes and the violet mass where they meet; cuts, flame arrows, the black spark, echoing fists, shadow beasts, cursed buds, swaps and the seven-three strike.' },
 };
 // The school and form of each of the library spells above.

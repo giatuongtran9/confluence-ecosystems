@@ -480,7 +480,7 @@ class Game {
     this.updateAim();
     if (!this.player.dead) this.updatePlayer(dt);
     this.updateCharge(dt); this.updateHolds(dt);
-    this.combat.update(dt); this.great.update(dt); this.arts.update(dt); this.world.updateMend(dt);
+    this.combat.update(dt); this.schoolfx.update(); this.great.update(dt); this.arts.update(dt); this.world.updateMend(dt);
     this.world.update(dt, { debris: (piece, sp) => this.debrisHit(piece, sp), flame: (x, y, z) => this.flame(x, y, z) });
     for (const e of this.enemies) if (e.alive) updateEnemy(e, dt, this, this.camera);
     this.enemies = this.enemies.filter(e => e.alive);

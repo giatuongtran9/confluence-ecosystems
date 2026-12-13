@@ -173,6 +173,18 @@ export class SchoolFX {
     // A few lights kept in the scene at nothing, lent to blasts and lightning so they light the valley around them
     // (always present, so lending one never recompiles a shader).
     this.lights = []; for (let i = 0; i < 4; i++) { const L = new THREE.PointLight(0xffffff, 0, 30, 1.5); this.scene.add(L); this.lights.push(L); }
+    // And three that ride with burning or crackling shots, lighting the ground under them as they fly.
+    this.riders = []; for (let i = 0; i < 3; i++) { const L = new THREE.PointLight(0xffffff, 0, 10, 1.6); L.userData.obj = null; this.scene.add(L); this.riders.push(L); }
+  }
+  // Lend a riding light to a moving object, if one is free; it follows the object until it leaves the scene.
+  follow(obj, col, power = 14, range = 9) {
+    const L = this.riders.find(l => !l.userData.obj || !l.userData.obj.parent); if (!L) return;
+    L.userData.obj = obj; L.userData.power = power; L.color.set(col); L.distance = range;
+  }
+  update() {
+    for (const L of this.riders) { const o = L.userData.obj;
+      if (o && o.parent) { L.position.copy(o.position); L.intensity = L.userData.power * (0.85 + Math.random() * 0.3); }
+      else if (L.intensity) { L.intensity = 0; L.userData.obj = null; } }
   }
   gy(x, z) { return this.g.world.floorAt(x, z); }
   get me() { return this.g.player.pos; }

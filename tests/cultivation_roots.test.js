@@ -178,3 +178,13 @@ test('three variant roots, ice, wind and thunder: pure single roots with their o
   for (const k of ['lightning', 'stormcloud', 'glacier', 'iceblock', 'snow', 'gust', 'cyclones', 'spire', 'frostbreath', 'tornado']) assert.equal(typeof SchoolFX.prototype[`fx_${k}`], 'function', k);
   for (const m of ['light', 'scar', 'crystals', 'shards']) assert.equal(typeof SchoolFX.prototype[m], 'function', m);
 });
+
+test('every ability is drawn from an anime school: all techniques of all 34 roots, every spell and every Secret Art', async () => {
+  const [, R, K] = await load(), S = await import('../cultivation/src/spells.js'), { SchoolFX } = await import('../cultivation/src/schoolfx.js');
+  for (const k of Object.keys(S.SCHOOLS)) assert.ok(S.SCHOOLS[k].anime, `${k} names its anime`);
+  for (const r of [...R.allRoots(), ...R.variantRoots()]) for (const s of [...K.kitFor(r).slots, ...K.kitFor(r).spells]) {
+    assert.ok(S.SCHOOLS[s.school] && s.form, `${r.join('+')} ${s.name} has a school and a form`);
+    const api = mockApi(), kinds = []; api.vfx = k => kinds.push(k); s.cast(api, {});
+    for (const k of kinds) assert.equal(typeof SchoolFX.prototype[`fx_${k}`], 'function', `${s.name}: no effect '${k}'`);
+  }
+});

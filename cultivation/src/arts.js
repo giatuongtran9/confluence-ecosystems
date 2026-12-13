@@ -1,23 +1,24 @@
-// Secret Arts (秘术): six techniques any cultivator can use, on keys 1-6, coloured by their roots. Each takes a kind of
-// magic from the wider tradition of spellcasting stories and gives it a cultivator's form:
-//   1 Hundred-Circle Volley (百阵齐射): a fan of circles opens behind you, each firing a piercing ray at your aim.
-//   2 Phase-Dragon Exhalation (龙息): a torrent of your first phase breathed out along your aim, steered as it goes.
-//   3 Talisman Codex (符典): a book of talismans opens at your side; they fly out, stick, and go off in a chain.
-//   4 Heaven-Swallowing Gourd (吞天葫芦): a gourd draws in rubble and beasts, then spits it all where you aim.
-//   5 Heavenly Tribulation (天劫): storm and circles gather over the target, nine bolts fall, then a pillar of light.
-//   6 Cave-Heaven Unfolding (洞天展开): you seal the ground around you in a dome of your own small world, where every
-//     beast inside is slowed, marked with all your phases and struck every second.
+// Secret Arts: six techniques any root can use, on keys 1-6, coloured by their roots. Each is one school's signature
+// magic, from one of the anime the schools grew from:
+//   1 Hundred-Circle Barrage (Mage's Way, Frieren): a fan of circles opens behind you, each firing a piercing ray.
+//   2 Slayer's Breath (Guild Magic, Fairy Tail): a torrent of your first element roared out along your aim, steered.
+//   3 Grimoire of Chained Runes (Grimoire Pages, Black Clover): rune pages fly out, stick, and go off in a chain.
+//   4 Glutton's Maw (Monster Lord's Arts, Slime): a black orb of hunger swallows rubble and beasts, then spits it all.
+//   5 Super-Tier: Ninefold Judgement (Tiered Rites, Overlord): storm and rites gather, nine bolts fall, then light.
+//   6 Realm of My Own (Curse Arts, Jujutsu Kaisen): you seal the ground round you in a realm of your own, where every
+//     beast inside is slowed, marked with all your elements and struck every second.
 import * as THREE from 'three';
 import { ELEMENTS } from './elements.js';
 import { hdr, glowMat, flameMaterial, flameMesh, NOISE_GLSL } from './vfx.js';
+import { sigil } from './circles.js';
 
 export const ARTS = [
-  { id: 'volley', key: 'Digit1', n: '1', cn: '百阵', name: 'Hundred-Circle Volley', cd: 7, qi: 25, desc: 'A fan of nine circles opens behind you; each fires a piercing ray at your aim, one after another.' },
-  { id: 'breath', key: 'Digit2', n: '2', cn: '龙息', name: 'Phase-Dragon Exhalation', cd: 9, qi: 30, desc: 'Breathe a torrent of your first phase for two seconds, steered by your aim: fire, a water jet, a gale of blades, spores or sand.' },
-  { id: 'codex', key: 'Digit3', n: '3', cn: '符典', name: 'Talisman Codex', cd: 11, qi: 30, desc: 'A book of talismans opens at your side; twelve fly out, stick to beasts or the ground, and go off in a chain.' },
-  { id: 'gourd', key: 'Digit4', n: '4', cn: '吞天', name: 'Heaven-Swallowing Gourd', cd: 15, qi: 35, desc: 'A gourd draws in rubble and beasts for two seconds, then spits everything it swallowed where you aim.' },
-  { id: 'tribulation', key: 'Digit5', n: '5', cn: '天劫', name: 'Heavenly Tribulation', cd: 26, qi: 60, desc: 'Storm and three great circles gather over the target; nine bolts of tribulation fall on it, then a pillar of light.' },
-  { id: 'realm', key: 'Digit6', n: '6', cn: '洞天', name: 'Cave-Heaven Unfolding', cd: 32, qi: 70, desc: 'Seal the ground around you in a dome of your own small world for ten seconds: every beast inside is slowed, marked with all your phases and struck each second.' },
+  { id: 'volley', key: 'Digit1', n: '1', cn: '斉射', name: 'Hundred-Circle Barrage', school: 'mage', anime: 'Frieren', cd: 7, qi: 25, desc: 'The way a mage of the old wars fights: a fan of nine circles opens behind you and each fires a piercing ray at your aim, one after another.' },
+  { id: 'breath', key: 'Digit2', n: '2', cn: '竜咆', name: "Slayer's Breath", school: 'guild', anime: 'Fairy Tail', cd: 9, qi: 30, desc: 'Breathe in your first element and roar it out for two seconds, steered by your aim: fire, a water jet, a gale of blades, spores or sand.' },
+  { id: 'codex', key: 'Digit3', n: '3', cn: '魔典', name: 'Grimoire of Chained Runes', school: 'grimoire', anime: 'Black Clover', cd: 11, qi: 30, desc: 'Your grimoire opens at your side; twelve rune pages fly out, stick to beasts or the ground, and go off in a chain.' },
+  { id: 'gourd', key: 'Digit4', n: '4', cn: '暴食', name: "Glutton's Maw", school: 'monster', anime: 'That Time I Got Reincarnated as a Slime', cd: 15, qi: 35, desc: 'A black orb of hunger opens over your shoulder and swallows rubble and beasts for two seconds, then spits everything it swallowed where you aim.' },
+  { id: 'tribulation', key: 'Digit5', n: '5', cn: '審判', name: 'Super-Tier: Ninefold Judgement', school: 'rite', anime: 'Overlord', cd: 26, qi: 60, desc: 'A super-tier rite: storm and three great rites gather over the target, nine bolts of judgement fall on it, then a pillar of light.' },
+  { id: 'realm', key: 'Digit6', n: '6', cn: '領域', name: 'Realm of My Own', school: 'cursed', anime: 'Jujutsu Kaisen', cd: 32, qi: 70, desc: 'Seal the ground around you in a dome of your own realm for ten seconds: every beast inside is slowed, marked with all your elements and struck each second.' },
 ];
 export const artCd = id => `art_${id}`;
 
@@ -43,35 +44,34 @@ const talCache = new Map();
 function talismanTexture(el) {
   if (talCache.has(el)) return talCache.get(el);
   const W = 96, H = 288, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
-  g.fillStyle = '#e6c96e'; g.fillRect(0, 0, W, H);
-  for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(${120 + Math.random() * 60},${90 + Math.random() * 40},20,${Math.random() * 0.12})`; g.fillRect(Math.random() * W, Math.random() * H, 2, 2 + Math.random() * 6); }
-  g.strokeStyle = '#b3261e'; g.lineWidth = 4; g.strokeRect(6, 6, W - 12, H - 12); g.lineWidth = 1.5; g.strokeRect(12, 12, W - 24, H - 24);
-  g.fillStyle = '#b3261e'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  const F = '"Noto Serif CJK SC","Songti SC","SimSun",serif';
-  g.font = `bold 40px ${F}`; g.fillText('敕', W / 2, 46); g.fillText('令', W / 2, H - 46);
-  g.font = `bold 64px ${F}`; g.fillText(ELEMENTS[el].glyph, W / 2, H / 2);
-  g.lineWidth = 3; g.strokeStyle = '#b3261e'; g.beginPath(); g.arc(W / 2, H / 2, 38, 0, Math.PI * 2); g.stroke();
-  for (let i = 0; i < 3; i++) { g.beginPath(); g.moveTo(22, 80 + i * 12); g.quadraticCurveTo(W / 2, 70 + i * 12, W - 22, 80 + i * 12); g.stroke(); }
+  // A page torn from a grimoire: old parchment, a gilt border, a rune circle round the element's sigil.
+  g.fillStyle = '#e8dcbc'; g.fillRect(0, 0, W, H);
+  for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(${110 + Math.random() * 50},${90 + Math.random() * 40},50,${Math.random() * 0.1})`; g.fillRect(Math.random() * W, Math.random() * H, 2, 2 + Math.random() * 4); }
+  const ink = ELEMENTS[el].ink; g.strokeStyle = '#a8842e'; g.lineWidth = 3; g.strokeRect(6, 6, W - 12, H - 12);
+  g.strokeStyle = g.fillStyle = ink; g.lineWidth = 1.2; g.strokeRect(11, 11, W - 22, H - 22);
+  g.save(); g.translate(W / 2, H / 2); g.lineWidth = 3; g.beginPath(); g.arc(0, 0, 38, 0, Math.PI * 2); g.stroke(); g.lineWidth = 1.2; g.beginPath(); g.arc(0, 0, 32, 0, Math.PI * 2); g.stroke();
+  for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; g.beginPath(); g.arc(Math.cos(a) * 35, Math.sin(a) * 35, 1.6, 0, Math.PI * 2); g.fill(); }
+  sigil(g, el, 20, 3.5); g.restore();
+  g.lineWidth = 1.5; for (const y0 of [36, H - 64]) for (let i = 0; i < 3; i++) { g.beginPath(); for (let x = 20; x < W - 20; x += 8) { const y = y0 + i * 10 + Math.sin(x * 0.7 + i * 3 + y0) * 2.5; x === 20 ? g.moveTo(x, y) : g.lineTo(x, y); } g.stroke(); }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; talCache.set(el, t); return t;
 }
 const TAL_GEO = new THREE.PlaneGeometry(0.26, 0.78);
 
-// The gourd: two bulbs, a waist and a neck, turned on a lathe.
+// The glutton's maw: a black orb with a wide lipped mouth, turned on a lathe.
 let GOURD = null;
 function gourdParts() {
   if (GOURD) return GOURD;
   const pts = [];
   for (let i = 0; i <= 40; i++) {
     const h = i / 40 * 1.8;
-    const r = h < 1.0 ? 0.56 * Math.sin(Math.min(Math.PI, (h + 0.02) / 1.05 * Math.PI)) ** 0.7 + 0.02
-      : h < 1.55 ? 0.24 + 0.16 * Math.sin((h - 0.95) / 0.6 * Math.PI) : 0.12 + (h > 1.74 ? 0.03 : 0);
+    const r = h < 1.62 ? 0.66 * Math.sin(Math.min(Math.PI, (h + 0.04) / 1.9 * Math.PI)) ** 0.55 : 0.4 + (h - 1.62) * 0.4;
     pts.push(new THREE.Vector2(Math.max(0.02, r), h));
   }
   GOURD = {
     body: new THREE.LatheGeometry(pts, 40),
-    skin: new THREE.MeshStandardMaterial({ color: 0xc79a55, roughness: 0.42, metalness: 0.05 }),
-    cord: new THREE.MeshStandardMaterial({ color: 0x9a1f1a, roughness: 0.7 }),
-    gold: new THREE.MeshStandardMaterial({ color: 0xc9a04e, metalness: 1, roughness: 0.3 }),
+    skin: new THREE.MeshStandardMaterial({ color: 0x120c18, roughness: 0.18, metalness: 0.4, emissive: 0x200a38, emissiveIntensity: 0.6 }),
+    cord: new THREE.MeshBasicMaterial({ color: hdr(0x9a50ff, 2.2) }),
+    gold: new THREE.MeshStandardMaterial({ color: 0x2a1e30, metalness: 0.8, roughness: 0.25 }),
   };
   return GOURD;
 }
@@ -349,10 +349,11 @@ export class Arts {
   // --- 4. Heaven-Swallowing Gourd ----------------------------------------------------------------------------------
   gourdStart(it) {
     const G = gourdParts(), body = new THREE.Mesh(G.body, G.skin); body.castShadow = true;
-    const cord = new THREE.Mesh(new THREE.TorusGeometry(0.27, 0.035, 8, 32), G.cord); cord.rotation.x = Math.PI / 2; cord.position.y = 0.98; cord.userData.ownGeo = true;
-    const tassel = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.4, 8), G.cord); tassel.position.set(0.3, 0.78, 0); tassel.userData.ownGeo = true;
-    const lip = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.03, 8, 24), G.gold); lip.rotation.x = Math.PI / 2; lip.position.y = 1.78; lip.userData.ownGeo = true;
-    const maw = new THREE.Mesh(new THREE.CircleGeometry(0.12, 24), new THREE.MeshBasicMaterial({ color: 0x000000 })); maw.rotation.x = -Math.PI / 2; maw.position.y = 1.79; maw.userData.ownGeo = true;
+    // A thin violet seam round its middle, a ring of dark teeth round the mouth, and nothing inside.
+    const cord = new THREE.Mesh(new THREE.TorusGeometry(0.66, 0.018, 6, 48), G.cord); cord.rotation.x = Math.PI / 2; cord.position.y = 0.86; cord.userData.ownGeo = true;
+    const tassel = new THREE.Group(); for (let i = 0; i < 14; i++) { const a = i / 14 * Math.PI * 2, t = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.22, 5), G.gold); t.position.set(Math.cos(a) * 0.43, 1.74, Math.sin(a) * 0.43); t.rotation.set(Math.sin(a) * 0.5, 0, -Math.cos(a) * 0.5); t.userData.ownGeo = true; tassel.add(t); }
+    const lip = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.05, 8, 32), G.gold); lip.rotation.x = Math.PI / 2; lip.position.y = 1.8; lip.userData.ownGeo = true;
+    const maw = new THREE.Mesh(new THREE.CircleGeometry(0.44, 32), new THREE.MeshBasicMaterial({ color: 0x000000 })); maw.rotation.x = -Math.PI / 2; maw.position.y = 1.72; maw.userData.ownGeo = true;
     const inner = new THREE.Group(); inner.add(body, cord, tassel, lip, maw); inner.position.y = -0.9;
     it.gourd = this.addObj(it, add(new THREE.Group(), inner), false); maw.userData.own = true;
     it.inside = []; it.flying = []; it.SUCK = 2.3; it.SPIT = 1.1; it.tick = 0; it.spat = 0;

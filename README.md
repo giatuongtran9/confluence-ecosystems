@@ -39,6 +39,8 @@ A second, separate game lives in `cultivation/`: a third-person cultivation sand
   - **Real ice.** Frost blasts, the ice wall, the glacier and the coffins grow clusters of six-sided, needle-tipped crystals of clear physical ice (transmission, refraction, clearcoat, faceted) that rise out of the ground, stand, and shatter into splinters and cold mist.
   - **Lightning** is a crooked, forking channel (midpoint displacement) with a white-hot core, a violet glow round it and a wide faint haze, striking two or three times in a breath and leaving smoke and scorched ground. Storm clouds of dark smoke mass and flicker from inside before the tribulation falls.
   - **Wind** is pale streaks of moving air running down the aim with dust and torn grass carried along the ground; the tornado is a funnel of noisy, streaming dust with a skirt of dust at its foot.
+  - **Lights that ride.** Fireballs, lava, embers, molten swords and ball lightning carry a light with them, so the grass under a shot glows as it passes.
+  - **Water leaves the ground wet** and dark where it strikes, and blasts push out a soft ring of air rather than a neon hoop.
   - Smoke, mist and dust in the school effects now go through the smoke system (drawn over the scene) instead of being added as light, so dark smoke is visible.
 - **Every root has its own spellbook** on **E, F, C and X** (and **Z** for the five-phase root): spells cast at once through a circle at your hand.
   - 55 come from the old libraries: each heavenly root keeps two spells of its phase, each dual root the two spells of its pair, each triple its signature spell and one phase spell, and each quad the Descent of its guardians. The other 70 are written for one root each.
@@ -66,29 +68,30 @@ A second, separate game lives in `cultivation/`: a third-person cultivation sand
 
     Triple and quad techniques on RMB and Q open their school's signature too.
   - For example, Fire's book: Fire Lotus, Meteor Shower, Dome of Black Flame, Opening Flame Arrow. Water and Fire: Steam Cannon, Boiling Rain, Page of the Geysers, Hundred Water Lenses. The five-phase root: Rain of a Thousand Light Arrows, Page of the Five Weapons, Five-Phase Disintegration, Five Star Gates, Realm of the Boundless Void.
-- **Casting circles.** Every technique is cast through a formation circle (法阵) that draws itself in with a sweep of light. Each circle has two layers turning against each other: an outer band of script (the opening of the Thousand Character Classic), the eight trigrams and a ring of ticks, and an inner star of your phases around their glyph.
+- **Magic circles.** Gathering, charging and the great techniques draw a magic circle that sweeps itself in with light, in the style of the circles of the mage anime: an outer band of runes, ticks and eight sigil-rings, and an inner star of your elements around their sigils (the alchemists' triangles for fire, water, earth and wind; a sword-cross for metal, a branching tree for wood, a six-armed flake for ice, a forked bolt for thunder). Each layer turns against the other.
   - While you gather, the circle opens in front of your hand and widens and spins faster as it fills. When you let go, it flares and two or three more open one after another along the technique's path.
   - Dashes, shields and guardians open a circle on the ground under you. Fields are laid down by a circle drawn under them, which follows them while you steer.
   - Charging Q stacks circles in the sky and widens one at your feet.
   - Every great technique lays a great circle over the valley where it falls: 11 to 26 metres across, with another in the sky for the falling sun and for Chaos.
 - **Great techniques reshape the valley.** Each heavenly root's Q, and the five-phase root's, works at the scale of the whole valley rather than one fight:
-  - **Metal, Heaven-Splitting Sword Qi:** a blade of light seventy metres long falls along your aim and cuts a trench through the ground; walls, halls and trees it crosses are split in two along the line.
-  - **Wood, Jianmu, the Sky-Ladder Tree:** a thirty-metre world tree bursts from the ground, heaving the earth into root ridges, sending out vines that bind, making the meadow bloom, and healing and shielding you; it sinks back after 22 seconds.
-  - **Water, Coiling Dragon Waterspout:** a waterspout follows your aim for eight seconds, tearing up to 260 pieces of buildings loose and carrying them round and up, then flings them all outward.
-  - **Fire, Great Sun Descends:** a small sun forms high over the target and falls, leaving a deep crater, a burning field, lava and a column of smoke.
-  - **Earth, Mountain-Moving Art:** the ground under the target, and everything standing on it, is torn out as a mesa, lifted into the sky and thrown to wherever you aim, where it lands as a hill.
-  - **Five-phase, Return to Primordial Chaos:** the sky dims, five cracks of the five phases split the ground, everything within 36 metres is lifted into a vortex and drawn into a core, which then bursts.
+  - **Metal, World-Severing Cleave** (*Curse Arts*, after *Jujutsu Kaisen*): a seam of white opens, and a blade of light seventy metres long falls along your aim and cuts a trench through the ground; walls, halls and trees it crosses are split in two along the line.
+  - **Wood, Spell of the Blooming World-Tree** (*Mage's Way*, after *Frieren*'s flower-field spell): a thirty-metre world tree bursts from the ground, heaving the earth into root ridges, sending out vines that bind, making the meadow bloom, and healing and shielding you; it sinks back after 22 seconds.
+  - **Water, Storm Dragon's Waterspout** (*Monster Lord's Arts*, after *Slime*'s storm dragon): a waterspout follows your aim for eight seconds, tearing up to 260 pieces of buildings loose and carrying them round and up, then flings them all outward.
+  - **Fire, Super-Tier: Falling Sun** (*Tiered Rites*, after *Overlord*): a rite is drawn across the sky and a small sun forms high over the target and falls, leaving a deep crater, a burning field, lava and a column of smoke.
+  - **Earth, Gravity Lift: Floating Hill** (*Monster Lord's Arts*, gravity magic): gravity turns over and the ground under the target, and everything standing on it, is torn out as a mesa, lifted into the sky and thrown to wherever you aim, where it lands as a hill.
+  - **Five-element, Gluttonous Devouring of the Valley** (*Monster Lord's Arts*, after *Slime*'s gluttony): a maw opens, the sky dims, five cracks of the five phases split the ground, everything within 36 metres is lifted into a vortex and drawn into a core, which then bursts.
   - They always land at least 13 to 26 metres out, so a tree or wall in your line of aim does not bring them down on you.
-- **Secret Arts (秘术), keys 1 to 6.** Six techniques every root can use, coloured by your phases. Each is our own cultivation take on a kind of magic found across fantasy stories, not a copy of any one series:
-  - **1 · Hundred-Circle Volley (百阵齐射):** nine circles open in a fan behind you and each fires a piercing ray at your aim, one after another.
-  - **2 · Phase-Dragon Exhalation (龙息):** for two seconds you breathe a torrent of your first phase along your aim and steer it as you look: fire, a water jet, a gale of blades, spores or sand. It stops at whatever it meets.
-  - **3 · Talisman Codex (符典):** a book opens at your shoulder; twelve paper talismans fly out, stick to beasts (or the ground round the target) and go off in a chain.
-  - **4 · Heaven-Swallowing Gourd (吞天葫芦):** a gourd draws in rubble, trees, roofs and beasts ahead of you for two seconds, shrinking everything into its mouth, then spits all of it out where you aim.
-  - **5 · Heavenly Tribulation (天劫):** storm cloud and three great circles gather over the target and the sky darkens; nine bolts of tribulation fall on the beasts beneath, then a pillar of light.
-  - **6 · Cave-Heaven Unfolding (洞天展开):** a dome of your own small world seals the ground 18 metres round you for ten seconds. Inside, its sky turns the colour of your phases, beasts are slowed, and each second every one of them is struck and marked with all your phases at once, while you recover qi and health.
+- **Secret Arts, keys 1 to 6.** Six techniques every root can use, coloured by your elements, one from each school and so one from each anime:
+  - **1 · Hundred-Circle Barrage** (*Mage's Way*, *Frieren*): nine circles open in a fan behind you and each fires a piercing ray at your aim, one after another.
+  - **2 · Slayer's Breath** (*Guild Magic*, *Fairy Tail*): for two seconds you roar a torrent of your first phase along your aim and steer it as you look: fire, a water jet, a gale of blades, spores or sand. It stops at whatever it meets.
+  - **3 · Grimoire of Chained Runes** (*Grimoire Pages*, *Black Clover*): your grimoire opens at your shoulder; twelve rune pages fly out, stick to beasts (or the ground round the target) and go off in a chain.
+  - **4 · Glutton's Maw** (*Monster Lord's Arts*, *Slime*): a black orb of hunger ringed with teeth draws in rubble, trees, roofs and beasts ahead of you for two seconds, shrinking everything into its mouth, then spits all of it out where you aim.
+  - **5 · Super-Tier: Ninefold Judgement** (*Tiered Rites*, *Overlord*): storm cloud and three great rites gather over the target and the sky darkens; nine bolts of judgement fall on the beasts beneath, then a pillar of light.
+  - **6 · Realm of My Own** (*Curse Arts*, *Jujutsu Kaisen*): a dome of your own realm seals the ground 18 metres round you for ten seconds. Inside, its sky turns the colour of your phases, beasts are slowed, and each second every one of them is struck and marked with all your phases at once, while you recover qi and health.
 - Controls: mouse to look, WASD to move, **Space** to jump (twice for a double jump), **Shift** to dash, **E F C X** (and **Z**) for your spells, **1 to 6** for the Secret Arts, **V** for first person, **R** to mend the valley (everything broken flies back and the ground smooths, like the destruction played backwards), **G** to cycle graphics quality (High, Medium, Low; it also steps down on its own if the frame rate drops), **Tab** or **Esc** for the root screen.
 - **The valley is destructible.** Halls, the pagoda, the gate, houses, walls, lanterns and trees are built from pieces that break off, topple when what holds them up is gone, and fly as rubble that hurts beasts. Big blasts leave craters.
 - **The valley reacts to the elements.** Fire sets the grass alight, and the blaze spreads and chars timber. Water puts it out and frosts the grass. Wood grows burnt ground back and makes the meadow bloom. Burning grass hurts you unless Fire is one of your roots.
+- **Every technique is anime magic now.** The single and dual roots' own techniques, which used to be plain cultivation arts, each belong to a school and name its anime on the root screen, like everything else: Metal is a *Knight of a Hundred Blades* who requips swords; Fire is a *Flame Slayer* with a third-tier Fireball; Wood is a *Mage of the Flower Field*; Water a *Rain Mage*; Earth a *Lord of the Floating Hills*. All 242 abilities and the six Secret Arts have a school.
 - **Heavenly roots** (one phase) and **dual roots** have hand-built kits. Generating pairs (相生) restore qi on reactions; overcoming pairs (相克) hit harder. **Triple and quad roots** each have three techniques of their own, drawn from the six schools: Burning Blade throws Cinder Leaf-Blades, rings itself with Smouldering Swords and fells a forest with Forest-Felling Pyre; Steel and Steam alternates Quench Needles, lays a Steam Veil and calls down the Thousand-Fold Tempering; the Four Symbols without the Yellow Dragon fire Twin Spirit Bolts, take the Storm Step and raise the Storm Without a Centre. The five-phase root keeps Primordial Chaos.
 - Hits leave an element **mark**. A hit of another phase on a marked enemy sets off one of ten **reactions** (Wildfire, Magma, Ore Vein, Frost Edge, Bloom, Steam Burst, Felling, Uproot, Mudslide, Molten). Every pair of phases reacts in exactly one direction, so multi-root kits react with themselves.
 - Fewer roots are purer: potency runs from ×1.5 (heavenly) down to ×0.9 (five-phase).
@@ -122,11 +125,11 @@ A second, separate game lives in `cultivation/`: a third-person cultivation sand
 | --- | --- | --- | --- |
 | ![Meteors falling among horned ogres](cultivation/screenshots/spell-meteors.jpg) | ![Swords of light falling around the ogres](cultivation/screenshots/spell-swords.jpg) | ![A great burning stone landing on the path](cultivation/screenshots/spell-molten-star.jpg) | ![Ogres caught in Wildfire, with the five spell slots below](cultivation/screenshots/spell-blade-storm.jpg) |
 
-| 1 · Hundred-Circle Volley | 2 · Phase-Dragon Exhalation | 3 · Talisman Codex |
+| 1 · Hundred-Circle Barrage | 2 · Slayer's Breath | 3 · Grimoire of Chained Runes |
 | --- | --- | --- |
 | ![Nine circles in a fan firing rays at the target](cultivation/screenshots/art-volley.jpg) | ![A torrent of fire breathed along the path](cultivation/screenshots/art-breath.jpg) | ![A book at the shoulder and talismans flying out](cultivation/screenshots/art-codex.jpg) |
 
-| 4 · Heaven-Swallowing Gourd | 5 · Heavenly Tribulation | 6 · Cave-Heaven Unfolding |
+| 4 · Glutton's Maw | 5 · Super-Tier: Ninefold Judgement | 6 · Realm of My Own |
 | --- | --- | --- |
 | ![A gourd drawing rubble into its mouth](cultivation/screenshots/art-gourd.jpg) | ![Lightning falling from a storm cloud over the gate](cultivation/screenshots/art-tribulation.jpg) | ![Inside a dome of a fiery sky ringed with light, the field ablaze](cultivation/screenshots/art-realm.jpg) |
 
@@ -144,7 +147,7 @@ A second, separate game lives in `cultivation/`: a third-person cultivation sand
 | `cultivation/src/roots.js` | The 31 roots, tiers and passives (no Three.js) |
 | `cultivation/src/kits.js` | Every technique, written against the combat `api` (no Three.js) |
 | `cultivation/src/world.js` | Terrain and craters, the grass field and its fire, frost and growth, the valley's buildings as breakable pieces with support and debris physics; terrain sculpting, cutting pieces in two, and the mend |
-| `cultivation/src/great.js` | The valley-scale great techniques: sword qi, world tree, waterspout, falling sun, mesa and Primordial Chaos |
+| `cultivation/src/great.js` | The valley-scale great techniques: world cut, world tree, waterspout, falling sun, floating hill and the devouring |
 | `cultivation/src/spells.js` | The six schools and the 125 spells of the spellbooks, each in one root's book only, and how each book is put together (no Three.js) |
 | `cultivation/src/arts.js` | The six Secret Arts on keys 1 to 6: the volley, the breath, the talisman codex, the gourd, the tribulation and the cave-heaven |
 | `cultivation/src/schoolfx.js` | The realistic effects (lights lent to blasts, scorch and frost marks, physical ice crystals, forking lightning, storm clouds, glaciers, snow, gusts, the dust tornado) and the look of the six schools: each school's casting signature and the effects of its signature techniques (realm domes, Blue, Red and Violet, black lightning, water lenses, steel web, star-gates, written words, the grimoire, the stone hand and more) |
