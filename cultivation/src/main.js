@@ -4,7 +4,8 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { Particles, Smoke, Transients, GEO, hdr } from './vfx.js';
+import { Particles, Smoke, Streaks, Transients, GEO, hdr } from './vfx.js';
+import { HazePass } from './realism.js';
 import { createPlayer, setPlayerRoots, updatePlayerVisuals, createEnemy, updateEnemy, ARENA_RADIUS } from './actors.js';
 import { World, WATER, SUN_DIR, FOG_COLOR, skyMaterial } from './world.js';
 import { Combat } from './combat.js';
@@ -39,6 +40,8 @@ class Game {
     // Multisampled HDR target so edges stay smooth through the post-processing.
     this.composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: 4 }));
     this.composer.addPass(new RenderPass(scene, this.camera));
+    // Hot air and blasts bend the light behind them, before the glow is added.
+    this.haze = new HazePass(this.camera); this.composer.addPass(this.haze);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.45, 0.45, 1.0);
     this.composer.addPass(this.bloom); this.composer.addPass(new OutputPass());
 
@@ -55,6 +58,9 @@ class Game {
     this.world = new World(scene, renderer);
     this.particles = new Particles(scene); this.transients = new Transients(scene); this.smoke = this.particles.smoke = new Smoke(scene);
     this.particles.ground = this.transients.ground = (x, z) => this.world.floorAt(x, z);
+    // Sparks streak and bounce; flames shimmer the air; smoke is lit by the sun and soft against the ground.
+    this.particles.streaks = new Streaks(scene); this.particles.streaks.ground = this.smoke.ground = this.particles.ground;
+    this.particles.haze = this.transients.haze = this.haze; this.smoke.mat.uniforms.uSun.value.copy(SUN_DIR);
     this.chan = new ChannelFX(scene, this.particles, (x, z) => this.world.floorAt(x, z)); this.circles = new Circles(scene, (x, z) => this.world.floorAt(x, z)); this.holds = { primary: null, secondary: null };
     this.player = createPlayer(scene);
     this.enemies = [];
@@ -520,7 +526,7 @@ class Game {
     this.player.channel = this.channelPose();
     updatePlayerVisuals(this.player, t, this.paused ? 0 : dt);
     this.drawChannel(t, this.paused ? 0 : dt);
-    this.particles.update(this.paused ? 0 : dt); this.transients.update(this.paused ? 0 : dt); this.circles.update(this.paused ? 0 : dt);
+    this.particles.update(this.paused ? 0 : dt); this.transients.update(this.paused ? 0 : dt); this.circles.update(this.paused ? 0 : dt); this.haze.update(this.paused ? 0 : dt);
     this.shakeAmt = Math.max(0, this.shakeAmt - dt * 2.5);
     const sh = this.shakeAmt * this.shakeAmt * 0.5;
     this.camera.position.copy(this.camPos).add(V.set((Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh));
@@ -555,6 +561,7 @@ class Game {
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
     this.particles.mat.uniforms.uScale.value = h * this.renderer.getPixelRatio() / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)));
     this.smoke.mat.uniforms.uScale.value = this.particles.mat.uniforms.uScale.value;
+    this.haze.mat.uniforms.uScale.value = this.particles.mat.uniforms.uScale.value * this.haze.scale;
   }
 }
 

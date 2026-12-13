@@ -68,7 +68,8 @@ export class Particles {
     const g = new THREE.BufferGeometry();
     this.pos = new Float32Array(max * 3); this.col = new Float32Array(max * 3);
     this.size = new Float32Array(max); this.alpha = new Float32Array(max); this.kind = new Float32Array(max); this.rot = new Float32Array(max); this.spin = new Float32Array(max);
-    this.vel = new Float32Array(max * 3); this.life = new Float32Array(max); this.maxLife = new Float32Array(max);
+    this.vel = new Float32Array(max * 3); this.life = new Float32Array(max); this.maxLife = new Float32Array(max); this.age = new Float32Array(max); this.gy = new Float32Array(max);
+    this.streaks = null; this.haze = null; this.ground = null;
     this.grav = new Float32Array(max); this.drag = new Float32Array(max); this.s0 = new Float32Array(max); this.s1 = new Float32Array(max);
     g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('color', new THREE.BufferAttribute(this.col, 3).setUsage(THREE.DynamicDrawUsage));
@@ -76,23 +77,33 @@ export class Particles {
     g.setAttribute('alpha', new THREE.BufferAttribute(this.alpha, 1).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('kind', new THREE.BufferAttribute(this.kind, 1).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('rot', new THREE.BufferAttribute(this.rot, 1).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('age', new THREE.BufferAttribute(this.age, 1).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('gy', new THREE.BufferAttribute(this.gy, 1).setUsage(THREE.DynamicDrawUsage));
     this.geo = g;
     this.mat = new THREE.ShaderMaterial({
-      uniforms: { uScale: { value: 600 }, uMap: { value: particleAtlas() } },
-      vertexShader: `attribute float size; attribute float alpha; attribute vec3 color; attribute float kind; attribute float rot;
-        varying vec3 vColor; varying float vAlpha; varying float vKind; varying float vRot; uniform float uScale;
-        void main(){ vColor = color; vAlpha = alpha; vKind = kind; vRot = rot; vec4 mv = modelViewMatrix * vec4(position,1.0);
+      uniforms: { uScale: { value: 600 }, uMap: { value: particleAtlas() }, uTime: { value: 0 } },
+      vertexShader: `attribute float size; attribute float alpha; attribute vec3 color; attribute float kind; attribute float rot; attribute float age; attribute float gy;
+        varying vec3 vColor; varying float vAlpha; varying float vKind; varying float vRot; varying float vAge; varying float vY; varying float vGy; varying float vSize; uniform float uScale;
+        void main(){ vColor = color; vAlpha = alpha; vKind = kind; vRot = rot; vAge = age; vY = position.y; vGy = gy; vSize = size; vec4 mv = modelViewMatrix * vec4(position,1.0);
           gl_PointSize = size * uScale / -mv.z * (kind > 0.5 && kind < 1.5 ? 1.35 : 1.0); gl_Position = projectionMatrix * mv; }`,
-      fragmentShader: `varying vec3 vColor; varying float vAlpha; varying float vKind; varying float vRot; uniform sampler2D uMap;
+      fragmentShader: `varying vec3 vColor; varying float vAlpha; varying float vKind; varying float vRot; varying float vAge; varying float vY; varying float vGy; varying float vSize; uniform sampler2D uMap; uniform float uTime;
         ${ATLAS_UV}
         void main(){
           vec4 t = texture2D(uMap, atlasUv(gl_PointCoord, vRot, vKind));
-          float a = t.a * vAlpha; if (a < 0.003) discard;
+          float a = t.a * vAlpha;
           float flame = step(0.5, vKind) * step(vKind, 1.5);
-          // Flames run from the colour at their tips to white-yellow at the root; glows and sparks keep their colour.
+          // Soft where they meet the ground, instead of a hard line cut through the sprite.
+          float fy = vY + (0.5 - gl_PointCoord.y) * vSize * 1.2;
+          a *= mix(smoothstep(vGy - 0.02, vGy + 0.12 + vSize * 0.22, fy), 1.0, flame * 0.6);
+          if (a < 0.003) discard;
+          // Flames burn white-yellow when young and cool as they rise: through their own colour to a deep, dim ember.
           float spark = step(2.5, vKind);
           vec3 c = vColor * mix(mix(1.7, 2.2, spark), 0.55 + 0.9 * t.r, flame);
-          c = mix(c, vec3(1.0, 0.8, 0.48) * 1.9, flame * 0.75 * smoothstep(0.55, 1.0, t.r));
+          c = mix(c, vec3(1.0, 0.8, 0.48) * 1.9, flame * 0.75 * smoothstep(0.55, 1.0, t.r) * (1.0 - smoothstep(0.15, 0.6, vAge)));
+          vec3 cool = vColor * vColor * 1.3;
+          c = mix(c, cool, flame * smoothstep(0.35, 1.0, vAge));
+          // A flicker, different for every flame.
+          c *= 1.0 + flame * 0.18 * sin(uTime * 23.0 + vRot * 40.0);
           gl_FragColor = vec4(c, a * mix(1.0, 0.8, flame)); }`,
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     });
@@ -114,13 +125,18 @@ export class Particles {
       const fiery = (HSL.h < 0.14 || HSL.h > 0.96) && HSL.s > 0.9 && HSL.l > 0.3 && HSL.l < 0.75;
       kind = size < 0.22 ? KIND.spark : fiery ? KIND.flame : KIND.glow;
     }
+    // Sparks are drawn as streaks along their flight, and bounce where they land.
+    if (kind === KIND.spark && this.streaks) { this.streaks.emit(x, y, z, vx, vy, vz, color, size, life, grav, drag); return; }
+    // Flames make the air above them shimmer.
+    if (kind === KIND.flame && this.haze && size > 0.4 && Math.random() < 0.22) this.haze.heat(x, y + size * 0.6, z, size * 1.8, life * 1.6, 1);
     const i = this.cursor; this.cursor = (this.cursor + 1) % this.max;
     const i3 = i * 3;
     this.pos[i3] = x; this.pos[i3 + 1] = y; this.pos[i3 + 2] = z;
     this.vel[i3] = vx; this.vel[i3 + 1] = vy; this.vel[i3 + 2] = vz;
     this.col[i3] = tmpColor.r; this.col[i3 + 1] = tmpColor.g; this.col[i3 + 2] = tmpColor.b;
     this.life[i] = life; this.maxLife[i] = life; this.grav[i] = grav; this.drag[i] = drag;
-    this.s0[i] = size; this.s1[i] = sizeEnd; this.size[i] = size; this.alpha[i] = 1; this.kind[i] = kind;
+    this.s0[i] = size; this.s1[i] = sizeEnd; this.size[i] = size; this.alpha[i] = 1; this.kind[i] = kind; this.age[i] = 0;
+    this.gy[i] = this.ground ? this.ground(x, z) : -1e4;
     // Flames lick upward with a little sway; everything else turns as it goes.
     this.rot[i] = kind === KIND.flame ? (Math.random() - 0.5) * 0.7 : Math.random() * 6.28; this.spin[i] = (Math.random() - 0.5) * (kind === KIND.flame ? 1.5 : 3);
   }
@@ -146,19 +162,25 @@ export class Particles {
     }
   }
   update(dt) {
-    const { pos, vel, life, maxLife, grav, drag, size, s0, s1, alpha, rot, spin } = this;
+    const { pos, vel, life, maxLife, grav, drag, size, s0, s1, alpha, rot, spin, age, kind, col } = this;
+    this.mat.uniforms.uTime.value += dt; let smokes = 0;
     for (let i = 0; i < this.max; i++) {
       if (life[i] <= 0) { if (alpha[i] !== 0) alpha[i] = 0; continue; }
       life[i] -= dt;
+      // A big flame of fire's colours leaves a puff of smoke, still glowing from below, where it burns out.
+      if (life[i] <= 0 && kind[i] === KIND.flame && s0[i] > 0.5 && this.smoke && smokes < 6 && col[i * 3] > col[i * 3 + 1] && col[i * 3] > col[i * 3 + 2] * 1.6 && Math.random() < 0.4) {
+        smokes++; const i3 = i * 3, g = 0.16 + Math.random() * 0.1;
+        this.smoke.emit(pos[i3], pos[i3 + 1], pos[i3 + 2], vel[i3] * 0.3, 0.8 + Math.random(), vel[i3 + 2] * 0.3, tmpColor.setRGB(g, g * 0.92, g * 0.86).getHex(), s0[i] * 1.3, 1.6 + Math.random() * 1.4, s0[i] * 0.9, 0.7, 1.2, 1);
+      }
       const i3 = i * 3, k = Math.max(0, 1 - drag[i] * dt);
       vel[i3] *= k; vel[i3 + 1] = vel[i3 + 1] * k + grav[i] * dt; vel[i3 + 2] *= k;
       pos[i3] += vel[i3] * dt; pos[i3 + 1] += vel[i3 + 1] * dt; pos[i3 + 2] += vel[i3 + 2] * dt;
       rot[i] += spin[i] * dt;
       const t = Math.max(0, life[i] / maxLife[i]);
-      size[i] = s1[i] + (s0[i] - s1[i]) * t; alpha[i] = Math.min(1, t * 2.2);
+      size[i] = s1[i] + (s0[i] - s1[i]) * t; alpha[i] = Math.min(1, t * 2.2); age[i] = 1 - t;
     }
-    for (const n of ['position', 'color', 'size', 'alpha', 'kind', 'rot']) this.geo.attributes[n].needsUpdate = true;
-    this.smoke?.update(dt);
+    for (const n of ['position', 'color', 'size', 'alpha', 'kind', 'rot', 'age', 'gy']) this.geo.attributes[n].needsUpdate = true;
+    this.smoke?.update(dt); this.streaks?.update(dt);
   }
 }
 const HSL = {};
@@ -172,28 +194,44 @@ export class Smoke {
     this.pos = new Float32Array(max * 3); this.vel = new Float32Array(max * 3); this.col = new Float32Array(max * 3);
     this.size = new Float32Array(max); this.alpha = new Float32Array(max); this.life = new Float32Array(max); this.max0 = new Float32Array(max); this.grow = new Float32Array(max);
     this.rot = new Float32Array(max); this.spin = new Float32Array(max); this.buoy = new Float32Array(max); this.drag = new Float32Array(max);
+    this.warm = new Float32Array(max); this.gy = new Float32Array(max); this.ground = null;
     g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('color', new THREE.BufferAttribute(this.col, 3).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('size', new THREE.BufferAttribute(this.size, 1).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('alpha', new THREE.BufferAttribute(this.alpha, 1).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('rot', new THREE.BufferAttribute(this.rot, 1).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('warm', new THREE.BufferAttribute(this.warm, 1).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('gy', new THREE.BufferAttribute(this.gy, 1).setUsage(THREE.DynamicDrawUsage));
     this.mat = new THREE.ShaderMaterial({
-      uniforms: { uScale: { value: 600 }, uMap: { value: particleAtlas() } },
-      vertexShader: `attribute float size; attribute float alpha; attribute vec3 color; attribute float rot; varying vec3 vC; varying float vA; varying float vRot; uniform float uScale;
-        void main(){ vC = color; vA = alpha; vRot = rot; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = size * uScale / -mv.z; gl_Position = projectionMatrix * mv; }`,
-      fragmentShader: `varying vec3 vC; varying float vA; varying float vRot; uniform sampler2D uMap;
+      uniforms: { uScale: { value: 600 }, uMap: { value: particleAtlas() }, uSun: { value: new THREE.Vector3(0.4, 0.8, 0.3) } },
+      vertexShader: `attribute float size; attribute float alpha; attribute vec3 color; attribute float rot; attribute float warm; attribute float gy;
+        varying vec3 vC; varying float vA; varying float vRot; varying float vWarm; varying float vY; varying float vGy; varying float vSize; varying vec2 vSun; uniform float uScale; uniform vec3 uSun;
+        void main(){ vC = color; vA = alpha; vRot = rot; vWarm = warm; vY = position.y; vGy = gy; vSize = size; vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          vec3 s = mat3(viewMatrix) * uSun; vSun = normalize(vec2(s.x, -s.y) + 1e-4);
+          gl_PointSize = size * uScale / -mv.z; gl_Position = projectionMatrix * mv; }`,
+      fragmentShader: `varying vec3 vC; varying float vA; varying float vRot; varying float vWarm; varying float vY; varying float vGy; varying float vSize; varying vec2 vSun; uniform sampler2D uMap;
         ${ATLAS_UV}
-        void main(){ vec4 t = texture2D(uMap, atlasUv(gl_PointCoord, vRot, 2.0)); float a = t.a * vA; if (a < 0.004) discard;
-          // Lit from above: the tops of the billows catch the sky, their undersides are in shadow.
-          float lit = 0.55 + 0.6 * t.r + 0.25 * (0.5 - gl_PointCoord.y);
-          gl_FragColor = vec4(vC * lit, a); }`,
+        void main(){ vec4 t = texture2D(uMap, atlasUv(gl_PointCoord, vRot, 2.0)); float a = t.a * vA;
+          float fy = vY + (0.5 - gl_PointCoord.y) * vSize * 1.1;
+          a *= smoothstep(vGy - 0.05, vGy + 0.2 + vSize * 0.3, fy);
+          if (a < 0.004) discard;
+          // Lit by the sun: the side of the billow toward it catches the light, the far side and the underside are in
+          // shade, and thin edges let light through.
+          vec2 q = gl_PointCoord - 0.5;
+          float sun = clamp(0.5 + dot(q, vSun) * 1.6, 0.0, 1.0);
+          float lit = 0.42 + 0.55 * t.r * (0.6 + 0.6 * sun) + 0.2 * (0.5 - gl_PointCoord.y) + 0.25 * (1.0 - t.a);
+          vec3 c = vC * lit * vec3(1.02, 1.0, 0.97);
+          // Smoke over fire glows from inside while it is young.
+          c += vec3(1.0, 0.42, 0.12) * vWarm * (0.4 + 0.8 * gl_PointCoord.y) * 1.6;
+          gl_FragColor = vec4(c, a); }`,
       transparent: true, depthWrite: false,
     });
     this.points = new THREE.Points(g, this.mat); this.points.frustumCulled = false; this.points.renderOrder = 2; scene.add(this.points);
   }
   // buoy: upward acceleration (negative falls); drag: how quickly it slows.
-  emit(x, y, z, vx, vy, vz, color, size, life, grow = 2, buoy = 0.6, drag = 1.6) {
+  emit(x, y, z, vx, vy, vz, color, size, life, grow = 2, buoy = 0.6, drag = 1.6, warm = 0) {
     const i = this.i, i3 = i * 3; this.i = (this.i + 1) % this.max;
+    this.warm[i] = warm * 0.6; this.gy[i] = this.ground ? this.ground(x, z) : -1e4;
     this.pos[i3] = x; this.pos[i3 + 1] = y; this.pos[i3 + 2] = z; this.vel[i3] = vx; this.vel[i3 + 1] = vy; this.vel[i3 + 2] = vz;
     tmpColor.set(color); this.col[i3] = tmpColor.r; this.col[i3 + 1] = tmpColor.g; this.col[i3 + 2] = tmpColor.b;
     this.size[i] = size; this.life[i] = life; this.max0[i] = life; this.grow[i] = grow; this.buoy[i] = buoy; this.drag[i] = drag;
@@ -207,8 +245,64 @@ export class Smoke {
       this.pos[i3] += this.vel[i3] * dt; this.pos[i3 + 1] += this.vel[i3 + 1] * dt; this.pos[i3 + 2] += this.vel[i3 + 2] * dt;
       this.size[i] += this.grow[i] * dt; this.rot[i] += this.spin[i] * dt;
       this.alpha[i] = Math.min(1, k * 8) * (1 - k) ** 1.3 * 0.8;
+      if (this.warm[i] > 0) this.warm[i] = Math.max(0, this.warm[i] - dt * 0.9);
     }
-    const a = this.points.geometry.attributes; a.position.needsUpdate = a.size.needsUpdate = a.alpha.needsUpdate = a.color.needsUpdate = a.rot.needsUpdate = true;
+    const a = this.points.geometry.attributes; a.position.needsUpdate = a.size.needsUpdate = a.alpha.needsUpdate = a.color.needsUpdate = a.rot.needsUpdate = a.warm.needsUpdate = a.gy.needsUpdate = true;
+  }
+}
+
+// Sparks as real sparks: thin streaks drawn along their flight (the eye smears a fast hot point into a line), white-hot
+// at the head and cooling down the tail, falling under their weight and skipping off the ground where they land.
+export class Streaks {
+  constructor(scene, max = 4000) {
+    this.max = max; this.i = 0; this.ground = null;
+    const q = new THREE.InstancedBufferGeometry();
+    q.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 3)); q.setIndex([0, 1, 2, 0, 2, 3]);
+    this.pos = new Float32Array(max * 3); this.vel = new Float32Array(max * 3); this.col = new Float32Array(max * 3);
+    this.w = new Float32Array(max); this.alpha = new Float32Array(max); this.life = new Float32Array(max); this.max0 = new Float32Array(max);
+    this.grav = new Float32Array(max); this.drag = new Float32Array(max); this.gy = new Float32Array(max);
+    const ia = (arr, n) => new THREE.InstancedBufferAttribute(arr, n).setUsage(THREE.DynamicDrawUsage);
+    q.setAttribute('iPos', ia(this.pos, 3)); q.setAttribute('iVel', ia(this.vel, 3)); q.setAttribute('iCol', ia(this.col, 3)); q.setAttribute('iW', ia(this.w, 1)); q.setAttribute('iA', ia(this.alpha, 1));
+    q.instanceCount = max; this.geo = q;
+    this.mat = new THREE.ShaderMaterial({
+      vertexShader: `attribute vec3 iPos; attribute vec3 iVel; attribute vec3 iCol; attribute float iW; attribute float iA; varying vec3 vC; varying float vA; varying vec2 vQ;
+        void main(){ vC = iCol; vA = iA; vQ = position.xy;
+          if (iA <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+          vec3 head = (viewMatrix * vec4(iPos, 1.0)).xyz, tail = (viewMatrix * vec4(iPos - iVel * 0.045, 1.0)).xyz;
+          vec3 ax = head - tail; float L = length(ax); ax = L > 1e-4 ? ax / L : vec3(0.0, 1.0, 0.0);
+          // Never shorter than it is wide, so a spark at rest is still a round point.
+          tail = head - ax * max(L, iW * 2.0);
+          vec3 side = normalize(cross(ax, normalize(head))) * iW;
+          vec3 p = mix(tail - ax * iW, head + ax * iW, position.y) + side * position.x;
+          gl_Position = projectionMatrix * vec4(p, 1.0); }`,
+      fragmentShader: `varying vec3 vC; varying float vA; varying vec2 vQ;
+        void main(){ float across = 1.0 - vQ.x * vQ.x, along = smoothstep(0.0, 0.85, vQ.y) * (1.0 - smoothstep(0.92, 1.0, vQ.y) * 0.6);
+          float a = across * across * along * vA; if (a < 0.004) discard;
+          vec3 c = mix(vC * 1.8, vec3(1.0, 0.95, 0.85) * 3.0, smoothstep(0.55, 1.0, vQ.y) * across * vA);
+          gl_FragColor = vec4(c, a); }`,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    });
+    this.mesh = new THREE.Mesh(q, this.mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = 3; scene.add(this.mesh);
+  }
+  emit(x, y, z, vx, vy, vz, color, size = 0.15, life = 0.6, grav = 0, drag = 0) {
+    const i = this.i, i3 = i * 3; this.i = (this.i + 1) % this.max;
+    this.pos[i3] = x; this.pos[i3 + 1] = y; this.pos[i3 + 2] = z; this.vel[i3] = vx; this.vel[i3 + 1] = vy; this.vel[i3 + 2] = vz;
+    tmpColor.set(color); this.col[i3] = tmpColor.r; this.col[i3 + 1] = tmpColor.g; this.col[i3 + 2] = tmpColor.b;
+    this.w[i] = Math.min(0.09, Math.max(0.025, size * 0.28)); this.life[i] = this.max0[i] = life * 1.25; this.alpha[i] = 1;
+    this.grav[i] = grav; this.drag[i] = Math.min(drag, 2.5); this.gy[i] = this.ground ? this.ground(x, z) : -1e4;
+  }
+  update(dt) {
+    const { pos, vel, life, max0, alpha, grav, drag, gy } = this;
+    for (let i = 0; i < this.max; i++) {
+      if (life[i] <= 0) { if (alpha[i] !== 0) alpha[i] = 0; continue; }
+      life[i] -= dt; const i3 = i * 3, k = Math.exp(-drag[i] * dt);
+      vel[i3] *= k; vel[i3 + 1] = vel[i3 + 1] * k + grav[i] * dt; vel[i3 + 2] *= k;
+      pos[i3] += vel[i3] * dt; pos[i3 + 1] += vel[i3 + 1] * dt; pos[i3 + 2] += vel[i3 + 2] * dt;
+      // Skip off the ground, losing most of the speed.
+      if (pos[i3 + 1] < gy[i] + 0.03 && vel[i3 + 1] < 0) { pos[i3 + 1] = gy[i] + 0.03; vel[i3 + 1] *= -0.32; vel[i3] *= 0.55; vel[i3 + 2] *= 0.55; if (this.ground) gy[i] = this.ground(pos[i3], pos[i3 + 2]); }
+      const t = life[i] / max0[i]; alpha[i] = Math.min(1, t * 2.5) * (0.75 + 0.25 * Math.random());
+    }
+    const a = this.geo.attributes; a.iPos.needsUpdate = a.iVel.needsUpdate = a.iCol.needsUpdate = a.iW.needsUpdate = a.iA.needsUpdate = true;
   }
 }
 
@@ -349,6 +443,39 @@ export function flameMesh(geo, mat) { const m = new THREE.Mesh(geo, mat); m.onBe
 
 // Real-looking stuff for the things techniques throw: polished steel, water, ice, leaves.
 let REAL = null;
+// A four-pointed throwing star (or the great folding kind, with long swept blades), with a hole in the middle.
+const STAR = {};
+function starGeo(big) {
+  const k = big ? 'big' : 'small'; if (STAR[k]) return STAR[k];
+  const sh = new THREE.Shape(), n = 4;
+  for (let i = 0; i < n; i++) {
+    const a = i / n * Math.PI * 2, b = a + Math.PI / n;
+    const tip = [Math.cos(a), Math.sin(a)], inner = [Math.cos(b) * 0.26, Math.sin(b) * 0.26];
+    if (big) { const sw = a + 0.45; i === 0 ? sh.moveTo(tip[0], tip[1]) : sh.lineTo(tip[0], tip[1]); sh.quadraticCurveTo(Math.cos(sw) * 0.55, Math.sin(sw) * 0.55, inner[0], inner[1]); }
+    else { i === 0 ? sh.moveTo(tip[0], tip[1]) : sh.lineTo(tip[0], tip[1]); sh.lineTo(inner[0], inner[1]); }
+  }
+  sh.closePath(); const hole = new THREE.Path(); hole.absarc(0, 0, 0.09, 0, Math.PI * 2, true); sh.holes.push(hole);
+  return (STAR[k] = new THREE.ExtrudeGeometry(sh, { depth: 0.06, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.02, bevelSegments: 1 }).rotateX(-Math.PI / 2).translate(0, -0.03, 0));
+}
+// One swept blade of wind, a flat crescent.
+let BLADE = null;
+function bladeGeo() {
+  if (BLADE) return BLADE;
+  const sh = new THREE.Shape(); sh.moveTo(0.2, 0); sh.quadraticCurveTo(0.9, 0.15, 1.2, 0.6); sh.quadraticCurveTo(0.7, 0.3, 0.2, 0.12); sh.closePath();
+  return (BLADE = new THREE.ShapeGeometry(sh).rotateX(-Math.PI / 2));
+}
+let TORUS_G = null; const GEO_TORUS = () => (TORUS_G ??= new THREE.TorusGeometry(1, 0.06, 8, 40));
+// An explosive tag: a strip of paper with a red border and brushed strokes round a circle.
+let TAG = null;
+export function tagTexture() {
+  if (TAG) return TAG;
+  const W = 64, H = 192, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+  g.fillStyle = '#efe6cf'; g.fillRect(0, 0, W, H); g.strokeStyle = '#b02a20'; g.lineWidth = 4; g.strokeRect(4, 4, W - 8, H - 8);
+  g.strokeStyle = '#1a1410'; g.lineCap = 'round'; g.lineWidth = 6; g.beginPath(); g.arc(W / 2, H * 0.42, 15, 0, Math.PI * 2); g.stroke();
+  g.lineWidth = 5; for (let i = 0; i < 4; i++) { g.beginPath(); g.moveTo(W * 0.3 + i * 5, H * 0.6 + i * 14); g.quadraticCurveTo(W * 0.6, H * 0.62 + i * 14, W * 0.72 - i * 3, H * 0.66 + i * 14); g.stroke(); }
+  g.beginPath(); g.moveTo(W / 2, 18); g.lineTo(W / 2, H * 0.3); g.moveTo(W * 0.3, 34); g.lineTo(W * 0.7, 34); g.stroke();
+  TAG = new THREE.CanvasTexture(c); TAG.colorSpace = THREE.SRGBColorSpace; return TAG;
+}
 function realMats() {
   if (REAL) return REAL;
   REAL = {
@@ -358,6 +485,8 @@ function realMats() {
     water: new THREE.MeshPhysicalMaterial({ color: 0x9ad6ff, metalness: 0, roughness: 0.03, clearcoat: 1, clearcoatRoughness: 0.05, transparent: true, opacity: 0.78, envMapIntensity: 2.2, emissive: 0x1d5f9a, emissiveIntensity: 0.55 }),
     ice: new THREE.MeshPhysicalMaterial({ color: 0xd8f0ff, metalness: 0.05, roughness: 0.08, clearcoat: 1, transparent: true, opacity: 0.85, flatShading: true, envMapIntensity: 2, emissive: 0x3a8ad0, emissiveIntensity: 0.35 }),
     leaf: new THREE.MeshStandardMaterial({ color: 0x5cb04a, roughness: 0.55, side: THREE.DoubleSide, emissive: 0x2f8a3a, emissiveIntensity: 0.45 }),
+    blued: new THREE.MeshStandardMaterial({ color: 0x4a5058, metalness: 1, roughness: 0.28, envMapIntensity: 1.4 }),
+    clay: new THREE.MeshStandardMaterial({ color: 0xefe9dc, roughness: 0.92, flatShading: true }),
   };
   return REAL;
 }
@@ -402,6 +531,8 @@ export class Transients {
   shockwave(p, color, radius, life = 0.45, y = 0.08, peak = 1) {
     const m = new THREE.Mesh(G.ring, new THREE.MeshBasicMaterial({ color: hdr(color, 2.5), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
     m.position.set(p.x, y + this.ground(p.x, p.z), p.z);
+    // A blast of any size also pushes a ring of bent air out ahead of it.
+    if (this.haze && radius >= 1.8) this.haze.shock({ x: p.x, y: m.position.y, z: p.z }, radius * 1.1, Math.min(0.7, life * 1.2), Math.min(1.4, 0.5 + radius * 0.12), 1.2);
     return this.add(m, life, (k, o) => { const s = 0.3 + radius * (1 - (1 - k) ** 3); o.scale.set(s, 1, s); o.material.opacity = (1 - k) * peak; }, { dispose: true });
   }
   // Flat disc flash (an impact glow on the ground).
@@ -472,6 +603,57 @@ export function projectileMesh(style, color, size = 1) {
     case 'ember': core = add(G.sphere, glowMat(color, 3), 0.13, 0.13, 0.13); break;
     case 'rock': core = add(rockMats().geo, rockMats().stone, 0.9, 0.75, 0.85); core.castShadow = true; break;
     case 'lava': { core = add(rockMats().geo, rockMats().magma, 0.8, 0.7, 0.8); const f = flameMesh(G.fsphere, flameMaterial(0xffd080, 0xff6a1a, 0x501004, { opacity: 0.6, speed: 3.5 })); f.scale.set(0.62, 0.62, 0.8); f.position.z = -0.1; grp.add(f); break; }
+    // --- ninja tools and arts ---
+    case 'shuriken': case 'giantShuriken': {
+      // A throwing star of dark blued steel, lying flat and spinning; the great one folds out four long curved blades.
+      const big = style === 'giantShuriken', R = realMats(), spin = new THREE.Group(); grp.add(spin); spin.userData.spin = big ? 22 : 34;
+      const m = new THREE.Mesh(starGeo(big), R.blued); m.scale.setScalar(big ? 1.5 : 0.32); m.castShadow = true; spin.add(m);
+      const blur = new THREE.Mesh(G.disc, glowMat(0xcfd8e0, 0.5, big ? 0.12 : 0.1)); blur.scale.setScalar(big ? 1.45 : 0.3); spin.add(blur);
+      core = m; break;
+    }
+    case 'kunai': {
+      // A kunai: a leaf-shaped blade, a cord-wrapped grip, a ring, and a paper tag fluttering from the ring.
+      const R = realMats();
+      core = add(G.oct, R.blued, 0.07, 0.02, 0.3, 0.22); core.castShadow = true;
+      add(G.cyl, R.grip, 0.025, 0.2, 0.025, -0.05).rotation.x = Math.PI / 2;
+      const r = add(GEO_TORUS(), R.blued, 0.05, 0.05, 0.05, -0.19); r.rotation.y = Math.PI / 2;
+      const tag = add(G.plane, new THREE.MeshStandardMaterial({ map: tagTexture(), side: THREE.DoubleSide, roughness: 0.9 }), 0.045, 1, 0.13, -0.34); tag.userData.flutter = true;
+      break;
+    }
+    case 'windStar': {
+      // A whirring star of compressed wind: a bright core and four swept blades of moving air, spinning too fast to see.
+      const spin = new THREE.Group(); grp.add(spin); spin.userData.spin = 40;
+      spin.add(new THREE.Mesh(G.sphere, glowMat(0xeafcff, 2.2, 0.9))); spin.children[0].scale.setScalar(0.32);
+      for (let i = 0; i < 4; i++) { const b = new THREE.Mesh(bladeGeo(), glowMat(0xc4f2ff, 1.6, 0.5)); b.rotation.y = i * Math.PI / 2; spin.add(b); }
+      const disc = new THREE.Mesh(G.disc, glowMat(0xc4f2ff, 0.8, 0.18)); disc.scale.setScalar(1.3); spin.add(disc);
+      core = spin; break;
+    }
+    case 'clayBird': {
+      // A little bird of white clay with flapping wings.
+      const clay = realMats().clay;
+      core = add(G.sphere, clay, 0.16, 0.13, 0.3); core.castShadow = true;
+      add(G.sphere, clay, 0.09, 0.09, 0.09, 0.27, 0.07); add(G.cone || G.oct, clay, 0.03, 0.03, 0.08, 0.36, 0.07);
+      add(G.box, clay, 0.12, 0.02, 0.16, -0.3, 0.03);
+      for (const sd of [-1, 1]) { const piv = new THREE.Group(); piv.position.set(sd * 0.1, 0.05, 0); piv.userData.wing = sd; const w = new THREE.Mesh(G.box, clay); w.scale.set(0.42, 0.02, 0.2); w.position.x = sd * 0.21; piv.add(w); grp.add(piv); }
+      break;
+    }
+    case 'waterShark': {
+      // A shark of water, jaws first, its body clear and catching the light.
+      const W = realMats().water;
+      core = add(G.sphere, W, 0.42, 0.4, 1.2); core.castShadow = true;
+      add(G.oct, W, 0.05, 0.42, 0.3, -0.1, 0.42); add(G.oct, W, 0.05, 0.5, 0.3, -1.1, 0.1).rotation.x = -0.4;
+      for (const sd of [-1, 1]) add(G.oct, W, 0.4, 0.04, 0.22, 0.1, -0.15).position.x = sd * 0.4;
+      add(G.sphere, glowMat(color, 1.2, 0.25), 0.5, 0.48, 1.35);
+      break;
+    }
+    case 'beastOrb': {
+      // An orb so dense it is black, every colour wound round it at the rim.
+      core = add(G.sphere, new THREE.MeshStandardMaterial({ color: 0x030205, roughness: 0.2, metalness: 0.5, envMapIntensity: 0.8 }), 1.1, 1.1, 1.1);
+      const cols = [0xf3e2a6, 0x58e27a, 0x4fb6ff, 0xff6a2b, 0xd8a157];
+      cols.forEach((c, i) => { const r = add(GEO_TORUS(), glowMat(c, 1.3, 0.4), 1.18 + i * 0.03, 1.25 + i * 0.05, 1.25 + i * 0.05); r.rotation.set(i * 0.7, i * 1.3, 0); r.userData.spinAxis = i; });
+      add(G.sphere, glowMat(0x7a4aff, 0.8, 0.1, THREE.BackSide), 1.35, 1.35, 1.35);
+      break;
+    }
     case 'shard': core = add(G.oct, color === 0xf3e2a6 ? realMats().steel : realMats().ice, 0.12, 0.12, 0.5); add(G.oct, glowMat(color, 1.6, 0.3), 0.16, 0.16, 0.58); break;
     case 'seed': core = add(G.sphere, glowMat(color, 1.8), 0.22, 0.2, 0.28); break;
     case 'hound': {
@@ -514,11 +696,16 @@ export function strikeMesh(style, color) {
   const grp = new THREE.Group();
   const add = (geo, mat, sx, sy, sz, y = 0) => { const m = new THREE.Mesh(geo, mat); m.scale.set(sx, sy, sz); m.position.y = y; m.castShadow = !mat.transparent; grp.add(m); return m; };
   switch (style) {
-    case 'iceSword': case 'sword':
-      add(G.box, glowMat(color, 2.2), 0.7, 7, 0.18, 3.5); add(G.oct, glowMat(color, 2.2), 0.35, 1.2, 0.09, -0.4);
-      add(G.box, glowMat(color, 1.2), 2.6, 0.35, 0.4, 7.2); add(G.box, glowMat(0x445566, 1), 0.3, 1.6, 0.3, 8.2); break;
+    case 'iceSword': case 'sword': {
+      // A great sword of real steel (or clear ice), point down; only a thin line of qi runs along its edges.
+      const R = realMats(), blade = style === 'iceSword' ? R.ice : R.steel;
+      const b = add(G.box, blade, 0.7, 7, 0.12, 3.5); b.castShadow = true; add(G.oct, blade, 0.35, 1.2, 0.06, -0.4);
+      add(G.box, glowMat(color, 1.4, 0.35), 0.78, 7.1, 0.04, 3.5);
+      add(G.box, style === 'iceSword' ? R.ice : R.gold, 2.6, 0.35, 0.4, 7.2).castShadow = true; add(G.box, style === 'iceSword' ? R.ice : R.grip, 0.3, 1.6, 0.3, 8.2);
+      if (style === 'sword') add(G.sphere, R.gold, 0.32, 0.32, 0.32, 9.1);
+      break; }
     case 'moltenSword': add(G.box, glowMat(color, 2.4), 0.18, 1.9, 0.05, 0.95); add(G.box, glowMat(color, 1.2), 0.6, 0.09, 0.1, 1.95); break;
-    case 'meteor': { add(rockMats().geo, rockMats().magma, 3.6, 3.2, 3.4); const f = flameMesh(G.fsphere, flameMaterial(0xffe0a0, 0xff6a1a, 0x701808, { opacity: 0.75, speed: 3, scale: 1.4 })); f.scale.set(2.5, 3.2, 2.5); f.position.y = 0.6; grp.add(f); break; }
+    case 'meteor': { add(rockMats().geo, rockMats().magma, 3.6, 3.2, 3.4); const f = flameMesh(G.fsphere, flameMaterial(0xffe0a0, 0xff6a1a, 0x701808, { opacity: 0.35, speed: 3, scale: 1.4 })); f.scale.set(1.6, 2.6, 1.6); f.position.y = 1.2; grp.add(f); break; } // the rock leads, burning glowing-cracked; the flame streams back above it
     case 'pillar': add(rockMats().column, rockMats().stone, 0.75, 5, 0.75, 2.5); add(rockMats().geo, rockMats().stone, 1.7, 0.9, 1.6, 5.0); add(G.cyl, glowMat(color, 1.6, 0.6), 0.8, 0.12, 0.8, 1.6); break;
     case 'orbFall': add(G.sphere, glowMat(color, 2.6), 0.8, 0.8, 0.8); break;
     default: add(G.sphere, glowMat(color, 2), 1, 1, 1);

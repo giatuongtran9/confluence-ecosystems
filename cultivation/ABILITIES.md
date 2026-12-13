@@ -1,6 +1,6 @@
 # Abilities and their anime references
 
-Generated from the game's code: the six Secret Arts, then every root's techniques (LMB, RMB, Q) and spells (E F C X Z), with the school it belongs to and the anime that school grew from. Names, characters and looks are original; the anime are inspiration only.
+Generated from the game's code: the seven Secret Arts, then every root's techniques (LMB, RMB, Q) and spells (E F C X Z), with the school it belongs to and the anime that school grew from. Names, characters and looks are original; the anime are inspiration only.
 
 | School | Grew from |
 |---|---|
@@ -9,9 +9,10 @@ Generated from the game's code: the six Secret Arts, then every root's technique
 | 魔典页 Grimoire Pages | *Black Clover* |
 | 魔王术 Monster Lord's Arts | *That Time I Got Reincarnated as a Slime* |
 | 位阶 Tiered Rites | *Overlord* |
+| 忍道 Ninja Way | *Naruto* |
 | 咒法 Curse Arts | *Jujutsu Kaisen* |
 
-## Secret Arts (keys 1 to 6, every root)
+## Secret Arts (keys 1 to 7, every root)
 
 | Key | Ability | School | Anime reference |
 |---|---|---|---|
@@ -21,6 +22,7 @@ Generated from the game's code: the six Secret Arts, then every root's technique
 | 4 | Glutton's Maw | Monster Lord's Arts | *That Time I Got Reincarnated as a Slime* |
 | 5 | Super-Tier: Ninefold Judgement | Tiered Rites | *Overlord* |
 | 6 | Realm of My Own | Curse Arts | *Jujutsu Kaisen* |
+| 7 | Army of Shadow Doubles | Ninja Way | *Naruto* |
 
 ## Variant roots (异灵根)
 
@@ -32,7 +34,7 @@ Generated from the game's code: the six Secret Arts, then every root's technique
 | RMB | Moulded Ice Barricade | Guild Magic · Moulding | *Fairy Tail* |
 | Q | Eternal Winter Descends | Tiered Rites · Super-Tier | *Overlord* |
 | E | Breath of the Frozen Calm | Curse Arts · Frost Breath | *Jujutsu Kaisen* |
-| F | Moulded Thousand Lances | Guild Magic · Moulding | *Fairy Tail* |
+| F | Dome of Ice Mirrors | Ninja Way · Ice Mirrors | *Naruto* |
 | C | Page of the Ice Coffin | Grimoire Pages · Seal | *Black Clover* |
 | X | Glacier Fang | Monster Lord's Arts · Glacier Fang | *That Time I Got Reincarnated as a Slime* |
 | Z | Rite of the Frozen Hour | Tiered Rites · Time Halt | *Overlord* |
@@ -46,7 +48,7 @@ Generated from the game's code: the six Secret Arts, then every root's technique
 | Q | Heaven-Scouring Tempest | Monster Lord's Arts · Storm | *That Time I Got Reincarnated as a Slime* |
 | E | Sky Slayer's Roar | Guild Magic · Slayer | *Fairy Tail* |
 | F | Page of the Spirit Storm | Grimoire Pages · Wind Spirit | *Black Clover* |
-| C | Vacuum Blades | Monster Lord's Arts · Vacuum Blades | *That Time I Got Reincarnated as a Slime* |
+| C | Spinning Wind Star | Ninja Way · Wind Star | *Naruto* |
 | X | Rite of the Cyclone Wall | Tiered Rites · Cyclone Wall | *Overlord* |
 | Z | Thousand Winds | Mage's Way · Weather | *Frieren* |
 
@@ -58,7 +60,7 @@ Generated from the game's code: the six Secret Arts, then every root's technique
 | RMB | Thunder God's Step | Guild Magic · Lightning Body | *Fairy Tail* |
 | Q | Nine Heavens Tribulation | Tiered Rites · Super-Tier | *Overlord* |
 | E | Thunder Slayer's Roar | Guild Magic · Slayer | *Fairy Tail* |
-| F | Page of the Thunder Gauntlets | Grimoire Pages · Thunder Gauntlets | *Black Clover* |
+| F | Crackling Hand Thrust | Ninja Way · Lightning Hand | *Naruto* |
 | C | Rite of the Thunder Dragon | Tiered Rites · Summoning | *Overlord* |
 | X | Storm of Spears | Monster Lord's Arts · Storm | *That Time I Got Reincarnated as a Slime* |
 | Z | Charge and Discharge | Curse Arts · Charge | *Jujutsu Kaisen* |
@@ -73,7 +75,7 @@ Generated from the game's code: the six Secret Arts, then every root's technique
 | RMB | Requip: Winged Blade Armour | Guild Magic · Requip | *Fairy Tail* |
 | Q | World-Severing Cleave | Curse Arts · World Cut | *Jujutsu Kaisen* |
 | E | Ten Thousand Swords Fall | Guild Magic · Requip | *Fairy Tail* |
-| F | Sword Wheel | Grimoire Pages · Creation | *Black Clover* |
+| F | Shuriken Storm | Ninja Way · Shuriken | *Naruto* |
 | C | Open Shrine of Ten Thousand Cuts | Curse Arts · Realm · Open Shrine | *Jujutsu Kaisen* |
 | X | Severing of Space | Tiered Rites · Space Cut | *Overlord* |
 
@@ -85,7 +87,7 @@ Generated from the game's code: the six Secret Arts, then every root's technique
 | RMB | Page of Binding Thorns | Grimoire Pages · Plant Binding | *Black Clover* |
 | Q | Spell of the Blooming World-Tree | Mage's Way · Flower Field | *Frieren* |
 | E | Grove of Renewal | Mage's Way · Flower Field | *Frieren* |
-| F | Strangling Roots | Grimoire Pages · Creation | *Black Clover* |
+| F | Birth of a Living Forest | Ninja Way · Living Wood | *Naruto* |
 | C | Budding Curse | Curse Arts · Cursed Buds | *Jujutsu Kaisen* |
 | X | Key of the Archer Star | Guild Magic · Star Key | *Fairy Tail* |
 
@@ -96,7 +98,7 @@ Generated from the game's code: the six Secret Arts, then every root's technique
 | LMB | Water Bullet | Monster Lord's Arts · Water Bullet | *That Time I Got Reincarnated as a Slime* |
 | RMB | Wave of the Rain Mage | Guild Magic · Rain Body | *Fairy Tail* |
 | Q | Storm Dragon's Waterspout | Monster Lord's Arts · Storm Dragon | *That Time I Got Reincarnated as a Slime* |
-| E | Maelstrom | Monster Lord's Arts · Swallowing | *That Time I Got Reincarnated as a Slime* |
+| E | Water Dragon Torrent | Ninja Way · Water Dragon | *Naruto* |
 | F | Frost Nova | Tiered Rites · Time Halt | *Overlord* |
 | C | Water Prison | Guild Magic · Water Prison | *Fairy Tail* |
 | X | Piercing Stream | Curse Arts · Compressed Stream | *Jujutsu Kaisen* |
@@ -108,7 +110,7 @@ Generated from the game's code: the six Secret Arts, then every root's technique
 | LMB | Third-Tier Fireball | Tiered Rites · Third Tier | *Overlord* |
 | RMB | Flame Slayer's Comet Charge | Guild Magic · Slayer | *Fairy Tail* |
 | Q | Super-Tier: Falling Sun | Tiered Rites · Super-Tier | *Overlord* |
-| E | Fire Lotus | Mage's Way · Hellfire | *Frieren* |
+| E | Great Fire Breath | Ninja Way · Fire Breath | *Naruto* |
 | F | Meteor Shower | Tiered Rites · Meteor Fall | *Overlord* |
 | C | Dome of Black Flame | Monster Lord's Arts · Black Flame Dome | *That Time I Got Reincarnated as a Slime* |
 | X | Opening Flame Arrow | Curse Arts · Flame Arrow | *Jujutsu Kaisen* |
@@ -121,7 +123,7 @@ Generated from the game's code: the six Secret Arts, then every root's technique
 | RMB | Rock-Iron Body | Guild Magic · Earth Armour | *Fairy Tail* |
 | Q | Gravity Lift: Floating Hill | Monster Lord's Arts · Gravity | *That Time I Got Reincarnated as a Slime* |
 | E | Earthquake | Guild Magic · Slayer | *Fairy Tail* |
-| F | Sand Burial | Monster Lord's Arts · Gravity | *That Time I Got Reincarnated as a Slime* |
+| F | Desert Wave Burial | Ninja Way · Sand Gourd | *Naruto* |
 | C | Page of the Titan's Hand | Grimoire Pages · Creation | *Black Clover* |
 | X | Super-Tier Rite: Falling Peak | Tiered Rites · Super-Tier | *Overlord* |
 
@@ -134,7 +136,7 @@ Generated from the game's code: the six Secret Arts, then every root's technique
 | LMB | Iron Slayer's Shards | Guild Magic · Slayer | *Fairy Tail* |
 | RMB | Golden Ward | Mage's Way · Defensive Ward | *Frieren* |
 | Q | Fifth-Tier Iron Stakes | Tiered Rites · Wall of Stakes | *Overlord* |
-| E | Iron Avalanche | Grimoire Pages · Creation | *Black Clover* |
+| E | Iron Sand Rain | Ninja Way · Iron Sand | *Naruto* |
 | F | Bell-Toll Quake | Curse Arts · Echo Fist | *Jujutsu Kaisen* |
 | C | Ore-Vein Rays | Mage's Way · Piercing Ray | *Frieren* |
 | X | Grasp of the Iron Heart | Tiered Rites · Heart Grasp | *Overlord* |
@@ -147,7 +149,7 @@ Generated from the game's code: the six Secret Arts, then every root's technique
 | RMB | Molten Shrapnel | Monster Lord's Arts · Shrapnel | *That Time I Got Reincarnated as a Slime* |
 | Q | Tenth-Tier Rain of Molten Swords | Tiered Rites · Sword Rain | *Overlord* |
 | E | Forge Hammer | Guild Magic · Requip | *Fairy Tail* |
-| F | Molten Wheels | Grimoire Pages · Creation | *Black Clover* |
+| F | Exploding-Tag Kunai | Ninja Way · Explosive Tags | *Naruto* |
 | C | White-Hot Needle Rays | Mage's Way · Piercing Ray | *Frieren* |
 | X | Black Spark of the Forge | Curse Arts · Black Spark | *Jujutsu Kaisen* |
 
@@ -160,7 +162,7 @@ Generated from the game's code: the six Secret Arts, then every root's technique
 | Q | Ninth-Tier Glacial Sword | Tiered Rites · Ninth Tier | *Overlord* |
 | E | Icicle Sword Rain | Guild Magic · Moulding | *Fairy Tail* |
 | F | Mirror-Lake Ward | Mage's Way · Ward | *Frieren* |
-| C | Water-Blade Sweep | Monster Lord's Arts · Water Blade | *That Time I Got Reincarnated as a Slime* |
+| C | Hidden in the Mist | Ninja Way · Hidden Mist | *Naruto* |
 | X | Realm of the Mirror Blades | Curse Arts · Realm · Planted Blades | *Jujutsu Kaisen* |
 
 ### 金 Metal + 木 Wood: Blade and Thorn
@@ -170,7 +172,7 @@ Generated from the game's code: the six Secret Arts, then every root's technique
 | LMB | Page of Razor Leaves | Grimoire Pages · Plant Blades | *Black Clover* |
 | RMB | Moulded Bamboo Spears | Guild Magic · Moulding | *Fairy Tail* |
 | Q | Whirlwind of Falling Blades | Mage's Way · Whirlwind | *Frieren* |
-| E | Leaf-Blade Whirl | Grimoire Pages · Wind Spirit | *Black Clover* |
+| E | Leaf Whirlwind Kick | Ninja Way · Body Arts | *Naruto* |
 | F | Bamboo Cage | Tiered Rites · Wall of Stakes | *Overlord* |
 | C | Mantis Soul Take-Over | Guild Magic · Take-Over | *Fairy Tail* |
 | X | Web of Steel Thread | Monster Lord's Arts · Steel Thread | *That Time I Got Reincarnated as a Slime* |
@@ -182,7 +184,7 @@ Generated from the game's code: the six Secret Arts, then every root's technique
 | LMB | Cursed Seed Pod | Curse Arts · Cursed Buds | *Jujutsu Kaisen* |
 | RMB | Cursed Flower Snare | Curse Arts · Flower Field | *Jujutsu Kaisen* |
 | Q | Page of the World Tree | Grimoire Pages · Creation | *Black Clover* |
-| E | Camphor Guardian | Tiered Rites · Summoning | *Overlord* |
+| E | Thousand Wooden Hands | Ninja Way · Living Wood | *Naruto* |
 | F | Root Quake | Grimoire Pages · Seal | *Black Clover* |
 | C | Gaze of the Old Oak | Mage's Way · Binding Gaze | *Frieren* |
 | X | Moss Swallow | Monster Lord's Arts · Swallowing | *That Time I Got Reincarnated as a Slime* |
@@ -195,7 +197,7 @@ Generated from the game's code: the six Secret Arts, then every root's technique
 | RMB | Seeded Blast Mines | Tiered Rites · Blast Mines | *Overlord* |
 | Q | Grove of Burning Treants | Monster Lord's Arts · Fire Treants | *That Time I Got Reincarnated as a Slime* |
 | E | Burning Thorns | Curse Arts · Ember Swarm | *Jujutsu Kaisen* |
-| F | Prairie Fire | Tiered Rites · Hellflame Seed | *Overlord* |
+| F | Scattered Fire Blossoms | Ninja Way · Fire Breath | *Naruto* |
 | C | Wildfire Slayer Wings | Guild Magic · Slayer | *Fairy Tail* |
 | X | Smouldering Spore Breath | Monster Lord's Arts · Poison Breath | *That Time I Got Reincarnated as a Slime* |
 
@@ -207,7 +209,7 @@ Generated from the game's code: the six Secret Arts, then every root's technique
 | RMB | Healing Rain of the Rain Mage | Guild Magic · Rain Body | *Fairy Tail* |
 | Q | Page of the Green Tide | Grimoire Pages · Plant Binding | *Black Clover* |
 | E | Lotus Pond | Mage's Way · Flower Field | *Frieren* |
-| F | Willow Lash | Monster Lord's Arts · Steel Thread | *That Time I Got Reincarnated as a Slime* |
+| F | Water Doubles | Ninja Way · Doubles | *Naruto* |
 | C | Rite of the Rain Spirit | Tiered Rites · Summoning | *Overlord* |
 | X | Realm of the Endless Shore | Curse Arts · Realm · Endless Shore | *Jujutsu Kaisen* |
 
@@ -219,7 +221,7 @@ Generated from the game's code: the six Secret Arts, then every root's technique
 | RMB | Page of the Sucking Swamp | Grimoire Pages · Trap Runes | *Black Clover* |
 | Q | Seventh-Tier Mudslide | Tiered Rites · Landslide | *Overlord* |
 | E | Quicksand Vortex | Monster Lord's Arts · Gravity | *That Time I Got Reincarnated as a Slime* |
-| F | Mud Fists | Guild Magic · Moulding | *Fairy Tail* |
+| F | Mud Dragon Volley | Ninja Way · Earth Dragon | *Naruto* |
 | C | Layered Clay Ward | Mage's Way · Ward | *Frieren* |
 | X | Mud-Swap Clap | Curse Arts · Swap | *Jujutsu Kaisen* |
 
@@ -228,7 +230,7 @@ Generated from the game's code: the six Secret Arts, then every root's technique
 | Key | Ability | School · form | Anime reference |
 |---|---|---|---|
 | LMB | Twin Spiral Orbs | Mage's Way · Twin Elements | *Frieren* |
-| RMB | Boiling Geyser | Monster Lord's Arts · Geyser | *That Time I Got Reincarnated as a Slime* |
+| RMB | Steam-Armoured Rush | Ninja Way · Steam Armour | *Naruto* |
 | Q | Vortex of Fire and Water | Curse Arts · Attraction | *Jujutsu Kaisen* |
 | E | Steam Cannon | Curse Arts · Repulsion | *Jujutsu Kaisen* |
 | F | Boiling Rain | Mage's Way · Weather | *Frieren* |
@@ -243,7 +245,7 @@ Generated from the game's code: the six Secret Arts, then every root's technique
 | RMB | Earth-Splitting Eruption | Curse Arts · Volcano | *Jujutsu Kaisen* |
 | Q | Rite of the Fire Mountain | Tiered Rites · Summoning | *Overlord* |
 | E | Molten Star | Guild Magic · Heavenly Body | *Fairy Tail* |
-| F | Lava Fissure | Tiered Rites · Blast Mine | *Overlord* |
+| F | Spat Lava Globs | Ninja Way · Lava Spit | *Naruto* |
 | C | Page of the Magma Spears | Grimoire Pages · Creation | *Black Clover* |
 | X | Realm Inside the Iron Mountain | Curse Arts · Realm · Iron Mountain | *Jujutsu Kaisen* |
 
@@ -257,7 +259,7 @@ Generated from the game's code: the six Secret Arts, then every root's technique
 | RMB | Bellows Blast | Mage's Way · Whirlwind | *Frieren* |
 | Q | Casting of Ten Thousand Blades | Grimoire Pages · Creation | *Black Clover* |
 | E | Furnace Mountain | Curse Arts · Disaster Flames | *Jujutsu Kaisen* |
-| F | Boulder Toss | Guild Magic · Take-Over | *Fairy Tail* |
+| F | Exploding Clay Birds | Ninja Way · Clay Art | *Naruto* |
 | C | Slag-Ray Barrage | Mage's Way · Sky Arrows | *Frieren* |
 | X | Black Iron Lightning | Monster Lord's Arts · Black Lightning | *That Time I Got Reincarnated as a Slime* |
 
@@ -269,7 +271,7 @@ Generated from the game's code: the six Secret Arts, then every root's technique
 | RMB | Cold-Spring Geysers | Grimoire Pages · Trap Runes | *Black Clover* |
 | Q | Ice-Vein Mountain | Tiered Rites · Time Halt | *Overlord* |
 | E | Spring of Blades | Grimoire Pages · Creation | *Black Clover* |
-| F | Ice Lance Volley | Guild Magic · Moulding | *Fairy Tail* |
+| F | Hexagonal Crystal Prison | Ninja Way · Crystal | *Naruto* |
 | C | Rite of the Frozen Vault | Tiered Rites · Super-Tier | *Overlord* |
 | X | Point of Blue Pull | Curse Arts · Attraction | *Jujutsu Kaisen* |
 
@@ -280,7 +282,7 @@ Generated from the game's code: the six Secret Arts, then every root's technique
 | LMB | Quench Needles | Mage's Way · Piercing Ray | *Frieren* |
 | RMB | Steam Veil | Monster Lord's Arts · Poison Breath | *That Time I Got Reincarnated as a Slime* |
 | Q | Thousand-Fold Tempering | Guild Magic · Requip | *Fairy Tail* |
-| E | Quenching Strike | Guild Magic · Requip | *Fairy Tail* |
+| E | Spiralling Sphere | Ninja Way · Spiralling Sphere | *Naruto* |
 | F | Armour-Breaking Lance | Mage's Way · Piercing Ray | *Frieren* |
 | C | Page of the Tempering Chains | Grimoire Pages · Seal | *Black Clover* |
 | X | Violet of Pull and Push | Curse Arts · Violet Mass | *Jujutsu Kaisen* |
@@ -293,7 +295,7 @@ Generated from the game's code: the six Secret Arts, then every root's technique
 | RMB | Rootspike Rows | Grimoire Pages · Creation | *Black Clover* |
 | Q | Iron Forest Rising | Tiered Rites · Wall of Stakes | *Overlord* |
 | E | Iron-Root Prison | Grimoire Pages · Seal | *Black Clover* |
-| F | Thorn Spiral | Tiered Rites · Negative Burst | *Overlord* |
+| F | Forest of Ivory Spikes | Ninja Way · Bone Forest | *Naruto* |
 | C | Seven Iron Stars | Guild Magic · Heavenly Body | *Fairy Tail* |
 | X | Seven-Three Strike | Curse Arts · Seven-Three | *Jujutsu Kaisen* |
 
@@ -307,7 +309,7 @@ Generated from the game's code: the six Secret Arts, then every root's technique
 | E | Burning Blade Storm | Monster Lord's Arts · Storm | *That Time I Got Reincarnated as a Slime* |
 | F | Flame Serpent | Guild Magic · Slayer | *Fairy Tail* |
 | C | Page of the Qi-Severing Blade | Grimoire Pages · Qi-Severing Blade | *Black Clover* |
-| X | Thrice-Strengthened Blast Mines | Tiered Rites · Blast Mine | *Overlord* |
+| X | Burning Wire Snare | Ninja Way · Wire Fire | *Naruto* |
 
 ### 金 Metal + 木 Wood + 水 Water: Dew Bamboo
 
@@ -317,7 +319,7 @@ Generated from the game's code: the six Secret Arts, then every root's technique
 | RMB | Misty Grove | Mage's Way · Weather | *Frieren* |
 | Q | Ten-Mile Bamboo Sea | Tiered Rites · Super-Tier | *Overlord* |
 | E | Dew-Bamboo Sword Forest | Grimoire Pages · Creation | *Black Clover* |
-| F | Crescent Sword Qi | Curse Arts · Dismantling Cut | *Jujutsu Kaisen* |
+| F | Five Water Sharks | Ninja Way · Water Shark | *Naruto* |
 | C | Dewdrop Prism Rays | Mage's Way · Piercing Ray | *Frieren* |
 | X | Requip: Dew-Steel Armour | Guild Magic · Requip | *Fairy Tail* |
 
@@ -329,7 +331,7 @@ Generated from the game's code: the six Secret Arts, then every root's technique
 | RMB | Kiln Wall | Grimoire Pages · Creation | *Black Clover* |
 | Q | Ash Into Forest | Tiered Rites · Super-Tier | *Overlord* |
 | E | Ashen Rebirth | Tiered Rites · Super-Tier | *Overlord* |
-| F | Seed Rain | Grimoire Pages · Trap Runes | *Black Clover* |
+| F | Summoning: Mountain Salamander | Ninja Way · Summoning | *Naruto* |
 | C | Cinder Ox Take-Over | Guild Magic · Take-Over | *Fairy Tail* |
 | X | Realm of the Ash Garden | Curse Arts · Realm · Flower Garden | *Jujutsu Kaisen* |
 
@@ -341,7 +343,7 @@ Generated from the game's code: the six Secret Arts, then every root's technique
 | RMB | Reedbed Snare | Monster Lord's Arts · Steel Thread | *That Time I Got Reincarnated as a Slime* |
 | Q | Delta of Ten Thousand Roots | Tiered Rites · Black Hole | *Overlord* |
 | E | Drowned Forest | Tiered Rites · Summoning | *Overlord* |
-| F | Threefold Tide | Curse Arts · Shadow Beast | *Jujutsu Kaisen* |
+| F | Great Waterfall | Ninja Way · Water Wall | *Naruto* |
 | C | Page of the Reed Wall | Grimoire Pages · Creation | *Black Clover* |
 | X | Reed-Tossing Whirlwind | Mage's Way · Whirlwind | *Frieren* |
 
@@ -353,7 +355,7 @@ Generated from the game's code: the six Secret Arts, then every root's technique
 | RMB | Monsoon Front | Mage's Way · Weather | *Frieren* |
 | Q | Season of Fire and Flood | Monster Lord's Arts · Storm | *That Time I Got Reincarnated as a Slime* |
 | E | Monsoon Blaze | Mage's Way · Weather | *Frieren* |
-| F | Phoenix Feathers | Grimoire Pages · Wind Spirit | *Black Clover* |
+| F | Storm of Paper Butterflies | Ninja Way · Paper | *Naruto* |
 | C | Numbing Mist Breath | Monster Lord's Arts · Poison Breath | *That Time I Got Reincarnated as a Slime* |
 | X | Written Words: Burn, Drown, Grow | Guild Magic · Script | *Fairy Tail* |
 
@@ -365,7 +367,7 @@ Generated from the game's code: the six Secret Arts, then every root's technique
 | RMB | Scalding Faults | Curse Arts · Disaster Flames | *Jujutsu Kaisen* |
 | Q | Primeval Hot Spring | Tiered Rites · Super-Tier | *Overlord* |
 | E | Boiling Mire Pit | Tiered Rites · Black Hole | *Overlord* |
-| F | Stone Spire Row | Grimoire Pages · Creation | *Black Clover* |
+| F | Melting Mist | Ninja Way · Boil Mist | *Naruto* |
 | C | Obsidian Ward | Mage's Way · Ward | *Frieren* |
 | X | Weight of the Sunken Mire | Monster Lord's Arts · Gravity | *That Time I Got Reincarnated as a Slime* |
 
@@ -376,7 +378,7 @@ Generated from the game's code: the six Secret Arts, then every root's technique
 | Key | Ability | School · form | Anime reference |
 |---|---|---|---|
 | LMB | Siege Bolt | Grimoire Pages · Creation | *Black Clover* |
-| RMB | Forge-Sea Tide | Guild Magic · Slayer | *Fairy Tail* |
+| RMB | Barrage of Shadow Doubles | Ninja Way · Shadow Doubles | *Naruto* |
 | Q | Molten Sea Rising | Tiered Rites · Meteor Fall | *Overlord* |
 | E | Descent of the White Tiger, Vermilion Bird and Black Tortoise | Tiered Rites · Summoning | *Overlord* |
 | F | Four Lances of Light | Mage's Way · Piercing Ray | *Frieren* |
@@ -388,7 +390,7 @@ Generated from the game's code: the six Secret Arts, then every root's technique
 | Key | Ability | School · form | Anime reference |
 |---|---|---|---|
 | LMB | Ember-Iron Pellets | Mage's Way · Piercing Ray | *Frieren* |
-| RMB | Pyre Rampart | Mage's Way · Ward | *Frieren* |
+| RMB | Peacock of Burning Fists | Ninja Way · Inner Gates | *Naruto* |
 | Q | Burning Iron Forest | Tiered Rites · Summoning | *Overlord* |
 | E | Descent of the Azure Dragon, White Tiger and Vermilion Bird | Tiered Rites · Summoning | *Overlord* |
 | F | Three Echoing Fists | Curse Arts · Echo Fist | *Jujutsu Kaisen* |
@@ -400,7 +402,7 @@ Generated from the game's code: the six Secret Arts, then every root's technique
 | Key | Ability | School · form | Anime reference |
 |---|---|---|---|
 | LMB | Shattering Frost Seed | Curse Arts · Nail Resonance | *Jujutsu Kaisen* |
-| RMB | Cold Garden Cage | Grimoire Pages · Seal | *Black Clover* |
+| RMB | Four-Post Sealing Wall | Ninja Way · Barrier Seal | *Naruto* |
 | Q | Great Glacier Garden | Tiered Rites · Super-Tier | *Overlord* |
 | E | Descent of the Black Tortoise, Azure Dragon and White Tiger | Tiered Rites · Summoning | *Overlord* |
 | F | Light That Spares Kin | Guild Magic · Judgement Light | *Fairy Tail* |
@@ -412,7 +414,7 @@ Generated from the game's code: the six Secret Arts, then every root's technique
 | Key | Ability | School · form | Anime reference |
 |---|---|---|---|
 | LMB | Twin Spirit Bolts | Guild Magic · Star Key | *Fairy Tail* |
-| RMB | Storm Step | Monster Lord's Arts · Storm | *That Time I Got Reincarnated as a Slime* |
+| RMB | Marked-Kunai Flash | Ninja Way · Space-Time Mark | *Naruto* |
 | Q | Storm Without a Centre | Monster Lord's Arts · Storm | *That Time I Got Reincarnated as a Slime* |
 | E | Descent of the Vermilion Bird, Black Tortoise, Azure Dragon and White Tiger | Tiered Rites · Summoning | *Overlord* |
 | F | Roar of Four Slayers | Guild Magic · Slayer | *Fairy Tail* |
@@ -424,7 +426,7 @@ Generated from the game's code: the six Secret Arts, then every root's technique
 | Key | Ability | School · form | Anime reference |
 |---|---|---|---|
 | LMB | Season Seeds | Mage's Way · Flower Field | *Frieren* |
-| RMB | Spore Meadow | Monster Lord's Arts · Poison Breath | *That Time I Got Reincarnated as a Slime* |
+| RMB | Nature-Energy Kata | Ninja Way · Sage Arts | *Naruto* |
 | Q | Primordial Flood | Curse Arts · Shadow Beast | *Jujutsu Kaisen* |
 | E | Descent of the Vermilion Bird, Black Tortoise and Azure Dragon | Tiered Rites · Summoning | *Overlord* |
 | F | Gaping Earth | Monster Lord's Arts · Swallowing | *That Time I Got Reincarnated as a Slime* |
@@ -441,7 +443,7 @@ Generated from the game's code: the six Secret Arts, then every root's technique
 | RMB | Rite of the Five-Element Wheel | Tiered Rites · Elemental Circle | *Overlord* |
 | Q | Gluttonous Devouring of the Valley | Monster Lord's Arts · Swallowing | *That Time I Got Reincarnated as a Slime* |
 | E | Rain of a Thousand Light Arrows | Mage's Way · Sky Arrows | *Frieren* |
-| F | Page of the Five Weapons | Grimoire Pages · Creation | *Black Clover* |
+| F | Beast's Black Orb | Ninja Way · Beast Orb | *Naruto* |
 | C | Five-Phase Disintegration | Monster Lord's Arts · Disintegration | *That Time I Got Reincarnated as a Slime* |
 | X | Five Star Gates | Guild Magic · Star Key | *Fairy Tail* |
 | Z | Realm of the Boundless Void | Curse Arts · Realm · Boundless Void | *Jujutsu Kaisen* |
@@ -450,9 +452,10 @@ Generated from the game's code: the six Secret Arts, then every root's technique
 
 242 abilities.
 
-- Fairy Tail: 45
-- Overlord: 44
-- Black Clover: 44
-- Frieren: 39
-- Jujutsu Kaisen: 35
-- That Time I Got Reincarnated as a Slime: 35
+- Fairy Tail: 39
+- Overlord: 39
+- Frieren: 37
+- Naruto: 34
+- Jujutsu Kaisen: 33
+- Black Clover: 33
+- That Time I Got Reincarnated as a Slime: 27

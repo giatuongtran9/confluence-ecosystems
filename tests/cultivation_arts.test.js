@@ -1,13 +1,13 @@
-// The Secret Arts: six techniques on keys 1-6, open to every root.
+// The Secret Arts: seven techniques on keys 1-7, open to every root.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ARTS, Arts, artCd } from '../cultivation/src/arts.js';
 
-test('six secret arts on keys 1 to 6, each with its own cooldown key', () => {
-  assert.equal(ARTS.length, 6);
-  assert.deepEqual(ARTS.map(a => a.key), ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6']);
-  assert.deepEqual(ARTS.map(a => a.n), ['1', '2', '3', '4', '5', '6']);
-  assert.equal(new Set(ARTS.map(a => artCd(a.id))).size, 6);
+test('seven secret arts on keys 1 to 7, each with its own cooldown key', () => {
+  assert.equal(ARTS.length, 7);
+  assert.deepEqual(ARTS.map(a => a.key), ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7']);
+  assert.deepEqual(ARTS.map(a => a.n), ['1', '2', '3', '4', '5', '6', '7']);
+  assert.equal(new Set(ARTS.map(a => artCd(a.id))).size, 7);
 });
 
 test('every art has a name, glyphs, a description, a cooldown, a qi cost and an implementation', () => {

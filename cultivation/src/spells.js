@@ -2,7 +2,7 @@
 // exactly one of the 31 roots' books, so no two roots share a single spell.
 //
 // 55 come from the libraries below (PHASE, PAIR and the triple and quad SIGNATURES); the other 70 (NEW) are written
-// for one root each. Every spell belongs to one of six SCHOOLS, ways of casting that each grew from the magic of a
+// for one root each. Every spell belongs to one of seven SCHOOLS, ways of casting that each grew from the magic of a
 // different story, retold in qi and the five phases. See spellbookFor for how a book is put together.
 //
 // Like kits.js, spells only speak through the combat `api`, so this file is free of Three.js and testable in Node.
@@ -224,6 +224,8 @@ export const SCHOOLS = {
     note: 'The magic of monsters who became lords: sunlight focused through lenses of water, black lightning, domes of black flame, water blades, steel thread, shadow steps, storms, gravity, poison breath, disintegration and swallowing.' },
   rite:     { cn: '位阶',   name: 'Tiered Rites', anime: 'Overlord',
     note: 'Spells counted in tiers: hearts grasped from afar, space itself cut, time halted, servants called up, mines, walls of stakes, black holes, meteors and super-tier rites drawn across the whole sky.' },
+  ninja:    { cn: '忍道',   name: 'Ninja Way', anime: 'Naruto',
+    note: 'Arts of chakra shaped by hand seals: doubles that appear in a puff of smoke, a spiralling sphere driven in by hand, breaths of fire, water dragons and sharks, sand that buries, iron sand, mirrors of ice, crystal prisons, living wood, clay that explodes, paper that burns, sealing walls, summoned beasts, inner gates and a black orb of every colour.' },
   cursed:   { cn: '咒法',   name: 'Curse Arts', anime: 'Jujutsu Kaisen',
     note: 'Techniques of cursed qi: sealed realms, each with its own rule; a point that pulls, a point that pushes and the violet mass where they meet; cuts, flame arrows, the black spark, echoing fists, shadow beasts, cursed buds, swaps and the seven-three strike.' },
 };

@@ -1,4 +1,4 @@
-// Secret Arts: six techniques any root can use, on keys 1-6, coloured by their roots. Each is one school's signature
+// Secret Arts: seven techniques any root can use, on keys 1-7, coloured by their roots. Each is one school's signature
 // magic, from one of the anime the schools grew from:
 //   1 Hundred-Circle Barrage (Mage's Way, Frieren): a fan of circles opens behind you, each firing a piercing ray.
 //   2 Slayer's Breath (Guild Magic, Fairy Tail): a torrent of your first element roared out along your aim, steered.
@@ -7,6 +7,8 @@
 //   5 Super-Tier: Ninefold Judgement (Tiered Rites, Overlord): storm and rites gather, nine bolts fall, then light.
 //   6 Realm of My Own (Curse Arts, Jujutsu Kaisen): you seal the ground round you in a realm of your own, where every
 //     beast inside is slowed, marked with all your elements and struck every second.
+//   7 Army of Shadow Doubles (Ninja Way, Naruto): a dozen doubles of you burst out of smoke, run the beasts down and
+//     beat them, each with a blow of one of your phases, then vanish.
 import * as THREE from 'three';
 import { ELEMENTS } from './elements.js';
 import { hdr, glowMat, flameMaterial, flameMesh, NOISE_GLSL } from './vfx.js';
@@ -19,6 +21,7 @@ export const ARTS = [
   { id: 'gourd', key: 'Digit4', n: '4', cn: '暴食', name: "Glutton's Maw", school: 'monster', anime: 'That Time I Got Reincarnated as a Slime', cd: 15, qi: 35, desc: 'A black orb of hunger opens over your shoulder and swallows rubble and beasts for two seconds, then spits everything it swallowed where you aim.' },
   { id: 'tribulation', key: 'Digit5', n: '5', cn: '審判', name: 'Super-Tier: Ninefold Judgement', school: 'rite', anime: 'Overlord', cd: 26, qi: 60, desc: 'A super-tier rite: storm and three great rites gather over the target, nine bolts of judgement fall on it, then a pillar of light.' },
   { id: 'realm', key: 'Digit6', n: '6', cn: '領域', name: 'Realm of My Own', school: 'cursed', anime: 'Jujutsu Kaisen', cd: 32, qi: 70, desc: 'Seal the ground around you in a dome of your own realm for ten seconds: every beast inside is slowed, marked with all your elements and struck each second.' },
+  { id: 'army', key: 'Digit7', n: '7', cn: '千影', name: 'Army of Shadow Doubles', school: 'ninja', anime: 'Naruto', cd: 18, qi: 45, desc: 'Cross your fingers in a seal and a dozen doubles of you burst out of smoke round you. Each runs down a beast, beats it three times with a blow of one of your phases, and vanishes in smoke.' },
 ];
 export const artCd = id => `art_${id}`;
 
@@ -472,6 +475,21 @@ export class Arts {
   }
 
   // --- 6. Cave-Heaven Unfolding ------------------------------------------------------------------------------------
+  // 7: a dozen doubles, each sent at a beast (or out across the field if there are too few), three blows each.
+  armyStart(it) {
+    const sfx = this.g.schoolfx, p = this.g.player.pos, targets = this.C.nearestN({ x: p.x, z: p.z }, 30, 12), n = 12;
+    sfx?.sign('ninja', 'Shadow Doubles', { els: it.roots, big: 1.2 });
+    for (let i = 0; i < n; i++) {
+      const a = i / n * Math.PI * 2, from = new THREE.Vector3(p.x + Math.cos(a) * 2.2, p.y, p.z + Math.sin(a) * 2.2), e = targets.length ? targets[i % targets.length] : null;
+      const to = e ? new THREE.Vector3(e.pos.x + Math.cos(a) * 0.9, 0, e.pos.z + Math.sin(a) * 0.9) : new THREE.Vector3(p.x + Math.cos(a) * 9, 0, p.z + Math.sin(a) * 9);
+      to.y = this.gy(to.x, to.z); from.y = this.gy(from.x, from.z);
+      this.C.api.after(i * 0.04, () => sfx?.runAndStrike(from, to, 1.25, {}));
+      for (let k = 0; k < 3; k++) this.C.api.after(i * 0.04 + 0.35 + k * 0.18, api => api.explode({ pos: { x: to.x, z: to.z }, radius: 1.8, dmg: 16, kb: k === 2 ? 7 : 1, els: [it.roots[(i + k) % it.roots.length]], style: 'quiet' }));
+    }
+    this.g.shake(0.25);
+  }
+  armyUpdate(it) { return it.t < 2; }
+
   realmStart(it) {
     const g = this.g, P = g.player, c = it.c = new THREE.Vector3(P.pos.x, this.gy(P.pos.x, P.pos.z), P.pos.z);
     it.R = 18; it.dur = 10; it.tick = 0.4;

@@ -106,10 +106,10 @@ test('every root has its own spellbook on E, F, C, X (and Z for the five phases)
   assert.equal(new Set(books).size, 31, 'no two roots share a spellbook');
 });
 
-test('125 spells, each in exactly one book, and every spell belongs to one of the six schools', async () => {
+test('125 spells, each in exactly one book, and every spell belongs to one of the seven schools', async () => {
   const [, R, K] = await load(), S = await import('../cultivation/src/spells.js'), use = {};
   assert.deepEqual(S.SPELL_COUNTS, { phase: 20, pair: 20, triple: 10, new: 70, variant: 15 });
-  assert.equal(Object.keys(S.SCHOOLS).length, 6);
+  assert.equal(Object.keys(S.SCHOOLS).length, 7);
   for (const r of R.allRoots()) for (const s of K.kitFor(r).spells) {
     use[s.name] = (use[s.name] || 0) + 1;
     assert.ok(S.SCHOOLS[s.school] && s.form, `${s.name} has a school and a form`);
@@ -118,7 +118,7 @@ test('125 spells, each in exactly one book, and every spell belongs to one of th
   assert.equal(Math.max(...Object.values(use)), 1, 'no spell is in two books');
   // No book has two spells of the same school.
   for (const r of R.allRoots()) { const sc = K.kitFor(r).spells.map(s => s.school); assert.equal(new Set(sc).size, sc.length, r.join('+')); }
-  assert.deepEqual(K.kitFor(['fire']).spells.map(s => s.name), ['Fire Lotus', 'Meteor Shower', 'Dome of Black Flame', 'Opening Flame Arrow']);
+  assert.deepEqual(K.kitFor(['fire']).spells.map(s => s.name), ['Great Fire Breath', 'Meteor Shower', 'Dome of Black Flame', 'Opening Flame Arrow']);
   // Each school is many kinds of magic, not one: at least five forms each, and the curse arts seal many kinds of realm.
   const forms = {};
   for (const r of R.allRoots()) for (const s of [...K.kitFor(r).spells, ...K.kitFor(r).slots]) if (s.school) (forms[s.school] ||= new Set()).add(s.form);
@@ -205,4 +205,27 @@ test('no two of the 242 abilities look the same, and each has an effect of its o
     }
   }
   assert.equal(seen.size, 242);
+});
+
+test('the Ninja Way (Naruto) is a seventh school: one original ninja art in every one of the 34 roots, each with its own effects, and a seventh Secret Art', async () => {
+  const [, R, K] = await load(), S = await import('../cultivation/src/spells.js'), { SchoolFX } = await import('../cultivation/src/schoolfx.js');
+  const { NINJA } = await import('../cultivation/src/ninja.js');
+  assert.equal(S.SCHOOLS.ninja.anime, 'Naruto');
+  const forms = new Set(), names = new Set();
+  for (const r of [...R.allRoots(), ...R.variantRoots()]) {
+    const kit = K.kitFor(r), ninja = [...kit.slots, ...kit.spells].filter(s => s.school === 'ninja');
+    assert.equal(ninja.length, 1, `${r.join('+')} has one ninja art`);
+    const s = ninja[0], kinds = [], api = mockApi(); api.vfx = k => kinds.push(k);
+    s.cast(api, {});
+    assert.ok(kinds.length >= 1, `${s.name} draws its own look`);
+    for (const k of kinds) assert.equal(typeof SchoolFX.prototype[`fx_${k}`], 'function', `${s.name}: no effect '${k}'`);
+    forms.add(s.form); names.add(s.name);
+  }
+  assert.equal(names.size, 34); assert.equal(Object.keys(NINJA).length, 34);
+  assert.ok(forms.size >= 20, `${forms.size} ninja forms`);
+  // Original names: no technique names taken from the story.
+  for (const n of names) assert.ok(!/rasengan|chidori|kage bunshin|amaterasu|susanoo|kirin|sharingan|rinnegan|hokage|jutsu/i.test(n), n);
+  const { ARTS } = await import('../cultivation/src/arts.js');
+  assert.equal(ARTS.length, 7); assert.ok(ARTS.find(a => a.school === 'ninja' && a.key === 'Digit7'));
+  assert.equal(new Set(ARTS.map(a => a.school)).size, 7, 'one Secret Art from each school');
 });

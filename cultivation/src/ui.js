@@ -25,7 +25,7 @@ export class UI {
           <div class="slots"></div>
         </div>
         <div class="crosshair"><i></i></div>
-        <div class="hud-help"><b>WASD</b> move · <b>Space</b> jump ×2 · <b>Shift</b> dash · tap or hold <b>LMB</b> <b>RMB</b> <b>Q</b> to gather, steer and charge · <b>E F C X</b> spells · <b>1–6</b> secret arts · <b>V</b> view · <b>R</b> mend the valley · <b>G</b> graphics · <b>Tab</b>/<b>Esc</b> roots</div>
+        <div class="hud-help"><b>WASD</b> move · <b>Space</b> jump ×2 · <b>Shift</b> dash · tap or hold <b>LMB</b> <b>RMB</b> <b>Q</b> to gather, steer and charge · <b>E F C X</b> spells · <b>1–7</b> secret arts · <b>V</b> view · <b>R</b> mend the valley · <b>G</b> graphics · <b>Tab</b>/<b>Esc</b> roots</div>
       </div>
       <div id="nums"></div>
       <div id="flash"></div>
@@ -114,7 +114,7 @@ export class UI {
       <div class="passive"><b>Passive · ${d.passive.name}</b> ${d.passive.desc} <span class="pot">Potency ×${d.passive.potency}</span></div>
       <div class="abilities">${kit.slots.map(s => `<div class="ab"><kbd>${s.input}</kbd><div><h3>${s.name}</h3><p>${s.desc}</p><small>${s.school ? `${SCHOOLS[s.school].name} · ${s.form} · <i>${SCHOOLS[s.school].anime}</i> · ` : ''}${CHANNELS[s.channel]} · ${s.cd}s cooldown${s.qi ? ` · ${s.qi} qi` : ''}</small></div></div>`).join('')}</div>
       <div class="spellbook"><h4>Spellbook · ${kit.spells.length} spells of this root</h4>${kit.spells.map(s => `<div class="ab"><kbd>${s.input}</kbd><div><h3><span class="cn">${s.cn}</span> ${s.name}</h3><p>${s.desc}</p><small>${s.els.map(e => ELEMENTS[e].glyph).join('')} · ${SCHOOLS[s.school].name} · ${s.form} · <i>${SCHOOLS[s.school].anime}</i> · ${s.cd}s cooldown · ${s.qi} qi</small></div></div>`).join('')}</div>
-      <div class="arts-list"><h4>Secret Arts · keys 1–6, one from each school, coloured by your roots</h4>${ARTS.map(a => `<div><kbd>${a.n}</kbd><b>${a.cn}</b> ${a.name}<small> · ${SCHOOLS[a.school].name} (${a.anime}) · ${a.cd}s · ${a.qi} qi</small></div>`).join('')}</div>
+      <div class="arts-list"><h4>Secret Arts · keys 1–7, one from each school, coloured by your roots</h4>${ARTS.map(a => `<div><kbd>${a.n}</kbd><b>${a.cn}</b> ${a.name}<small> · ${SCHOOLS[a.school].name} (${a.anime}) · ${a.cd}s · ${a.qi} qi</small></div>`).join('')}</div>
       <div class="reactions"><h4>Reactions ${reactions.length ? `(${reactions.length})` : ''}</h4>${reactions.length ? `<ul>${reactions.join('')}</ul>` : '<p class="none">A single root cannot react with itself, but every hit lands with full purity. Marks: ' + `${ELEMENTS[roots[0]].mark}, ${ELEMENTS[roots[0]].markDesc}.</p>`}</div>`;
   }
   showSelect(canResume) { this.selectEl.classList.add('open'); $('#go-resume').hidden = !canResume; this.hud.hidden = true; this.renderSelect(); }

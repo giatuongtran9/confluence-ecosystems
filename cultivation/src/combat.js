@@ -210,6 +210,12 @@ export class Combat {
       if (o.style === 'leaf' || o.style === 'leafBlade') p.mesh.children[0].rotation.y += dt * 18;
       if (o.style === 'rock') p.mesh.children[0].rotation.x += dt * 10;
       if (o.style === 'ballLightning') { p.mesh.children.forEach((m, k) => { if (k > 1) { m.rotation.x += dt * (9 + k * 3); m.rotation.y += dt * 7; m.visible = Math.random() < 0.7; } }); p.mesh.children[1].scale.setScalar(0.28 + Math.random() * 0.1); }
+      // Ninja tools: stars spin flat, clay birds flap, tags flutter, the black orb's colours wind round it.
+      if (o.style === 'shuriken' || o.style === 'giantShuriken' || o.style === 'windStar') { const sp = p.mesh.children[0]; sp.rotation.y += dt * (sp.userData.spin || 30); if (o.style === 'windStar' && Math.random() < 0.6) this.pfx.emit(p.x, p.y, p.z, (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 6, 0xe8fcff, 0.12, 0.25, 0, 3, 0, KIND.spark); }
+      else if (o.style === 'clayBird') { for (const c of p.mesh.children) if (c.userData.wing) c.rotation.z = c.userData.wing * Math.sin(p.t * 16) * 0.7; }
+      else if (o.style === 'kunai') { for (const c of p.mesh.children) if (c.userData.flutter) c.rotation.z = Math.sin(p.t * 40) * 0.5; }
+      else if (o.style === 'beastOrb') { for (const c of p.mesh.children) if (c.userData.spinAxis !== undefined) { c.rotation.x += dt * (3 + c.userData.spinAxis); c.rotation.y += dt * 2.2; } if (Math.random() < 0.5) this.g.smoke.emit(p.x, p.y, p.z, 0, 0.3, 0, 0x140a20, 1.4, 0.8, 1, 0, 2); }
+      else if (o.style === 'waterShark') { p.mesh.children[0].rotation.y = Math.sin(p.t * 12) * 0.15; if (Math.random() < 0.7) this.pfx.emit(p.x, p.y, p.z, (Math.random() - 0.5) * 2, 1, (Math.random() - 0.5) * 2, Math.random() < 0.5 ? 0xffffff : 0x9fd8ff, 0.12, 0.5, -10, 0.5, 0, KIND.spark); }
       if (o.style === 'icicle' && Math.random() < 0.5) this.g.schoolfx?.emit(p.mesh.position, { x: 0, y: 0.3, z: 0 }, 0xffffff, 0.1, 0.4, KIND.spark, 0, 1);
       this.trail(p, rx, rz, dt);
 
@@ -338,7 +344,19 @@ export class Combat {
     if (r >= 1.2) P.dust(at, r * 0.85, { color: wet ? 0xe2e9ee : 0x8f826c, life: 1.1 + r * 0.12 });
     if (s === 'fire' || s === 'lava' || s === 'eruption') for (let i = 0; i < 4 + r * 2; i++) {
       const a = Math.random() * 6.28, d = Math.random() * r * 0.5;
-      this.g.smoke.emit(at.x + Math.cos(a) * d, gyv + 0.5 + Math.random(), at.z + Math.sin(a) * d, Math.cos(a), 2 + Math.random() * 2.5, Math.sin(a), Math.random() < 0.5 ? 0x3a3432 : 0x55493f, 1 + r * 0.3, 2 + Math.random() * 1.5, 1 + r * 0.3, 0.9, 1.2);
+      this.g.smoke.emit(at.x + Math.cos(a) * d, gyv + 0.5 + Math.random(), at.z + Math.sin(a) * d, Math.cos(a), 2 + Math.random() * 2.5, Math.sin(a), Math.random() < 0.5 ? 0x3a3432 : 0x55493f, 1 + r * 0.3, 2 + Math.random() * 1.5, 1 + r * 0.3, 0.9, 1.2, 1);
+    }
+    // A real fireball: a rolling ball of flame that swells, lifts and burns out into its own smoke.
+    if ((s === 'fire' || s === 'eruption') && r >= 1.8) for (let i = 0; i < 10 + r * 5; i++) {
+      const a = Math.random() * 6.28, e = Math.random() * 1.2, sp = r * (0.6 + Math.random() * 0.9);
+      P.emit(at.x + Math.cos(a) * 0.3, gyv + 0.6 + Math.random() * 0.6, at.z + Math.sin(a) * 0.3, Math.cos(a) * Math.cos(e) * sp, Math.sin(e) * sp + 2.5, Math.sin(a) * Math.cos(e) * sp,
+        Math.random() < 0.4 ? 0xffb040 : Math.random() < 0.6 ? 0xff6a2b : 0xff3c10, 0.9 + r * 0.22, 0.55 + Math.random() * 0.35, 1.5, 2.6, 1.6 + r * 0.3, KIND.flame);
+    }
+    // Earth thrown up by a heavy blast: real stones that arc, fall and skip, and grit that streaks out.
+    if (sfx && r >= 1.6 && !wet && (dmg >= 25 || els.includes('earth') || s === 'eruption')) {
+      sfx.acc_debris(new THREE.Vector3(at.x, gyv, at.z), null, col, Math.min(1.3, 0.45 + r * 0.14));
+      for (let i = 0; i < 10 + r * 4; i++) { const a = Math.random() * 6.28, sp = 3 + Math.random() * r * 2;
+        P.emit(at.x, gyv + 0.2, at.z, Math.cos(a) * sp, 4 + Math.random() * 6, Math.sin(a) * sp, Math.random() < 0.5 ? 0xd8b080 : 0xfff0d0, 0.12, 0.9, -18, 0.3, 0, KIND.spark); }
     }
     if (s === 'fire' || s === 'lava') P.burst(at, [0xffd070, 0xff6a2b, 0xff3010], 18 + r * 10, r * 2.6, { up: 0.9, size: 1, life: 0.5 });
     else if (s === 'eruption') {
@@ -508,7 +526,11 @@ export class Combat {
         const k = Math.min(1, s.t / s.delay), e = k * k;
         s.mesh.position.set(s.pos.x + s.side * 0.4 * (1 - e), s.base + s.h * (1 - e), s.pos.z - s.side * (1 - e));
         s.tele.material.opacity = 0.25 + 0.5 * k; s.tele.material.map.rotation += dt * 2;
-        if (o.style === 'meteor') { s.mesh.rotation.x += dt * 4; for (let n = 0; n < 6; n++) this.pfx.emit(s.mesh.position.x + (Math.random() - 0.5), s.mesh.position.y + (Math.random() - 0.5), s.mesh.position.z + (Math.random() - 0.5), 0, 1, 0, Math.random() < 0.5 ? 0xff7a2a : 0xffd070, 2, 0.5, 0, 1); }
+        if (o.style === 'meteor') { s.mesh.rotation.x += dt * 4; const m = s.mesh.position;
+          // A trail of fire streaming off it, thick dark smoke behind that, and burning fragments shed as it falls.
+          for (let n = 0; n < 3; n++) this.pfx.emit(m.x + (Math.random() - 0.5) * 1.4, m.y + 1 + Math.random(), m.z + (Math.random() - 0.5) * 1.4, 0, 2, 0, Math.random() < 0.5 ? 0xff6a2a : 0xffb050, 1.0, 0.4, 0, 1, 0.3, KIND.flame);
+          this.g.smoke.emit(m.x + (Math.random() - 0.5), m.y + 2.5, m.z + (Math.random() - 0.5), 0, 1, 0, 0x2c2622, 1.8, 2.2, 1.6, 0.3, 1, 1);
+          if (Math.random() < 0.5) this.pfx.emit(m.x, m.y, m.z, (Math.random() - 0.5) * 8, 2 + Math.random() * 4, (Math.random() - 0.5) * 8, 0xffc060, 0.14, 1, -14, 0.2, 0, KIND.spark); }
         else if (Math.random() < 0.6) this.pfx.emit(s.mesh.position.x, s.mesh.position.y + 0.5, s.mesh.position.z, 0, 2, 0, s.col, 0.6, 0.3);
         if (k >= 1) {
           s.landed = true; s.t = 0;

@@ -1,13 +1,14 @@
 // Technique kits: left click (primary), right click (secondary) and Q (ultimate) for each of the 31 spirit roots,
 // and each root's spellbook (spells.js) on E, F, C, X (and Z).
 // Every root's three techniques are its own: no technique appears in two kits, and no spell in two spellbooks.
-// The triple and quad kits draw on the six schools of spells.js. Kits only describe intent through `api`
+// The triple and quad kits draw on the seven schools of spells.js. Kits only describe intent through `api`
 // (see combat.js), which keeps this file free of Three.js and testable in Node.
 import { ELEMENTS, CYCLE, reactionOf, sortRoots } from './elements.js';
 import { rootKey, isHarmonious, pairRelation } from './roots.js';
 
 import { rot, add, fan, ring, around, spellbookFor, SCHOOLS } from './spells.js';
 import { ACCENTS } from './accents.js';
+import { ninjaize } from './ninja.js';
 export { rot, SCHOOLS };
 
 const name = e => ELEMENTS[e].name;
@@ -555,8 +556,10 @@ export function kitFor(els) {
   else if (roots.length === 3) kit = tripleKit(roots);
   else if (roots.length === 4) kit = quadKit(roots);
   else kit = fiveKit();
-  return { key, roots, ...kit, spells: spellbookFor(roots).map(s => accented(s, s.els)),
-    slots: ['primary', 'secondary', 'ultimate'].map(slot => accented({ slot, input: { primary: 'LMB', secondary: 'RMB', ultimate: 'Q' }[slot], ...kit[slot], qi: kit[slot].qi || 0, channel: channelOf(slot, kit[slot]) }, roots)) };
+  // One ability of every root is a ninja art (ninja.js), swapped in before the accents are laid on.
+  return { key, roots, ...kit, spells: spellbookFor(roots).map(ninjaize).map(s => accented(s, s.els)),
+    slots: ['primary', 'secondary', 'ultimate'].map(slot => { const def = ninjaize({ ...kit[slot] });
+      return accented({ slot, input: { primary: 'LMB', secondary: 'RMB', ultimate: 'Q' }[slot], ...def, qi: def.qi || 0, channel: channelOf(slot, def) }, roots); }) };
 }
 
 export const DUAL_KEYS = Object.keys(DUAL_BY_KEY);
