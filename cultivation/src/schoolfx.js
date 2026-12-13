@@ -15,6 +15,7 @@
 import * as THREE from 'three';
 import { hdr, groundDecal, softTexture, spiralTexture, flameMaterial, flameMesh, KIND } from './vfx.js';
 import { ELEMENTS } from './elements.js';
+import { sigil } from './circles.js';
 
 const V3 = THREE.Vector3, UP = new V3(0, 1, 0), ADD = THREE.AdditiveBlending, DS = THREE.DoubleSide;
 const PV = new THREE.PlaneGeometry(2, 2), PH = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
@@ -165,6 +166,19 @@ const streakTex = () => drawn('streak', 128, (g, R) => {
   const gr = g.createLinearGradient(-R, 0, R, 0); gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.35, 'rgba(255,255,255,0.9)'); gr.addColorStop(0.75, 'rgba(255,255,255,0.6)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
   g.fillStyle = gr; g.fillRect(-R, -R * 0.25, R * 2, R * 0.5);
 });
+
+// --- Accents: shared pieces --------------------------------------------------------------------------------------------
+const DODEC = new THREE.DodecahedronGeometry(1, 0), BELL = new THREE.LatheGeometry([0, 0.2, 0.45, 0.7, 0.85, 1].map((h, i) => new THREE.Vector2([0.95, 0.9, 0.62, 0.5, 0.48, 0.12][i], h)), 24);
+const PETAL = new THREE.SphereGeometry(1, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2);
+let MATS = null;
+const mats = () => (MATS ??= {
+  stone: new THREE.MeshStandardMaterial({ color: 0x6e665c, roughness: 0.95, flatShading: true }),
+  mirror: new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 1, roughness: 0.04, envMapIntensity: 2.4, side: DS }),
+  bubble: new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0, transmission: 1, thickness: 0.05, ior: 1.33, iridescence: 1, iridescenceIOR: 1.3, transparent: true, opacity: 0.55, depthWrite: false }),
+});
+const rippleTex = () => drawn('ripple', 256, (g, R) => { ring(g, R * 0.9, R * 0.06, 0.9); ring(g, R * 0.78, R * 0.025, 0.5); });
+const runeTex = i => drawn('rune' + i, 128, (g, R) => { ring(g, R * 0.85, 4, 0.7); rune(g, i * 13 + 5, R * 0.42, 7); });
+const sigilTex = el => drawn('sigil-' + el, 256, (g, R) => { ring(g, R * 0.92, 6); ring(g, R * 0.8, 2, 0.7); for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2; dot(g, Math.cos(a) * R * 0.86, Math.sin(a) * R * 0.86, 3); } sigil(g, el, R * 0.5, 9); });
 
 // ---------------------------------------------------------------------------------------------------------------------
 export class SchoolFX {
@@ -433,6 +447,111 @@ export class SchoolFX {
       if (Math.random() < 0.8) { const m = cols[Math.floor(Math.random() * n)]; this.smoke(m.position.clone().add(new V3(0, 0.3, 0)), new V3(rnd(-2, 2), rnd(1, 3), rnd(-2, 2)), 0x9a8c74, 0.9, 1, 1.4, 0.3, 1.2); } },
       { dispose: true, end: () => { geo.dispose(); map.dispose(); } });
   }
+
+
+  // ===================================================================================================================
+  // Accents: one touch of its own for each ability, laid over the shared pieces it is built from. Each kind is a
+  // different shape and motion, not the same thing in another colour. o: { kind, pos, dir, color, size, els, delay }.
+  fx_accent(o) {
+    const f = this[`acc_${o.kind}`]; if (!f) return;
+    const go = () => { const p = o.pos ? this.at(o.pos) : this.me.clone(), d = new V3(o.dir?.x ?? 0, 0, o.dir?.z ?? -1); if (d.lengthSq() < 1e-6) d.set(0, 0, -1); d.normalize();
+      f.call(this, p, d, o.color ?? 0xffffff, o.size ?? 1, o); };
+    if (o.delay) this.fx.add(new THREE.Group(), o.delay, null, { end: go }); else go();
+  }
+  // Particles around a point: n of them, each placed and launched by fn(i) -> [offset, velocity].
+  spray(p, n, fn, col, size, life, kind, grav = 0, drag = 0) { for (let i = 0; i < n; i++) { const [o, v, c] = fn(i); this.emit(p.clone().add(o), v, c ?? (Array.isArray(col) ? col[i % col.length] : col), size, life, kind, grav, drag); } }
+  // A set of meshes that move on their own: each gets update(m, t, dt) every frame.
+  movers(list, life, update, dispose = true) { const g = new THREE.Group(); for (const m of list) g.add(m); this.fx.add(g, life, (k, o, dt) => { for (const m of list) update(m, k * life, dt, k); }, { dispose, end: o => o.traverse(m => m.userData.ownGeo && m.geometry.dispose()) }); return g; }
+  growTube(curve, r, mat, life, segs = 48) { const geo = new THREE.TubeGeometry(curve, segs, r, 6, false), m = new THREE.Mesh(geo, mat), n = geo.index.count; m.userData.ownGeo = true; m.castShadow = true;
+    geo.setDrawRange(0, 0); m.userData.grow = k => geo.setDrawRange(0, Math.floor(n * clamp01(k) / 6) * 6); return m; }
+
+  // --- Wood ---
+  acc_petals(p, d, c, s) { this.spray(p, Math.round(34 * s), () => [new V3(rnd(-2, 2) * s, rnd(2.5, 4.5), rnd(-2, 2) * s), new V3(rnd(-0.8, 0.8), rnd(-0.4, 0.2), rnd(-0.8, 0.8))], [0xffc8dc, 0xfff0f4, c], 0.13, 2.6, KIND.glow, -0.7, 1.4); }
+  acc_vineCoil(p, d, c, s) { const mat = new THREE.MeshStandardMaterial({ color: 0x3f7a2c, roughness: 0.7, emissive: 0x0a2008 }), list = [];
+    for (let j = 0; j < 3; j++) { const pts = []; for (let i = 0; i <= 30; i++) { const t = i / 30, a = t * 9 + j * 2.1, rr = (0.6 + t * 0.3) * s; pts.push(new V3(p.x + Math.cos(a) * rr, p.y + t * 3.2 * s, p.z + Math.sin(a) * rr)); }
+      list.push(this.growTube(new THREE.CatmullRomCurve3(pts), 0.06 * s, mat, 2.2)); }
+    this.movers(list, 2.2, (m, t) => { m.userData.grow(t < 1.7 ? t / 0.6 : 1 - (t - 1.7) / 0.5); }); }
+  acc_leafSwirl(p, d, c, s) { this.spray(p, Math.round(30 * s), i => { const a = i / 30 * 12.6, r = 1.4 * s; return [new V3(Math.cos(a) * r, 0.2 + i * 0.05, Math.sin(a) * r), new V3(-Math.sin(a) * 5, 2.4, Math.cos(a) * 5)]; }, [0x58e27a, 0x9adf6a, 0x3a8a3a], 0.12, 1.3, KIND.spark, 0, 0.4); }
+  acc_pollen(p, d, c, s) { this.spray(p, Math.round(44 * s), () => [new V3(rnd(-2.2, 2.2) * s, rnd(0.2, 2), rnd(-2.2, 2.2) * s), new V3(rnd(-0.3, 0.3), rnd(0.2, 0.7), rnd(-0.3, 0.3))], [0xf6f08a, 0xdff7a0], 0.06, 3, KIND.glow, 0, 0.6); }
+  acc_butterflies(p, d, c, s) { const list = [];
+    for (let i = 0; i < 6; i++) { const b = new THREE.Group(), mat = shade(i % 2 ? c : 0xfff4d0, 0.9); for (const sd of [-1, 1]) { const w = new THREE.Mesh(PV, mat); w.scale.set(0.12, 0.09, 1); w.position.x = sd * 0.12; b.add(w); }
+      b.position.copy(p).add(new V3(rnd(-0.6, 0.6), 0.6, rnd(-0.6, 0.6))); b.userData.v = new V3(rnd(-1.4, 1.4), rnd(1, 1.8), rnd(-1.4, 1.4)); b.userData.ph = Math.random() * 6; list.push(b); }
+    this.movers(list, 2.6, (b, t, dt) => { b.position.addScaledVector(b.userData.v, dt); b.position.y += Math.sin(t * 6 + b.userData.ph) * 0.02; const f = Math.sin(t * 22 + b.userData.ph) * 0.9; b.children[0].rotation.y = f; b.children[1].rotation.y = -f; b.lookAt(b.position.clone().add(b.userData.v)); b.scale.setScalar(t > 2.2 ? (2.6 - t) / 0.4 : 1); }); }
+  acc_lotus(p, d, c, s) { const mat = new THREE.MeshStandardMaterial({ color: 0xffd8e8, roughness: 0.5, emissive: 0x401828, side: DS }), list = [];
+    for (let ring2 = 0; ring2 < 2; ring2++) for (let i = 0; i < 8; i++) { const m = new THREE.Mesh(PETAL, mat), a = i / 8 * Math.PI * 2 + ring2 * 0.4; m.scale.set(0.22 * s, 0.6 * s * (1 - ring2 * 0.25), 0.1 * s); m.position.copy(p).add(new V3(0, 0.05, 0)); m.userData.a = a; m.userData.r = ring2; list.push(m); }
+    this.movers(list, 2.4, (m, t) => { const open = ease(t / 0.8) * (t > 1.9 ? (2.4 - t) / 0.5 : 1), a = m.userData.a; m.rotation.set(0, -a, 0); m.rotateZ(-(0.15 + open * (m.userData.r ? 0.7 : 1.1))); m.position.y = p.y + 0.05 - (t > 1.9 ? (t - 1.9) * 0.4 : 0); });
+    this.light(p, 0xffc8dc, 20, 5, 1.2, 0.8); }
+  acc_thornBurst(p, d, c, s) { const mat = new THREE.MeshStandardMaterial({ color: 0x5a4a2a, roughness: 0.8 }), list = [];
+    for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2, m = new THREE.Mesh(CONE, mat); m.position.copy(p).add(new V3(Math.cos(a) * 0.9 * s, 0, Math.sin(a) * 0.9 * s)); m.rotation.set(Math.sin(a) * 0.7, 0, -Math.cos(a) * 0.7); m.userData.h = rnd(0.9, 1.5) * s; m.castShadow = true; list.push(m); }
+    this.movers(list, 1.6, (m, t) => { const k = t < 0.15 ? t / 0.15 : t > 1.2 ? (1.6 - t) / 0.4 : 1; m.scale.set(0.09 * s, m.userData.h * Math.max(0.01, k), 0.09 * s); }); }
+  // --- Water ---
+  acc_ripples(p, d, c, s) { for (let i = 0; i < 4; i++) { const m = new THREE.Mesh(PH, decalMat(rippleTex(), 0xd8f0ff, 1.2)); m.position.copy(p).add(new V3(0, 0.06, 0)); const t0 = i * 0.18;
+    this.add(m, t0 + 1.1, (k, o) => { const t = k * (t0 + 1.1) - t0; o.visible = t > 0; if (t <= 0) return; const e = t / 1.1; o.scale.setScalar((0.3 + e * 2.6) * s); o.material.opacity = 0.7 * (1 - e); }); } this.scar(p, 1.4 * s, 'wet', 6); }
+  acc_splashCrown(p, d, c, s) { this.spray(p, Math.round(28 * s), i => { const a = i / 28 * Math.PI * 2; return [new V3(Math.cos(a) * 0.4, 0.1, Math.sin(a) * 0.4), new V3(Math.cos(a) * 2.6, rnd(5, 7.5), Math.sin(a) * 2.6)]; }, [0xffffff, 0xbfe4ff, c], 0.13, 0.9, KIND.glow, -18, 0.2); this.scar(p, 1.2 * s, 'wet', 7); }
+  acc_bubbles(p, d, c, s) { const list = []; for (let i = 0; i < 12; i++) { const m = new THREE.Mesh(SPH, mats().bubble); m.userData.r = rnd(0.1, 0.28) * s; m.position.copy(p).add(new V3(rnd(-1, 1) * s, rnd(0.2, 1.2), rnd(-1, 1) * s)); m.userData.ph = Math.random() * 6; m.userData.pop = rnd(1.2, 2.2); list.push(m); }
+    this.movers(list, 2.2, (m, t, dt) => { m.position.y += dt * 0.9; m.position.x += Math.sin(t * 4 + m.userData.ph) * 0.01; m.scale.setScalar(t > m.userData.pop ? 0.001 : m.userData.r * (1 + Math.sin(t * 9 + m.userData.ph) * 0.05)); }, false); }
+  acc_rainSheet(p, d, c, s) { const R = 2.6 * s; this.fx.add(new THREE.Group(), 1.2, (k, g, dt) => { for (let i = 0; i < Math.ceil(dt * 110); i++) { const q = p.clone().add(new V3(rnd(-R, R), 7, rnd(-R, R))); this.emit(q, new V3(0, -24, 0), 0xbfe0ff, 0.05, 0.28, KIND.spark, 0, 0); } }); this.acc_ripples(p, d, c, s * 0.8); }
+  acc_mistBank(p, d, c, s) { for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2; this.smoke(p.clone().add(new V3(Math.cos(a) * 0.6, 0.4, Math.sin(a) * 0.6)), new V3(Math.cos(a) * 2.6 * s, 0.1, Math.sin(a) * 2.6 * s), 0xe4ecf0, 2 * s, 2.4, 1.8, 0.05, 0.9); } }
+  acc_steamPlume(p, d, c, s) { for (let i = 0; i < 10; i++) this.smoke(p.clone().add(new V3(rnd(-0.5, 0.5), 0.3 + i * 0.25, rnd(-0.5, 0.5))), new V3(rnd(-0.4, 0.4), rnd(2.5, 4), rnd(-0.4, 0.4)), 0xf0f2f4, 1 * s, 2, 2.6, 1, 1); }
+  // --- Fire ---
+  acc_emberRise(p, d, c, s) { this.spray(p, Math.round(40 * s), () => [new V3(rnd(-1.5, 1.5) * s, rnd(0, 0.6), rnd(-1.5, 1.5) * s), new V3(rnd(-0.5, 0.5), rnd(2, 4.5), rnd(-0.5, 0.5))], [0xff8a3a, 0xffc070, 0xff5a1a], 0.08, 1.7, KIND.spark, 1.2, 0.4); this.light(p, 0xff8a3a, 30, 7, 1, 1); }
+  acc_magmaCracks(p, d, c, s) { this.addDecal(decalMat(crackTex(), 0xff5a10, 2.2), 2.2 * s, p, 3.5, (k, o) => { o.material.opacity = (k < 0.1 ? k / 0.1 : 1 - (k - 0.1) / 0.9) * 0.95; }); this.light(p, 0xff6a1a, 40, 8, 2, 0.8); }
+  acc_ashFall(p, d, c, s) { this.spray(p, Math.round(40 * s), () => [new V3(rnd(-2.5, 2.5) * s, rnd(3, 5), rnd(-2.5, 2.5) * s), new V3(rnd(-0.4, 0.4), -rnd(0.2, 0.6), rnd(-0.4, 0.4))], [0x9a9490, 0x6a6460, 0xff8a4a], 0.07, 3.2, KIND.spark, -0.6, 1.5); this.scar(p, 1.6 * s, 'scorch', 8); }
+  acc_smokeRing(p, d, c, s) { for (let i = 0; i < 24; i++) { const a = i / 24 * Math.PI * 2; this.smoke(p.clone().add(new V3(Math.cos(a) * 0.5, 0.6, Math.sin(a) * 0.5)), new V3(Math.cos(a) * 2.2 * s, 3, Math.sin(a) * 2.2 * s), 0x4a4440, 0.7 * s, 1.8, 1.6, 0.4, 1.4); } }
+  acc_lanterns(p, d, c, s) { const list = []; for (let i = 0; i < 4; i++) { const m = new THREE.Mesh(CYL, glow(0xffa040, 1.5, 0.85)); m.scale.set(0.18, 0.3, 0.18); m.position.copy(p).add(new V3(rnd(-1.2, 1.2), 0.8, rnd(-1.2, 1.2))); m.userData.v = rnd(0.6, 1.1); list.push(m); }
+    this.movers(list, 3, (m, t, dt) => { m.position.y += m.userData.v * dt; m.rotation.y += dt; m.material.opacity = 0.85 * (t > 2.4 ? (3 - t) / 0.6 : 1); }); this.light(p, 0xffa040, 18, 6, 2.5, 1.6); }
+  // --- Metal ---
+  acc_sparkShower(p, d, c, s) { this.spray(p, Math.round(50 * s), () => [new V3(0, 1, 0), new V3(rnd(-3, 3), rnd(4, 8), rnd(-3, 3))], [0xffe0a0, 0xffffff, 0xffb050], 0.07, 1, KIND.spark, -16, 0.3); this.light(p, 0xffd890, 30, 6, 0.4, 1.2); }
+  acc_glint(p, d, c, s) { const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: starTex(), color: hdr(0xffffff, 2.5), transparent: true, blending: ADD, depthWrite: false })); m.position.copy(p).add(new V3(0, 1.6, 0));
+    this.add(m, 0.5, (k, o) => { o.scale.setScalar(2.4 * s * Math.sin(k * Math.PI)); o.material.rotation = k * 2; }); }
+  acc_mirrorShards(p, d, c, s) { const list = []; for (let i = 0; i < 10; i++) { const m = new THREE.Mesh(PV, mats().mirror); m.scale.setScalar(rnd(0.1, 0.22) * s); m.position.copy(p).add(new V3(0, 1.2, 0)); m.userData.v = new V3(rnd(-4, 4), rnd(2, 6), rnd(-4, 4)); m.userData.w = new V3(rnd(-8, 8), rnd(-8, 8), 0); list.push(m); }
+    this.movers(list, 1.2, (m, t, dt) => { m.userData.v.y -= 16 * dt; m.position.addScaledVector(m.userData.v, dt); m.rotation.x += m.userData.w.x * dt; m.rotation.y += m.userData.w.y * dt; if (t > 0.9) m.scale.multiplyScalar(0.85); }, false); }
+  acc_bell(p, d, c, s) { const m = new THREE.Mesh(BELL, glow(0xffd877, 1.6, 0.5)); m.position.copy(p).add(new V3(0, 2.6 * s, 0)); m.scale.setScalar(1.2 * s);
+    this.add(m, 1.2, (k, o) => { o.scale.setScalar(1.2 * s * (1 + Math.sin(k * 30) * 0.04 * (1 - k))); o.material.opacity = 0.5 * (1 - k); });
+    for (let i = 0; i < 3; i++) this.add(new THREE.Mesh(TORUS, glow(0xffe8a0, 2, 0.8)), 0.6 + i * 0.2, (k, o) => { o.position.copy(p).add(new V3(0, 2.6 * s, 0)); o.rotation.x = Math.PI / 2; o.scale.setScalar((1.1 + k * (3 + i)) * s); o.material.opacity = 0.8 * (1 - k); }); }
+  acc_goldDust(p, d, c, s) { this.spray(p, Math.round(50 * s), () => [new V3(rnd(-1.8, 1.8) * s, rnd(2, 3.5), rnd(-1.8, 1.8) * s), new V3(rnd(-0.3, 0.3), -rnd(0.5, 1), rnd(-0.3, 0.3))], [0xffe08a, 0xfff4c8], 0.05, 2.2, KIND.spark, -0.4, 0.8); }
+  acc_orbitRings(p, d, c, s) { const list = [0, 1, 2].map(i => { const m = new THREE.Mesh(TORUS, glow(i ? c : 0xffffff, 2, 0.8)); m.userData.ax = new V3(rnd(-1, 1), 1, rnd(-1, 1)).normalize(); m.userData.sp = (i + 1) * 3; return m; });
+    this.movers(list, 1.4, (m, t, dt, k) => { m.position.copy(this.me).add(new V3(0, 1.2, 0)); m.rotateOnAxis(m.userData.ax, dt * m.userData.sp); m.scale.setScalar(1.1 * s * ease(t / 0.2)); m.material.opacity = 0.8 * (1 - k); }); }
+  // --- Earth ---
+  acc_debris(p, d, c, s) { const list = []; for (let i = 0; i < 8; i++) { const m = new THREE.Mesh(DODEC, mats().stone); m.scale.setScalar(rnd(0.12, 0.3) * s); m.position.copy(p).add(new V3(0, 0.3, 0)); m.userData.v = new V3(rnd(-4, 4), rnd(4, 8), rnd(-4, 4)); m.userData.w = rnd(-9, 9); m.castShadow = true; list.push(m); }
+    this.movers(list, 1.6, (m, t, dt) => { const v = m.userData.v; v.y -= 22 * dt; m.position.addScaledVector(v, dt); m.rotation.x += m.userData.w * dt; const gy = this.gy(m.position.x, m.position.z) + m.scale.x * 0.6; if (m.position.y < gy) { m.position.y = gy; v.y = Math.abs(v.y) * 0.3; v.x *= 0.5; v.z *= 0.5; m.userData.w *= 0.5; } }, false);
+    this.smoke(p.clone().add(new V3(0, 0.4, 0)), new V3(0, 1.5, 0), 0x8a7e68, 1.4 * s, 1.4, 2, 0.3, 1.4); }
+  acc_dustColumn(p, d, c, s) { for (let i = 0; i < 12; i++) this.smoke(p.clone().add(new V3(rnd(-0.6, 0.6), 0.3, rnd(-0.6, 0.6))), new V3(rnd(-0.6, 0.6), rnd(4, 7), rnd(-0.6, 0.6)), i % 2 ? 0x9a8c74 : 0x7a6e5a, 1.2 * s, 2.2, 2.2, 0.6, 1.2); }
+  acc_cracks(p, d, c, s) { this.addDecal(new THREE.MeshBasicMaterial({ map: crackTex(), color: 0x14100c, transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }), 2.4 * s, p, 7, (k, o) => { o.material.opacity = Math.min(1, k * 20) * 0.9 * (k > 0.75 ? (1 - k) / 0.25 : 1); }); this.g.shake?.(0.12); }
+  acc_sandSwirl(p, d, c, s) { this.spray(p, Math.round(56 * s), i => { const a = Math.random() * 6.28, r = rnd(1.4, 2.4) * s; return [new V3(Math.cos(a) * r, rnd(0.1, 0.5), Math.sin(a) * r), new V3(-Math.sin(a) * 6 - Math.cos(a) * 2, rnd(0.5, 1.5), Math.cos(a) * 6 - Math.sin(a) * 2)]; }, [0xd8b878, 0xc8a060, 0xe8d0a0], 0.06, 1, KIND.spark, -1, 0.5); }
+  acc_pebbleHop(p, d, c, s) { this.spray(p, Math.round(32 * s), i => { const a = i / 32 * 6.28; return [new V3(Math.cos(a) * 1.2 * s, 0.1, Math.sin(a) * 1.2 * s), new V3(Math.cos(a) * 1.5, rnd(3, 5), Math.sin(a) * 1.5)]; }, [0x8a7a66, 0x6a5e50], 0.09, 0.8, KIND.spark, -20, 0.2); }
+  // --- Ice ---
+  acc_frostCreep(p, d, c, s) { this.scar(p, 2.6 * s, 'frost', 8); this.spray(p, 24, () => [new V3(rnd(-1.5, 1.5) * s, 0.1, rnd(-1.5, 1.5) * s), new V3(0, rnd(0.2, 0.6), 0)], 0xffffff, 0.08, 1.4, KIND.glow, 0, 1); }
+  acc_crystalRing(p, d, c, s) { for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; this.crystals({ x: p.x + Math.cos(a) * 1.5 * s, z: p.z + Math.sin(a) * 1.5 * s }, { n: 2, size: 0.7 * s, spread: 0.2, life: 1.4, grow: 0.1 }); } }
+  acc_snowBurst(p, d, c, s) { this.spray(p, Math.round(50 * s), () => [new V3(0, 1, 0), new V3(rnd(-4, 4), rnd(1, 4), rnd(-4, 4))], [0xffffff, 0xe8f4ff], 0.1, 1.6, KIND.glow, -2, 2); }
+  // --- Wind ---
+  acc_feathers(p, d, c, s) { const list = []; for (let i = 0; i < 7; i++) { const m = new THREE.Mesh(PV, shade(0xf8f8f4, 0.9)); m.scale.set(0.05, 0.2, 1); m.position.copy(p).add(new V3(rnd(-1.5, 1.5) * s, rnd(2, 3.5), rnd(-1.5, 1.5) * s)); m.userData.ph = Math.random() * 6; list.push(m); }
+    this.movers(list, 3, (m, t, dt) => { m.position.y -= dt * 0.6; m.position.x += Math.sin(t * 2.4 + m.userData.ph) * dt * 1.2; m.rotation.z = Math.sin(t * 2.4 + m.userData.ph) * 0.9; m.rotation.y += dt; }); }
+  acc_shockCone(p, d, c, s) { const at = this.me.clone().add(new V3(0, 1.4, 0)); for (let i = 0; i < 3; i++) { const m = new THREE.Mesh(TORUS, glow(0xf4fbff, 1.6, 0.5)), q = at.clone().addScaledVector(d, 1.2 + i * 1.4); m.position.copy(q); m.lookAt(q.clone().add(d)); const t0 = i * 0.05;
+    this.add(m, t0 + 0.4, (k, o) => { const t = k * (t0 + 0.4) - t0; o.visible = t > 0; if (t > 0) { o.scale.setScalar((0.4 + i * 0.35 + t * 2) * s); o.material.opacity = 0.5 * (1 - t / 0.4); } }); } }
+  acc_speedLines(p, d, c, s) { for (let i = 0; i < 16; i++) { const m = new THREE.Mesh(STREAK, new THREE.MeshBasicMaterial({ map: streakTex(), color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, side: DS })), a = i / 16 * Math.PI * 2, y = rnd(0.3, 2.6);
+    this.add(m, 0.45, (k, o) => { const q = this.me, r = (5 - k * 4.5) * s; o.position.set(q.x + Math.cos(a) * r, q.y + y, q.z + Math.sin(a) * r); o.lookAt(q.x, q.y + y, q.z); o.rotateY(Math.PI / 2); o.scale.set(2.2, 0.05, 1); o.material.opacity = 0.5 * Math.sin(k * Math.PI); }); } }
+  // --- Thunder ---
+  acc_staticArcs(p, d, c, s) { for (let i = 0; i < 5; i++) { const a = Math.random() * 6.28, b = a + rnd(1, 2.5); this.fx_lightning({ from: { x: p.x + Math.cos(a) * 1.4 * s, y: p.y + rnd(0.3, 1.8), z: p.z + Math.sin(a) * 1.4 * s, abs: true }, to: { x: p.x + Math.cos(b) * 1.4 * s, y: p.y + rnd(0.3, 1.8), z: p.z + Math.sin(b) * 1.4 * s, abs: true }, small: true }); } }
+  acc_starBurst(p, d, c, s) { const list = []; for (let i = 0; i < 10; i++) { const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: starTex(), color: hdr(i % 2 ? c : 0xffffff, 2), transparent: true, blending: ADD, depthWrite: false })), a = i / 10 * Math.PI * 2;
+    m.position.copy(p).add(new V3(0, 1.4, 0)); m.userData.v = new V3(Math.cos(a) * 4, rnd(1, 3), Math.sin(a) * 4); list.push(m); }
+    this.movers(list, 0.7, (m, t, dt, k) => { m.position.addScaledVector(m.userData.v, dt); m.scale.setScalar(0.6 * s * (1 - k)); }); }
+  acc_lensFlare(p, d, c, s) { const at = p.clone().add(new V3(0, 1.5, 0)), core = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTexture(), color: hdr(0xffffff, 3), transparent: true, blending: ADD, depthWrite: false })), bar = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTexture(), color: hdr(c, 2), transparent: true, blending: ADD, depthWrite: false }));
+    core.position.copy(at); bar.position.copy(at); this.add(core, 0.35, (k, o) => { o.scale.setScalar(3 * s * (1 - k)); }); this.add(bar, 0.35, (k, o) => { o.scale.set(9 * s * (1 - k * 0.5), 0.25 * s, 1); o.material.opacity = 1 - k; }); this.light(p, c, 60, 12, 0.3, 1.5); }
+  acc_softPillar(p, d, c, s) { const m = new THREE.Mesh(CYL, glow(c, 1.2, 0.3)); m.position.copy(p).add(new V3(0, 7, 0)); this.add(m, 1.1, (k, o) => { o.scale.set(0.9 * s * (1 - k * 0.6), 14, 0.9 * s * (1 - k * 0.6)); o.material.opacity = 0.3 * (1 - k); }); this.light(p, c, 40, 10, 0.8, 2); }
+  // --- Schools ---
+  acc_shadowTendrils(p, d, c, s) { const mat = new THREE.MeshBasicMaterial({ color: 0x07040c }), list = [];
+    for (let j = 0; j < 5; j++) { const a = j / 5 * 6.28, pts = []; for (let i = 0; i <= 12; i++) { const t = i / 12; pts.push(new V3(p.x + Math.cos(a) * (0.8 + Math.sin(t * 5 + j) * 0.4) * s, p.y + t * 2.6 * s, p.z + Math.sin(a) * (0.8 + Math.cos(t * 4 + j) * 0.4) * s)); }
+      list.push(this.growTube(new THREE.CatmullRomCurve3(pts), 0.07 * s, mat, 1.8, 30)); }
+    this.movers(list, 1.8, (m, t) => m.userData.grow(t < 1.2 ? t / 0.4 : 1 - (t - 1.2) / 0.6)); this.scar(p, 1.6 * s, 'scorch', 5); }
+  acc_wisps(p, d, c, s) { const list = []; for (let i = 0; i < 5; i++) { const m = new THREE.Mesh(SPH, glow(i % 2 ? c : 0x9ad8ff, 2.4, 0.9)); m.scale.setScalar(0.12 * s); m.userData.a = i / 5 * Math.PI * 2; list.push(m); }
+    this.movers(list, 2.4, (m, t, dt, k) => { const a = m.userData.a + t * 2.2, r = 1.3 * s; m.position.set(p.x + Math.cos(a) * r, p.y + 0.6 + t * 0.8, p.z + Math.sin(a) * r); m.material.opacity = 0.9 * (1 - k); if (Math.random() < 0.4) this.emit(m.position, new V3(0, 0.3, 0), m.material.color.getHex(), 0.08, 0.5, KIND.glow); }); }
+  acc_inkSplash(p, d, c, s) { this.addDecal(new THREE.MeshBasicMaterial({ map: scorchTex(), color: 0x0a0812, transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }), 1.8 * s, p, 6, (k, o) => { o.material.opacity = Math.min(1, k * 30) * 0.85 * (k > 0.7 ? (1 - k) / 0.3 : 1); });
+    this.spray(p, 18, () => [new V3(0, 0.2, 0), new V3(rnd(-3, 3), rnd(2, 4), rnd(-3, 3))], 0x2a1838, 0.1, 0.6, KIND.spark, -16, 0.2); }
+  acc_runeRise(p, d, c, s) { const list = []; for (let i = 0; i < 8; i++) { const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: runeTex(i), color: hdr(c, 1.8), transparent: true, blending: ADD, depthWrite: false })), a = i / 8 * Math.PI * 2; m.userData.a = a; list.push(m); }
+    this.movers(list, 1.6, (m, t, dt, k) => { const a = m.userData.a + t * 0.8; m.position.set(p.x + Math.cos(a) * 1.6 * s, p.y + 0.3 + t * 1.4, p.z + Math.sin(a) * 1.6 * s); m.scale.setScalar(0.5 * s); m.material.opacity = Math.sin(k * Math.PI); }); }
+  acc_sigilFloat(p, d, c, s, o) { const el = o.els?.[0] || 'fire', m = new THREE.Sprite(new THREE.SpriteMaterial({ map: sigilTex(el), color: hdr(c, 1.8), transparent: true, blending: ADD, depthWrite: false }));
+    this.add(m, 1.2, (k, q) => { q.position.copy(p).add(new V3(0, 1.2 + k * 1.6, 0)); q.scale.setScalar(1.6 * s * ease(k * 4)); q.material.opacity = k > 0.6 ? (1 - k) / 0.4 : 1; }); }
 
   // ===================================================================================================================
   // Bespoke effects, by name.

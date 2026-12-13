@@ -442,6 +442,15 @@ export function projectileMesh(style, color, size = 1) {
       add(G.sphere, R.gold, 0.045, 0.045, 0.045, -0.81);
       break;
     }
+    case 'iceSword': {
+      // A sword moulded of clear ice: faceted blade, frosted guard, no steel in it.
+      const ice = realMats().ice;
+      core = add(G.box, ice, 0.12, 0.04, 1.2, 0.15); core.castShadow = true;
+      add(G.oct, ice, 0.06, 0.02, 0.24, 0.8);
+      add(G.box, glowMat(color, 1.2, 0.25), 0.17, 0.02, 1.32, 0.2);
+      add(G.oct, ice, 0.28, 0.07, 0.1, -0.45); add(G.cyl, ice, 0.035, 0.3, 0.035, -0.64).rotation.x = Math.PI / 2;
+      break;
+    }
     case 'moltenSword': {
       core = add(G.box, glowMat(color, 2.6), 0.11, 0.035, 1.15, 0.15);
       add(G.oct, glowMat(color, 2.6), 0.055, 0.02, 0.22, 0.78);

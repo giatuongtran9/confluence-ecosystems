@@ -7,6 +7,7 @@ import { ELEMENTS, CYCLE, reactionOf, sortRoots } from './elements.js';
 import { rootKey, isHarmonious, pairRelation } from './roots.js';
 
 import { rot, add, fan, ring, around, spellbookFor, SCHOOLS } from './spells.js';
+import { ACCENTS } from './accents.js';
 export { rot, SCHOOLS };
 
 const name = e => ELEMENTS[e].name;
@@ -76,7 +77,7 @@ const DUAL = {
   'metal+water': {
     title: 'Frost Sword', motto: 'Metal gathers dew; the blade grows cold.',
     primary: { school: 'guild', form: 'Moulding', name: 'Ice-Moulded Sword', cd: 0.3, desc: 'A sword moulded out of ice in your hand and thrown, piercing two beasts, cutting and chilling them.',
-      cast: a => a.projectile({ dir: a.dir, style: 'sword', color: 0xbfe8ff, speed: 36, dmg: 12, pierce: 2, range: 24, els: ['metal', 'water'] }) },
+      cast: a => a.projectile({ dir: a.dir, style: 'iceSword', color: 0xbfe8ff, speed: 36, dmg: 12, pierce: 2, range: 24, els: ['metal', 'water'] }) },
     secondary: { school: 'mage', form: 'Sword Ring', name: 'Ring of Mirror-Ice Swords', cd: 4.5, qi: 20, desc: 'Twelve swords of mirror-bright ice appear in a ring round you and burst outward in every direction.',
       cast: a => ring(12).forEach(d => a.projectile({ dir: d, style: 'sword', color: 0xbfe8ff, speed: 26, dmg: 16, pierce: 99, range: 13, els: ['metal', 'water'] })) },
     ultimate: { school: 'rite', form: 'Ninth Tier', name: 'Ninth-Tier Glacial Sword', cd: 14, qi: 50, desc: 'A ninth-tier rite: a colossal sword of ice falls from the sky onto the target, freezing everything near it, then shatters into flying shards.',
@@ -194,7 +195,7 @@ const DUAL = {
   'fire+metal': {
     title: 'Forge Knight', motto: 'Fire melts metal, and from the melt a finer blade.',
     primary: { school: 'guild', form: 'Requip', name: 'Requip: Red-Hot Blade', cd: 0.32, desc: 'A sword still red from the forge is called from your armoury and thrown. It pierces and sets its target burning.',
-      cast: a => a.projectile({ dir: a.dir, style: 'sword', color: 0xff8a3a, speed: 34, dmg: 13, pierce: 1, range: 23, els: ['metal', 'fire'] }) },
+      cast: a => a.projectile({ dir: a.dir, style: 'moltenSword', color: 0xff8a3a, speed: 34, dmg: 13, pierce: 1, range: 23, els: ['metal', 'fire'] }) },
     secondary: { school: 'monster', form: 'Shrapnel', name: 'Molten Shrapnel', cd: 4, qi: 20, desc: 'A close-range cone of molten shrapnel blown out of your palm.',
       cast: a => fan(a.dir, 11, 56).forEach(d => a.projectile({ dir: d, style: 'ember', speed: 28 + Math.random() * 6, dmg: 11, range: 9, els: ['fire', 'metal'] })) },
     ultimate: { school: 'rite', form: 'Sword Rain', name: 'Tenth-Tier Rain of Molten Swords', cd: 15, qi: 50, desc: 'A tenth-tier rite drawn in the sky over the target: for 2.5s, molten swords rain down round it.',
@@ -532,6 +533,19 @@ export function channelOf(slot, def) {
   return used.has('zone') ? 'steer' : 'gather';
 }
 
+// An ability with its accent: after it is cast, its own touch plays where it lands, on you, at your hand or down
+// your aim (see accents.js).
+function accented(s, els) {
+  const ac = ACCENTS[s.name]; if (!ac) return s;
+  const [kind, where] = ac, cast = s.cast;
+  return { ...s, accent: kind, cast: (a, st) => {
+    const r = cast(a, st), d = flat(a.dir), small = s.slot === 'primary';
+    const pos = where === 'target' ? a.target : where === 'aim' ? add(a.pos, d, 7) : where === 'hand' ? add(a.pos, d, 1.2) : a.pos;
+    a.vfx?.('accent', { kind, pos, dir: d, els, color: ELEMENTS[els[0]].color, size: small ? 0.6 : 1, delay: where === 'target' ? 0.35 : where === 'aim' ? 0.15 : 0 });
+    return r;
+  } };
+}
+
 // Kit for any combination of phases, with the slot keys and a stable identity.
 export function kitFor(els) {
   const roots = sortRoots(els), key = rootKey(roots);
@@ -541,7 +555,8 @@ export function kitFor(els) {
   else if (roots.length === 3) kit = tripleKit(roots);
   else if (roots.length === 4) kit = quadKit(roots);
   else kit = fiveKit();
-  return { key, roots, ...kit, spells: spellbookFor(roots), slots: ['primary', 'secondary', 'ultimate'].map(slot => ({ slot, input: { primary: 'LMB', secondary: 'RMB', ultimate: 'Q' }[slot], ...kit[slot], qi: kit[slot].qi || 0, channel: channelOf(slot, kit[slot]) })) };
+  return { key, roots, ...kit, spells: spellbookFor(roots).map(s => accented(s, s.els)),
+    slots: ['primary', 'secondary', 'ultimate'].map(slot => accented({ slot, input: { primary: 'LMB', secondary: 'RMB', ultimate: 'Q' }[slot], ...kit[slot], qi: kit[slot].qi || 0, channel: channelOf(slot, kit[slot]) }, roots)) };
 }
 
 export const DUAL_KEYS = Object.keys(DUAL_BY_KEY);

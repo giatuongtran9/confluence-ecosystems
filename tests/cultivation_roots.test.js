@@ -188,3 +188,21 @@ test('every ability is drawn from an anime school: all techniques of all 34 root
     for (const k of kinds) assert.equal(typeof SchoolFX.prototype[`fx_${k}`], 'function', `${s.name}: no effect '${k}'`);
   }
 });
+
+test('no two of the 242 abilities look the same, and each has an effect of its own', async () => {
+  const [, R, K] = await load(), { SchoolFX } = await import('../cultivation/src/schoolfx.js'), seen = new Map();
+  for (const r of [...R.allRoots(), ...R.variantRoots()]) {
+    const kit = K.kitFor(r), accents = new Set();
+    for (const s of [...kit.slots, ...kit.spells]) {
+      const rec = new Set(), api = mockApi();
+      api.vfx = (k, o) => { rec.add(k === 'accent' ? 'accent:' + o.kind : 'fx:' + k); if (k === 'accent') assert.equal(typeof SchoolFX.prototype[`acc_${o.kind}`], 'function', `${s.name}: no accent '${o.kind}'`); };
+      s.cast(api, {});
+      for (const [n, o] of api.calls) if (n !== 'after') rec.add(n + ':' + (o?.kind || o?.style || '-') + (o?.look ? '/' + o.look : ''));
+      assert.ok([...rec].some(x => x.startsWith('fx:') || x.startsWith('accent:')), `${s.name} has an effect of its own`);
+      const key = [...rec].sort().join(' ') + '|' + s.school;
+      assert.ok(!seen.has(key), `${s.name} looks exactly like ${seen.get(key)}`); seen.set(key, s.name);
+      if (s.accent) { assert.ok(!accents.has(s.accent), `${r.join('+')} uses the accent ${s.accent} twice`); accents.add(s.accent); }
+    }
+  }
+  assert.equal(seen.size, 242);
+});
