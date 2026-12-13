@@ -5,7 +5,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { Particles, Smoke, Streaks, Transients, GEO, hdr } from './vfx.js';
-import { HazePass } from './realism.js';
+import { HazePass, LensPass } from './realism.js';
 import { createPlayer, setPlayerRoots, updatePlayerVisuals, createEnemy, updateEnemy, ARENA_RADIUS } from './actors.js';
 import { World, WATER, SUN_DIR, FOG_COLOR, skyMaterial } from './world.js';
 import { Combat } from './combat.js';
@@ -43,7 +43,10 @@ class Game {
     // Hot air and blasts bend the light behind them, before the glow is added.
     this.haze = new HazePass(this.camera); this.composer.addPass(this.haze);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.45, 0.45, 1.0);
-    this.composer.addPass(this.bloom); this.composer.addPass(new OutputPass());
+    this.composer.addPass(this.bloom);
+    // The lens and the eye: sun shafts, adaptation to flashes, grade, vignette and grain (see realism.js).
+    this.lens = new LensPass(this.camera, SUN_DIR); this.composer.addPass(this.lens);
+    this.composer.addPass(new OutputPass());
 
     // Light: the sky itself (as an environment map) for soft fill and reflections, plus the sun.
     const pmrem = new THREE.PMREMGenerator(renderer), skyScene = new THREE.Scene();
@@ -60,6 +63,7 @@ class Game {
     this.particles.ground = this.transients.ground = (x, z) => this.world.floorAt(x, z);
     // Sparks streak and bounce; flames shimmer the air; smoke is lit by the sun and soft against the ground.
     this.particles.streaks = new Streaks(scene); this.particles.streaks.ground = this.smoke.ground = this.particles.ground;
+    this.particles.chunks = new Streaks(scene, 1500, true); this.particles.chunks.ground = this.particles.ground;
     this.particles.haze = this.transients.haze = this.haze; this.smoke.mat.uniforms.uSun.value.copy(SUN_DIR);
     this.chan = new ChannelFX(scene, this.particles, (x, z) => this.world.floorAt(x, z)); this.circles = new Circles(scene, (x, z) => this.world.floorAt(x, z)); this.holds = { primary: null, secondary: null };
     this.player = createPlayer(scene);
@@ -392,9 +396,33 @@ class Game {
   killEnemy(e) {
     e.alive = false; this.stats.kills++;
     this.player.qi = Math.min(this.player.maxQi, this.player.qi + 2);
-    this.particles.burst(e.pos, [0x9a4aff, 0x2a1a3a, 0xff3030], e.T.xp * 14 + 10, 6, { y: e.pos.y + 0.8, abs: true, up: 0.8, size: 0.9 });
-    this.transients.shockwave(e.pos, 0x9a4aff, e.radius * 2.5, 0.35);
-    this.scene.remove(e.mesh);
+    this.fallDead(e);
+  }
+  // A beast dies as a body would: no flash of light. A frozen one shatters; any other topples away from you, hits the
+  // ground in a thud of dust, lies a few seconds (smouldering if it was burning) and sinks into the earth.
+  fallDead(e) {
+    const m = e.mesh, L = e.look || {}, sfx = this.schoolfx, P = this.particles, h = e.height || 2, gy = e.floor;
+    e.hpBar.visible = false; e.skin.emissive.setHex(0x000000);
+    if (L.frost > 0.5) {
+      this.scene.remove(m);
+      const c = new THREE.Vector3(e.pos.x, gy + h * 0.5, e.pos.z);
+      for (let i = 0; i < 3; i++) sfx.shards(c.clone().add(new THREE.Vector3((Math.random() - 0.5) * e.radius, (Math.random() - 0.4) * h * 0.6, (Math.random() - 0.5) * e.radius)), 10, 1.4 + e.radius * 0.6);
+      for (let i = 0; i < 10; i++) this.smoke.emit(c.x, gy + Math.random() * h, c.z, (Math.random() - 0.5) * 2, 0.2, (Math.random() - 0.5) * 2, 0xe6eef4, 0.8 + e.radius * 0.4, 1.6, 2, -0.2, 1.6);
+      P.dust(e.pos, e.radius * 1.6, { color: 0xe2e9ee, life: 1.2 });
+      return;
+    }
+    const dir = new THREE.Vector3(e.pos.x - this.player.pos.x, 0, e.pos.z - this.player.pos.z); if (dir.lengthSq() < 1e-4) dir.set(0, 0, -1); dir.normalize();
+    const axis = new THREE.Vector3(dir.z, 0, -dir.x), q0 = m.quaternion.clone(), q = new THREE.Quaternion(), burnt = (L.char || 0) > 0.3 || (L.burn || 0) > 0.3;
+    const life = 4.2, fallT = 0.55 + h * 0.08; let landed = false;
+    this.transients.add(m, life, (k, o, dt) => {
+      const t = k * life, f = Math.min(1, t / fallT), ang = f * f * Math.PI * 0.47;
+      o.quaternion.copy(q.setFromAxisAngle(axis, ang)).multiply(q0);
+      if (f >= 1 && !landed) { landed = true; const at = { x: e.pos.x + dir.x * h * 0.6, z: e.pos.z + dir.z * h * 0.6 };
+        P.dust(at, e.radius * 1.4 + h * 0.3, { color: 0x8f826c, life: 1.3 }); this.shake(Math.min(0.25, 0.05 * h)); }
+      if (burnt && Math.random() < dt * 12) { const p = o.position, d = Math.random() * h * 0.8;
+        this.smoke.emit(p.x + dir.x * d + (Math.random() - 0.5) * 0.5, gy + 0.4, p.z + dir.z * d + (Math.random() - 0.5) * 0.5, 0, 0.8 + Math.random(), 0, Math.random() < 0.5 ? 0x2a2624 : 0x3c3632, 0.5, 2, 2.2, 0.8, 1.2, t < 2 ? 0.5 : 0); }
+      if (t > life - 1.4) o.position.y = gy - (t - (life - 1.4)) / 1.4 * (e.radius + 0.6);
+    });
   }
   aliveCount() { return this.enemies.filter(e => e.alive && !e.T.dummy).length + (this.spawnQueue?.length || 0); }
   shake(k) { this.shakeAmt = Math.min(1.6, this.shakeAmt + k); }
@@ -526,7 +554,7 @@ class Game {
     this.player.channel = this.channelPose();
     updatePlayerVisuals(this.player, t, this.paused ? 0 : dt);
     this.drawChannel(t, this.paused ? 0 : dt);
-    this.particles.update(this.paused ? 0 : dt); this.transients.update(this.paused ? 0 : dt); this.circles.update(this.paused ? 0 : dt); this.haze.update(this.paused ? 0 : dt);
+    this.particles.update(this.paused ? 0 : dt); this.transients.update(this.paused ? 0 : dt); this.circles.update(this.paused ? 0 : dt); this.haze.update(this.paused ? 0 : dt); this.lens.update(this.paused ? 0 : dt);
     this.shakeAmt = Math.max(0, this.shakeAmt - dt * 2.5);
     const sh = this.shakeAmt * this.shakeAmt * 0.5;
     this.camera.position.copy(this.camPos).add(V.set((Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh));
@@ -543,7 +571,7 @@ class Game {
     this.quality = q;
     this.renderer.setPixelRatio(Q.pr); this.composer.setPixelRatio(Q.pr);
     this.sun.shadow.mapSize.set(Q.sh, Q.sh); if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; }
-    this.world.grassFar.value = Q.far;
+    this.world.grassFar.value = Q.far; this.lens.shafts = q < 2 ? 1 : 0;
     this.resize();
     if (announce) this.ui.toast(`Graphics: ${['High', 'Medium', 'Low'][q]} · press G to change`);
   }

@@ -69,7 +69,7 @@ export class Particles {
     this.pos = new Float32Array(max * 3); this.col = new Float32Array(max * 3);
     this.size = new Float32Array(max); this.alpha = new Float32Array(max); this.kind = new Float32Array(max); this.rot = new Float32Array(max); this.spin = new Float32Array(max);
     this.vel = new Float32Array(max * 3); this.life = new Float32Array(max); this.maxLife = new Float32Array(max); this.age = new Float32Array(max); this.gy = new Float32Array(max);
-    this.streaks = null; this.haze = null; this.ground = null;
+    this.streaks = null; this.chunks = null; this.haze = null; this.ground = null;
     this.grav = new Float32Array(max); this.drag = new Float32Array(max); this.s0 = new Float32Array(max); this.s1 = new Float32Array(max);
     g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('color', new THREE.BufferAttribute(this.col, 3).setUsage(THREE.DynamicDrawUsage));
@@ -180,7 +180,7 @@ export class Particles {
       size[i] = s1[i] + (s0[i] - s1[i]) * t; alpha[i] = Math.min(1, t * 2.2); age[i] = 1 - t;
     }
     for (const n of ['position', 'color', 'size', 'alpha', 'kind', 'rot', 'age', 'gy']) this.geo.attributes[n].needsUpdate = true;
-    this.smoke?.update(dt); this.streaks?.update(dt);
+    this.smoke?.update(dt); this.streaks?.update(dt); this.chunks?.update(dt);
   }
 }
 const HSL = {};
@@ -254,8 +254,10 @@ export class Smoke {
 // Sparks as real sparks: thin streaks drawn along their flight (the eye smears a fast hot point into a line), white-hot
 // at the head and cooling down the tail, falling under their weight and skipping off the ground where they land.
 export class Streaks {
-  constructor(scene, max = 4000) {
-    this.max = max; this.i = 0; this.ground = null;
+  // solid: bits of matter (clods, splinters, drops of mud) rather than light: drawn with ordinary blending in their own
+  // colour, so a dark clod darkens what is behind it, and smeared less along their flight.
+  constructor(scene, max = 4000, solid = false) {
+    this.max = max; this.i = 0; this.ground = null; this.solid = solid;
     const q = new THREE.InstancedBufferGeometry();
     q.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 3)); q.setIndex([0, 1, 2, 0, 2, 3]);
     this.pos = new Float32Array(max * 3); this.vel = new Float32Array(max * 3); this.col = new Float32Array(max * 3);
@@ -268,27 +270,29 @@ export class Streaks {
       vertexShader: `attribute vec3 iPos; attribute vec3 iVel; attribute vec3 iCol; attribute float iW; attribute float iA; varying vec3 vC; varying float vA; varying vec2 vQ;
         void main(){ vC = iCol; vA = iA; vQ = position.xy;
           if (iA <= 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
-          vec3 head = (viewMatrix * vec4(iPos, 1.0)).xyz, tail = (viewMatrix * vec4(iPos - iVel * 0.045, 1.0)).xyz;
+          vec3 head = (viewMatrix * vec4(iPos, 1.0)).xyz, tail = (viewMatrix * vec4(iPos - iVel * ${solid ? '0.02' : '0.045'}, 1.0)).xyz;
           vec3 ax = head - tail; float L = length(ax); ax = L > 1e-4 ? ax / L : vec3(0.0, 1.0, 0.0);
           // Never shorter than it is wide, so a spark at rest is still a round point.
           tail = head - ax * max(L, iW * 2.0);
           vec3 side = normalize(cross(ax, normalize(head))) * iW;
           vec3 p = mix(tail - ax * iW, head + ax * iW, position.y) + side * position.x;
           gl_Position = projectionMatrix * vec4(p, 1.0); }`,
-      fragmentShader: `varying vec3 vC; varying float vA; varying vec2 vQ;
+      fragmentShader: solid ? `varying vec3 vC; varying float vA; varying vec2 vQ;
+        void main(){ float a = smoothstep(0.0, 0.35, 1.0 - vQ.x * vQ.x) * smoothstep(0.0, 0.2, vQ.y) * smoothstep(1.0, 0.8, vQ.y) * min(1.0, vA * 1.5); if (a < 0.05) discard;
+          gl_FragColor = vec4(vC * (0.75 + 0.35 * vQ.y), a); }` : `varying vec3 vC; varying float vA; varying vec2 vQ;
         void main(){ float across = 1.0 - vQ.x * vQ.x, along = smoothstep(0.0, 0.85, vQ.y) * (1.0 - smoothstep(0.92, 1.0, vQ.y) * 0.6);
           float a = across * across * along * vA; if (a < 0.004) discard;
           vec3 c = mix(vC * 1.8, vec3(1.0, 0.95, 0.85) * 3.0, smoothstep(0.55, 1.0, vQ.y) * across * vA);
           gl_FragColor = vec4(c, a); }`,
-      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      transparent: true, depthWrite: false, blending: solid ? THREE.NormalBlending : THREE.AdditiveBlending,
     });
-    this.mesh = new THREE.Mesh(q, this.mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = 3; scene.add(this.mesh);
+    this.mesh = new THREE.Mesh(q, this.mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = solid ? 2 : 3; scene.add(this.mesh);
   }
   emit(x, y, z, vx, vy, vz, color, size = 0.15, life = 0.6, grav = 0, drag = 0) {
     const i = this.i, i3 = i * 3; this.i = (this.i + 1) % this.max;
     this.pos[i3] = x; this.pos[i3 + 1] = y; this.pos[i3 + 2] = z; this.vel[i3] = vx; this.vel[i3 + 1] = vy; this.vel[i3 + 2] = vz;
     tmpColor.set(color); this.col[i3] = tmpColor.r; this.col[i3 + 1] = tmpColor.g; this.col[i3 + 2] = tmpColor.b;
-    this.w[i] = Math.min(0.09, Math.max(0.025, size * 0.28)); this.life[i] = this.max0[i] = life * 1.25; this.alpha[i] = 1;
+    this.w[i] = Math.min(this.solid ? 0.14 : 0.09, Math.max(0.025, size * (this.solid ? 0.4 : 0.28))); this.life[i] = this.max0[i] = life * 1.25; this.alpha[i] = 1;
     this.grav[i] = grav; this.drag[i] = Math.min(drag, 2.5); this.gy[i] = this.ground ? this.ground(x, z) : -1e4;
   }
   update(dt) {
@@ -300,7 +304,7 @@ export class Streaks {
       pos[i3] += vel[i3] * dt; pos[i3 + 1] += vel[i3 + 1] * dt; pos[i3 + 2] += vel[i3 + 2] * dt;
       // Skip off the ground, losing most of the speed.
       if (pos[i3 + 1] < gy[i] + 0.03 && vel[i3 + 1] < 0) { pos[i3 + 1] = gy[i] + 0.03; vel[i3 + 1] *= -0.32; vel[i3] *= 0.55; vel[i3 + 2] *= 0.55; if (this.ground) gy[i] = this.ground(pos[i3], pos[i3 + 2]); }
-      const t = life[i] / max0[i]; alpha[i] = Math.min(1, t * 2.5) * (0.75 + 0.25 * Math.random());
+      const t = life[i] / max0[i]; alpha[i] = this.solid ? Math.min(1, t * 4) : Math.min(1, t * 2.5) * (0.75 + 0.25 * Math.random());
     }
     const a = this.geo.attributes; a.iPos.needsUpdate = a.iVel.needsUpdate = a.iCol.needsUpdate = a.iW.needsUpdate = a.iA.needsUpdate = true;
   }

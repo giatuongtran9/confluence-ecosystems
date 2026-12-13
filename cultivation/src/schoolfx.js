@@ -585,8 +585,15 @@ export class SchoolFX {
   acc_orbitRings(p, d, c, s) { const list = [0, 1, 2].map(i => { const m = new THREE.Mesh(TORUS, glow(i ? c : 0xffffff, 2, 0.8)); m.userData.ax = new V3(rnd(-1, 1), 1, rnd(-1, 1)).normalize(); m.userData.sp = (i + 1) * 3; return m; });
     this.movers(list, 1.4, (m, t, dt, k) => { m.position.copy(this.me).add(new V3(0, 1.2, 0)); m.rotateOnAxis(m.userData.ax, dt * m.userData.sp); m.scale.setScalar(1.1 * s * ease(t / 0.2)); m.material.opacity = 0.8 * (1 - k); }); }
   // --- Earth ---
-  acc_debris(p, d, c, s) { const list = []; for (let i = 0; i < 8; i++) { const m = new THREE.Mesh(DODEC, mats().stone); m.scale.setScalar(rnd(0.12, 0.3) * s); m.position.copy(p).add(new V3(0, 0.3, 0)); m.userData.v = new V3(rnd(-4, 4), rnd(4, 8), rnd(-4, 4)); m.userData.w = rnd(-9, 9); m.castShadow = true; list.push(m); }
-    this.movers(list, 1.6, (m, t, dt) => { const v = m.userData.v; v.y -= 22 * dt; m.position.addScaledVector(v, dt); m.rotation.x += m.userData.w * dt; const gy = this.gy(m.position.x, m.position.z) + m.scale.x * 0.6; if (m.position.y < gy) { m.position.y = gy; v.y = Math.abs(v.y) * 0.3; v.x *= 0.5; v.z *= 0.5; m.userData.w *= 0.5; } }, false);
+  acc_debris(p, d, c, s) { const list = []; for (let i = 0; i < 12; i++) { const m = new THREE.Mesh(DODEC, mats().stone), k = rnd(0.1, 0.32) * s; m.scale.set(k * rnd(0.7, 1.3), k * rnd(0.5, 1), k * rnd(0.7, 1.3)); m.position.copy(p).add(new V3(rnd(-0.4, 0.4), 0.3, rnd(-0.4, 0.4)));
+      m.userData.v = new V3(rnd(-5, 5), rnd(4, 10), rnd(-5, 5)); m.userData.w = new V3(rnd(-9, 9), rnd(-9, 9), rnd(-9, 9)); m.userData.big = k > 0.22 * s; m.castShadow = true; list.push(m); }
+    // Stones arc, tumble, trail dust if they are big, kick up a puff where they land and skip on, then sink into the grass.
+    this.movers(list, 2.4, (m, t, dt) => { const v = m.userData.v, u = m.userData; v.y -= 22 * dt; m.position.addScaledVector(v, dt); m.rotation.x += u.w.x * dt; m.rotation.y += u.w.y * dt; m.rotation.z += u.w.z * dt;
+      if (u.big && v.y > -14 && Math.random() < 0.5) this.smoke(m.position.clone(), new V3(0, 0.3, 0), 0x8a7e68, 0.3, 0.7, 1.4, 0.1, 2);
+      const gy = this.gy(m.position.x, m.position.z) + m.scale.y * 0.6;
+      if (m.position.y < gy) { if (v.y < -4) { this.smoke(m.position.clone(), new V3(v.x * 0.1, 0.8, v.z * 0.1), 0x8f826c, 0.5 + m.scale.x, 0.9, 2, 0.2, 2); this.P.chunks?.emit(m.position.x, m.position.y, m.position.z, v.x * 0.2, 2, v.z * 0.2, 0x4a3a28, 0.12, 0.4, -16, 0.3); }
+        m.position.y = gy; v.y = Math.abs(v.y) * 0.3; v.x *= 0.5; v.z *= 0.5; u.w.multiplyScalar(0.5); }
+      if (t > 1.9) m.position.y -= dt * m.scale.y * 1.2; }, false);
     this.smoke(p.clone().add(new V3(0, 0.4, 0)), new V3(0, 1.5, 0), 0x8a7e68, 1.4 * s, 1.4, 2, 0.3, 1.4); }
   acc_dustColumn(p, d, c, s) { for (let i = 0; i < 12; i++) this.smoke(p.clone().add(new V3(rnd(-0.6, 0.6), 0.3, rnd(-0.6, 0.6))), new V3(rnd(-0.6, 0.6), rnd(4, 7), rnd(-0.6, 0.6)), i % 2 ? 0x9a8c74 : 0x7a6e5a, 1.2 * s, 2.2, 2.2, 0.6, 1.2); }
   acc_cracks(p, d, c, s) { this.addDecal(new THREE.MeshBasicMaterial({ map: crackTex(), color: 0x14100c, transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }), 2.4 * s, p, 7, (k, o) => { o.material.opacity = Math.min(1, k * 20) * 0.9 * (k > 0.75 ? (1 - k) / 0.25 : 1); }); this.g.shake?.(0.12); }

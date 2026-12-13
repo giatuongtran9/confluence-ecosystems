@@ -1,7 +1,7 @@
 // The cultivator and the demonic beasts: meshes, movement, status marks and enemy behaviour.
 import * as THREE from 'three';
 import { ELEMENTS, ORDER, ALL } from './elements.js';
-import { GEO, glowMat, formationTexture, hdr } from './vfx.js';
+import { GEO, glowMat, formationTexture, hdr, KIND } from './vfx.js';
 import { creatureTexture, clothTexture } from './textures.js';
 
 export const ARENA_RADIUS = 80; // the walkable valley (see world.js LIMIT)
@@ -249,9 +249,60 @@ function enemyMesh(type) {
   return { g, skin, rig };
 }
 
+// What has happened to a beast shows on its body, not as a glow: fire chars the hide in black patches with cracks
+// that glow while it burns; frost builds white rime on the faces turned to the sky and a clear glaze elsewhere;
+// water darkens the hide, makes it glossy and runs down it in streaks; mud cakes the legs. Each beast's skin carries
+// its own amounts, which ease in and out (a hide dries over a few seconds, char fades slowly, frost melts into wet).
+const STATUS_GLSL = `
+  varying vec3 vStW; varying vec3 vStN;
+  uniform float uFrost, uWet, uChar, uBurn, uMud, uFloor, uStT;
+  float stH(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+  float stN(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(stH(i), stH(i + vec3(1,0,0)), f.x), mix(stH(i + vec3(0,1,0)), stH(i + vec3(1,1,0)), f.x), f.y),
+               mix(mix(stH(i + vec3(0,0,1)), stH(i + vec3(1,0,1)), f.x), mix(stH(i + vec3(0,1,1)), stH(i + vec3(1,1,1)), f.x), f.y), f.z); }
+  float stF(vec3 p){ return stN(p) * 0.55 + stN(p * 2.3 + 7.1) * 0.3 + stN(p * 5.1 + 3.3) * 0.15; }
+`;
+function statusSkin(mat) {
+  const u = { uFrost: { value: 0 }, uWet: { value: 0 }, uChar: { value: 0 }, uBurn: { value: 0 }, uMud: { value: 0 }, uFloor: { value: 0 }, uStT: { value: 0 } };
+  mat.userData.st = u; mat.customProgramCacheKey = () => 'status-skin';
+  mat.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, u);
+    sh.vertexShader = 'varying vec3 vStW; varying vec3 vStN;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+      vStW = (modelMatrix * vec4(transformed, 1.0)).xyz; vStN = normalize(mat3(modelMatrix) * objectNormal);`);
+    sh.fragmentShader = STATUS_GLSL + sh.fragmentShader
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        float stn = stF(vStW * 2.2), stUp = clamp(vStN.y * 0.65 + 0.45, 0.0, 1.0);
+        // Water: porous hide darkens; runnels stream down it.
+        float run = smoothstep(0.55, 0.8, stN(vec3(vStW.x * 9.0, vStW.y * 1.2 + uStT * 0.9, vStW.z * 9.0)));
+        diffuseColor.rgb *= 1.0 - uWet * (0.38 + 0.15 * run);
+        // Mud cakes the legs from the ground up, patchy at its edge.
+        float stMud = uMud * smoothstep(1.25, 0.35, vStW.y - uFloor + (stn - 0.5) * 0.7);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.15, 0.1) * (0.8 + stn * 0.4), stMud);
+        // Fire: black char in patches.
+        float stCh = uChar * smoothstep(0.5, 0.64, stn + uChar * 0.1);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.035, 0.03, 0.028), stCh);
+        // Frost: rime on the upper faces, a thin pale glaze everywhere else.
+        float stRime = uFrost * smoothstep(0.38, 0.72, stUp * 0.75 + stn * 0.45);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.92, 0.97), stRime);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.8, 0.92, 1.08) + vec3(0.05, 0.08, 0.12), uFrost * (1.0 - stRime) * 0.8);`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        roughnessFactor = mix(roughnessFactor, 0.16, uWet * 0.85 * (1.0 - stCh));
+        roughnessFactor = mix(roughnessFactor, 0.45, stMud * 0.8);
+        roughnessFactor = mix(roughnessFactor, 0.95, stCh);
+        roughnessFactor = mix(roughnessFactor, mix(0.08, 0.75, stRime / max(uFrost, 1e-3)), uFrost * 0.9);`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        // While it burns, the char splits along cracks that glow and pulse; hoar frost catches the light in specks.
+        float stCr = 1.0 - smoothstep(0.0, 0.045, abs(stF(vStW * 3.1 + 11.0) - 0.5));
+        float stFl = 0.65 + 0.35 * sin(uStT * 9.0 + stn * 20.0);
+        totalEmissiveRadiance += vec3(1.0, 0.33, 0.07) * stCr * uBurn * smoothstep(0.05, 0.6, stCh) * stFl * 1.8;
+        totalEmissiveRadiance += vec3(0.9, 0.95, 1.0) * step(0.992, stH(floor(vStW * 38.0))) * stRime * 0.7;`);
+  };
+  return u;
+}
+
 const barGeo = new THREE.PlaneGeometry(1, 0.12);
 export function createEnemy(scene, type, x, z, scale = 1) {
-  const T = ENEMY_TYPES[type], { g, skin, rig } = enemyMesh(type);
+  const T = ENEMY_TYPES[type], { g, skin, rig } = enemyMesh(type), st = statusSkin(skin);
   g.position.set(x, 0, z); scene.add(g);
   const hpBar = new THREE.Group();
   const bg = new THREE.Mesh(barGeo, new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.6, depthWrite: false }));
@@ -266,6 +317,7 @@ export function createEnemy(scene, type, x, z, scale = 1) {
     kb: new THREE.Vector2(), atkCd: 0.6 + Math.random(), shootCd: 1.5 + Math.random() * 1.5,
     marks: {}, burnDps: 0, rooted: 0, frozen: 0, stunned: 0, mud: 0, zoneSlow: 0, slowT: 0, slowAmt: 0,
     reactCd: 0, flash: 0, hop: 0, sinceHit: 9, dotAcc: 0, dotShown: 0,
+    st, look: { frost: 0, wet: 0, char: 0, burn: 0, mud: 0, emit: 0 },
   };
 }
 
@@ -333,12 +385,44 @@ export function updateEnemy(e, dt, game, camera) {
   e.hop = Math.max(0, e.hop - dt);
   e.mesh.position.y = e.floor + (e.hop > 0 ? Math.sin(e.hop / 0.25 * Math.PI) * 0.4 : 0) + (e.stunned > 0 ? Math.abs(Math.sin(game.time * 10)) * 0.15 : 0);
   e.flash = Math.max(0, e.flash - dt);
-  e.skin.emissive.setHex(e.flash > 0 ? 0xffffff : e.frozen > 0 ? 0x2a6aa0 : e.marks.fire ? 0x501800 : e.marks.thunder ? 0x241650 : e.marks.ice ? 0x10304a : 0x000000);
-  e.skin.emissiveIntensity = e.flash > 0 ? 0.9 : 1;
+  // A blow brightens the hide only a little (no white flash); a charged beast flickers faintly violet.
+  const zap = e.marks.thunder && Math.random() < 0.3;
+  e.skin.emissive.setHex(e.flash > 0 ? 0x3a3430 : zap ? 0x2a1a60 : 0x000000);
+  e.skin.emissiveIntensity = e.flash > 0 ? e.flash / 0.12 : 1;
+  statusLook(e, dt, game);
   e.fg.scale.x = Math.max(0.001, e.hp / e.maxHp); e.fg.position.x = -(1 - e.fg.scale.x) / 2;
   e.hpBar.quaternion.copy(camera.quaternion).premultiply(tmpQ.copy(e.mesh.quaternion).invert());
   let k = 0; const shown = ALL.filter(el => e.marks[el]);
   e.markMeshes.forEach((m, i) => { const on = !!e.marks[ALL[i]]; m.visible = on; if (on) { m.position.set((k - (shown.length - 1) / 2) * 0.28 / e.hpBar.scale.x, 0.22, 0); m.scale.set(0.11 / e.hpBar.scale.x, 0.11, 0.11); k++; } });
+}
+
+// Ease each beast's status toward what is on it, write it to its skin, and throw off what it would throw off:
+// flames and smoke while burning (steam if it is also wet), drips while wet, cold mist while frozen, sparks while charged.
+const tmpV = new THREE.Vector3();
+function statusLook(e, dt, game) {
+  const L = e.look, u = e.st, m = e.marks, ease = (v, to, up, down) => v + Math.max(-down * dt, Math.min(up * dt, to - v));
+  const frozen = e.frozen > 0;
+  const wasFrost = L.frost;
+  L.frost = ease(L.frost, frozen ? 1 : m.ice ? 0.5 : 0, 3, 0.5);
+  L.burn = ease(L.burn, m.fire ? 1 : 0, 3, 0.8);
+  L.wet = ease(L.wet, m.water || e.mud > 0 ? 1 : 0, 4, 0.22 + L.burn * 0.8);
+  if (wasFrost > L.frost) L.wet = Math.min(1, L.wet + (wasFrost - L.frost) * 1.2); // melting frost leaves it wet
+  L.char = Math.min(1, Math.max(0, L.char + (L.burn > 0.2 ? dt * 0.45 : -dt * 0.05)));
+  L.mud = ease(L.mud, e.mud > 0 ? 1 : m.earth ? 0.6 : 0, 3, 0.15);
+  u.uFrost.value = L.frost; u.uWet.value = L.wet; u.uChar.value = L.char; u.uBurn.value = L.burn; u.uMud.value = L.mud; u.uFloor.value = e.floor; u.uStT.value = game.time;
+  if (!dt || e.T.dummy && !L.burn && !L.wet && !L.frost) return;
+  const P = game.particles, S = game.smoke, h = e.height || 2, r = e.radius || 0.8;
+  const body = (lo = 0.15, hi = 0.95) => tmpV.set(e.pos.x + (Math.random() - 0.5) * r * 1.3, e.pos.y + h * (lo + Math.random() * (hi - lo)), e.pos.z + (Math.random() - 0.5) * r * 1.3);
+  const n = k => { const f = k * dt; return Math.floor(f) + (Math.random() < f % 1 ? 1 : 0); };
+  for (let i = n(L.burn * 40); i--;) { const p = body(); P.emit(p.x, p.y, p.z, (Math.random() - 0.5) * 0.6, 1.4 + Math.random() * 1.8, (Math.random() - 0.5) * 0.6, Math.random() < 0.25 ? 0xffc060 : Math.random() < 0.6 ? 0xff6a20 : 0xe03a10, 0.5 + Math.random() * 0.45, 0.4 + Math.random() * 0.35, 2.4, 1, 0.15, KIND.flame); }
+  for (let i = n(L.burn * 5 + L.char * 1.5); i--;) { const p = body(0.6, 1.1); S?.emit(p.x, p.y, p.z, (Math.random() - 0.5) * 0.4, 1.2 + Math.random(), (Math.random() - 0.5) * 0.4, Math.random() < 0.5 ? 0x2a2624 : 0x3a3430, 0.5 + Math.random() * 0.4, 1.6 + Math.random(), 2.2, 0.9, 1.2, L.burn); }
+  if (L.burn > 0.2 && L.wet > 0.2) for (let i = n(10 * L.wet); i--;) { const p = body(0.3, 1); S?.emit(p.x, p.y, p.z, 0, 1.5 + Math.random(), 0, 0xe8ecef, 0.4, 0.9, 2.4, 1.2, 1.5, 0); }
+  if (P.streaks) for (let i = n(L.wet * 12 * (1 - L.frost)); i--;) { const p = body(0.25, 0.9); P.streaks.emit(p.x, p.y, p.z, 0, -0.5, 0, 0xcfe4f0, 0.1, 0.6, -14, 0); }
+  for (let i = n(L.frost * 5); i--;) { const p = body(0.2, 0.9); S?.emit(p.x, p.y, p.z, (Math.random() - 0.5) * 0.3, -0.35, (Math.random() - 0.5) * 0.3, 0xe6eef4, 0.45, 1.3, 1.6, -0.25, 1.6, 0); }
+  for (let i = n(L.mud * 3 * (e.mud > 0 ? 1 : 0)); i--;) { const p = body(0.05, 0.35); (P.chunks || P.streaks)?.emit(p.x, p.y, p.z, 0, -0.2, 0, 0x3a2a1c, 0.14, 0.5, -12, 0); }
+  if (m.thunder && Math.random() < dt * 3) { const p = body(0.3, 1); game.schoolfx?.crackle?.(p.clone(), 0.6, 0xb8c8ff, false, 0.07); }
+  // A burning beast lights the ground round it.
+  if (L.burn > 0.5 && Math.random() < dt * 1.5) game.schoolfx?.light?.(e.pos, 0xff7a2a, 10 * L.burn, 6, 0.6, 1.2);
 }
 
 // Limbs swing with the distance travelled; idle creatures breathe; the ogre swings its club when it strikes.

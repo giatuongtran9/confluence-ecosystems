@@ -8,7 +8,7 @@ const MAX = 700;
 export class HazePass extends Pass {
   constructor(camera) {
     super();
-    this.camera = camera; this.scene = new THREE.Scene(); this.scale = 0.5; this.time = 0; this.live = 0;
+    this.camera = camera; this.scene = new THREE.Scene(); this.scale = 0.5; this.time = 0; this.live = 0; this.budget = 18;
     this.rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
     // Shimmer: soft blobs rising off hot things, each bending the picture in a moving ripple.
     const g = new THREE.BufferGeometry();
@@ -38,10 +38,10 @@ export class HazePass extends Pass {
       uniforms: { tDiffuse: { value: null }, tHaze: { value: this.rt.texture } },
       vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
       fragmentShader: `uniform sampler2D tDiffuse, tHaze; varying vec2 vUv;
-        void main(){ vec2 o = clamp(texture2D(tHaze, vUv).xy, vec2(-0.035), vec2(0.035));
+        void main(){ vec2 o = texture2D(tHaze, vUv).xy; float ol = length(o); o *= ol > 0.0 ? min(ol, 0.014 * (1.0 - exp(-ol / 0.014))) / ol : 0.0;
           // Bent light splits a little by colour, as it does through hot air.
           vec4 c = texture2D(tDiffuse, vUv + o);
-          c.r = texture2D(tDiffuse, vUv + o * 1.15).r; c.b = texture2D(tDiffuse, vUv + o * 0.85).b;
+          c.r = texture2D(tDiffuse, vUv + o * 1.06).r; c.b = texture2D(tDiffuse, vUv + o * 0.94).b;
           gl_FragColor = c; }`,
       depthTest: false, depthWrite: false,
     }));
@@ -49,6 +49,8 @@ export class HazePass extends Pass {
   }
   // Hot air rising from a point, for a time.
   heat(x, y, z, size = 1.5, life = 1, k = 1) {
+    // However many fires there are, the air only shimmers so much: a frame takes a limited number of new hot spots.
+    if (this.budget <= 0) return; this.budget--;
     const i = this.i, i3 = i * 3; this.i = (this.i + 1) % MAX;
     this.pos[i3] = x; this.pos[i3 + 1] = y; this.pos[i3 + 2] = z; this.size[i] = size; this.life[i] = this.max0[i] = life; this.k[i] = k; this.live = Math.max(this.live, life);
   }
@@ -67,7 +69,7 @@ export class HazePass extends Pass {
     this.scene.add(m); this.rings.push({ m, t: 0, life });
   }
   update(dt) {
-    this.time += dt; this.mat.uniforms.uTime.value = this.time; this.live = Math.max(0, this.live - dt);
+    this.budget = 18; this.time += dt; this.mat.uniforms.uTime.value = this.time; this.live = Math.max(0, this.live - dt);
     const { pos, size, alpha, life, max0, k } = this;
     for (let i = 0; i < MAX; i++) {
       if (life[i] <= 0) { alpha[i] = 0; continue; }
@@ -93,5 +95,96 @@ export class HazePass extends Pass {
     renderer.setClearColor(cc, ca);
     this.quad.material.uniforms.tDiffuse.value = readBuffer.texture;
     renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer); this.quad.render(renderer);
+  }
+}
+
+// The camera itself. A real lens and a real eye do a few things to the picture that a renderer does not:
+// - Light shafts: the sun shining through leaves, smoke and dust throws streaks of light toward the viewer
+//   (bright pixels near the sun are smeared outward from it, so anything dark in front of the sun cuts shadows into them).
+// - Eye adaptation: a sudden flash dims everything else for a moment, and the eye takes a second to open up again.
+//   Two running averages of the frame's brightness are kept on the GPU (a fast one and a slow one); the picture is
+//   exposed by their ratio, so a steady scene keeps exactly its tuned look and only changes in light are felt.
+// - A grade (cool shadows, warm light), a soft vignette, a little colour split toward the corners, and film grain.
+const VS = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
+const rt = (w, h, filter = THREE.LinearFilter) => new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: filter, magFilter: filter });
+export class LensPass extends Pass {
+  constructor(camera, sunDir) {
+    super();
+    this.camera = camera; this.sunDir = sunDir; this.time = 0; this.dt = 0; this.shafts = 1; this.flip = 0; this.first = true;
+    this.lum = rt(32, 32); this.lum8 = rt(8, 8, THREE.NearestFilter); this.lum2 = rt(2, 2, THREE.NearestFilter);
+    this.adapt = [rt(1, 1, THREE.NearestFilter), rt(1, 1, THREE.NearestFilter)];
+    this.shaftA = rt(1, 1); this.shaftB = rt(1, 1);
+    const q = (fs, uniforms) => new FullScreenQuad(new THREE.ShaderMaterial({ uniforms, vertexShader: VS, fragmentShader: fs, depthTest: false, depthWrite: false }));
+    // Metering: log brightness, weighted toward the middle of the frame as a camera meters.
+    this.qLum = q(`uniform sampler2D tIn; varying vec2 vUv;
+      void main(){ float s = 0.0; for (int i = 0; i < 4; i++) { vec2 o = vec2(float(i % 2), float(i / 2)) * 0.5 - 0.25; vec3 c = texture2D(tIn, vUv + o / 32.0).rgb; s += log(dot(c, vec3(0.2126, 0.7152, 0.0722)) + 0.02); }
+        float w = 1.0 - 0.6 * smoothstep(0.15, 0.7, length(vUv - 0.5)); gl_FragColor = vec4(s * 0.25 * w, w, 0.0, 1.0); }`, { tIn: { value: null } });
+    // 4 x 4 box down-sample (weighted sums carried in red, weights in green).
+    this.qDown = q(`uniform sampler2D tIn; uniform vec2 uTex; varying vec2 vUv;
+      void main(){ vec2 s = vec2(0.0); for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) s += texture2D(tIn, vUv + (vec2(float(x), float(y)) - 1.5) * uTex).rg; gl_FragColor = vec4(s / 16.0, 0.0, 1.0); }`,
+      { tIn: { value: null }, uTex: { value: new THREE.Vector2() } });
+    // Adaptation: red follows the frame quickly (what the eye has just been hit by), green follows it slowly (what it is used to).
+    this.qAdapt = q(`uniform sampler2D tLum, tPrev; uniform float uDt, uFirst; varying vec2 vUv;
+      void main(){ vec2 s = vec2(0.0); for (int i = 0; i < 4; i++) s += texture2D(tLum, vec2(float(i % 2), float(i / 2)) * 0.5 + 0.25).rg;
+        float cur = exp(s.x / max(s.y, 1e-3)); vec2 p = texture2D(tPrev, vec2(0.5)).rg;
+        if (uFirst > 0.5 || p.x <= 0.0 || p.y <= 0.0) p = vec2(cur);
+        float fast = p.x + (cur - p.x) * (1.0 - exp(-uDt * (cur > p.x ? 9.0 : 2.5)));
+        float slow = p.y + (cur - p.y) * (1.0 - exp(-uDt * 0.45));
+        gl_FragColor = vec4(fast, slow, 0.0, 1.0); }`, { tLum: { value: null }, tPrev: { value: null }, uDt: { value: 0 }, uFirst: { value: 1 } });
+    // Shaft source: the bright parts of the frame round the sun only.
+    // Weighted by how close each pixel's line of sight is to the sun, so a sun just above the frame still throws rays.
+    this.qMask = q(`uniform sampler2D tIn; uniform mat4 uInvVP; uniform vec3 uCam, uSunDir; varying vec2 vUv;
+      void main(){ vec3 c = texture2D(tIn, vUv).rgb; float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        vec4 w = uInvVP * vec4(vUv * 2.0 - 1.0, 1.0, 1.0); vec3 d = normalize(w.xyz / w.w - uCam);
+        float f = pow(max(dot(d, uSunDir), 0.0), 7.0);
+        gl_FragColor = vec4(c * smoothstep(0.24, 0.75, l) * f, 1.0); }`, { tIn: { value: null }, uInvVP: { value: new THREE.Matrix4() }, uCam: { value: new THREE.Vector3() }, uSunDir: { value: new THREE.Vector3() } });
+    // Smear outward from the sun; run twice at different lengths for long, soft streaks.
+    this.qRadial = q(`uniform sampler2D tIn; uniform vec2 uSun; uniform float uLen; varying vec2 vUv;
+      void main(){ vec2 d = (vUv - uSun) * uLen / 24.0; vec2 p = vUv; vec3 s = vec3(0.0); float w = 1.0, tw = 0.0;
+        for (int i = 0; i < 24; i++) { s += texture2D(tIn, p).rgb * w; tw += w; w *= 0.95; p -= d; }
+        gl_FragColor = vec4(s / tw, 1.0); }`, { tIn: { value: null }, uSun: { value: new THREE.Vector2() }, uLen: { value: 0.5 } });
+    this.qOut = q(`uniform sampler2D tIn, tShaft, tAdapt; uniform float uShaft, uTime, uAspect, uAdaptOn; varying vec2 vUv;
+      float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+      void main(){ vec2 c = vUv - 0.5; float r2 = dot(c * vec2(uAspect, 1.0), c * vec2(uAspect, 1.0));
+        // Lateral colour: the lens bends red and blue a hair differently, only noticeable toward the corners.
+        vec2 ca = c * r2 * 0.006;
+        vec3 col = vec3(texture2D(tIn, vUv + ca).r, texture2D(tIn, vUv).g, texture2D(tIn, vUv - ca).b);
+        col += texture2D(tShaft, vUv).rgb * uShaft * vec3(1.0, 0.92, 0.78);
+        vec2 a = texture2D(tAdapt, vec2(0.5)).rg; float ex = clamp(pow(max(a.y, 1e-4) / max(a.x, 1e-4), 0.75), 0.45, 1.18);
+        col *= mix(1.0, ex, uAdaptOn);
+        // Grade: shadows lean cool, lit parts lean warm; a touch more saturation.
+        float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
+        col *= mix(vec3(0.96, 0.99, 1.05), vec3(1.035, 1.0, 0.95), smoothstep(0.02, 0.7, l));
+        col = max(mix(vec3(l), col, 1.06), 0.0);
+        col *= 1.0 - 0.28 * smoothstep(0.18, 0.9, r2);
+        col *= 1.0 + (hash(vUv * 1024.0 + fract(uTime * 7.31) * 97.0) - 0.5) * 0.045;
+        gl_FragColor = vec4(col, 1.0); }`,
+      { tIn: { value: null }, tShaft: { value: this.shaftB.texture }, tAdapt: { value: null }, uShaft: { value: 0 }, uTime: { value: 0 }, uAspect: { value: 1 }, uAdaptOn: { value: 1 } });
+    this.sunNdc = new THREE.Vector3(); this.fwd = new THREE.Vector3();
+  }
+  update(dt) { this.time += dt; this.dt = dt; }
+  setSize(w, h) { this.aspect = w / Math.max(1, h); const sw = Math.max(1, Math.round(w / 4)), sh = Math.max(1, Math.round(h / 4)); this.shaftA.setSize(sw, sh); this.shaftB.setSize(sw, sh); }
+  render(renderer, writeBuffer, readBuffer) {
+    const src = readBuffer.texture, U = m => m.material.uniforms;
+    // Meter and adapt.
+    U(this.qLum).tIn.value = src; renderer.setRenderTarget(this.lum); this.qLum.render(renderer);
+    U(this.qDown).tIn.value = this.lum.texture; U(this.qDown).uTex.value.set(1 / 32, 1 / 32); renderer.setRenderTarget(this.lum8); this.qDown.render(renderer);
+    U(this.qDown).tIn.value = this.lum8.texture; U(this.qDown).uTex.value.set(1 / 8, 1 / 8); renderer.setRenderTarget(this.lum2); this.qDown.render(renderer);
+    const prev = this.adapt[this.flip], next = this.adapt[1 - this.flip]; this.flip = 1 - this.flip;
+    U(this.qAdapt).tLum.value = this.lum2.texture; U(this.qAdapt).tPrev.value = prev.texture; U(this.qAdapt).uDt.value = Math.min(this.dt, 0.1); U(this.qAdapt).uFirst.value = this.first ? 1 : 0;
+    renderer.setRenderTarget(next); this.qAdapt.render(renderer); this.first = false;
+    // Sun shafts, only while the sun is in front of the camera.
+    const cam = this.camera; this.sunNdc.copy(cam.position).addScaledVector(this.sunDir, 2000).project(cam);
+    cam.getWorldDirection(this.fwd); const facing = this.fwd.dot(this.sunDir);
+    const sx = this.sunNdc.x * 0.5 + 0.5, sy = this.sunNdc.y * 0.5 + 0.5, edge = Math.max(Math.abs(this.sunNdc.x), Math.abs(this.sunNdc.y));
+    const vis = this.shafts * THREE.MathUtils.smoothstep(facing, 0.1, 0.55) * (1 - THREE.MathUtils.smoothstep(edge, 1.6, 3.2));
+    if (vis > 0.01) {
+      U(this.qMask).tIn.value = src; U(this.qMask).uInvVP.value.multiplyMatrices(cam.matrixWorld, cam.projectionMatrixInverse); U(this.qMask).uCam.value.copy(cam.position); U(this.qMask).uSunDir.value.copy(this.sunDir); renderer.setRenderTarget(this.shaftA); this.qMask.render(renderer);
+      U(this.qRadial).tIn.value = this.shaftA.texture; U(this.qRadial).uSun.value.set(sx, sy); U(this.qRadial).uLen.value = 0.55; renderer.setRenderTarget(this.shaftB); this.qRadial.render(renderer);
+      U(this.qRadial).tIn.value = this.shaftB.texture; U(this.qRadial).uLen.value = 0.22; renderer.setRenderTarget(this.shaftA); this.qRadial.render(renderer);
+      U(this.qOut).tShaft.value = this.shaftA.texture;
+    }
+    U(this.qOut).uShaft.value = vis * 0.9; U(this.qOut).tIn.value = src; U(this.qOut).tAdapt.value = next.texture; U(this.qOut).uTime.value = this.time; U(this.qOut).uAspect.value = this.aspect;
+    renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer); this.qOut.render(renderer);
   }
 }

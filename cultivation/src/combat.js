@@ -358,6 +358,9 @@ export class Combat {
       for (let i = 0; i < 10 + r * 4; i++) { const a = Math.random() * 6.28, sp = 3 + Math.random() * r * 2;
         P.emit(at.x, gyv + 0.2, at.z, Math.cos(a) * sp, 4 + Math.random() * 6, Math.sin(a) * sp, Math.random() < 0.5 ? 0xd8b080 : 0xfff0d0, 0.12, 0.9, -18, 0.3, 0, KIND.spark); }
     }
+    // Embers drift up out of a fire and come down slowly; the biggest blasts raise a column of smoke with a rolling cap.
+    if ((s === 'fire' || s === 'lava' || s === 'eruption') && r >= 1.4) this.embers(at, gyv, r);
+    if (huge && !wet) this.mushroom(at, gyv, r, s === 'fire' || s === 'lava' || s === 'eruption');
     if (s === 'fire' || s === 'lava') P.burst(at, [0xffd070, 0xff6a2b, 0xff3010], 18 + r * 10, r * 2.6, { up: 0.9, size: 1, life: 0.5 });
     else if (s === 'eruption') {
       P.burst(at, [o.color ?? 0xff6a2b, 0xffc040, 0x553322], 50, r * 2.5, { up: 2, size: 1.1, life: 0.9, grav: -16 });
@@ -369,7 +372,65 @@ export class Combat {
     } else if (s === 'steam') P.burst(at, [0x9aa8b0, 0x7a98b0], 28, r * 1.6, { up: 1.6, size: 1.1, life: 0.8, grav: 2, drag: 3 });
     else if (s === 'mud') P.burst(at, [0x7a5a3a, 0x5a4028], 40, r * 2, { up: 1.2, size: 1, life: 0.7, grav: -12 });
     else if (s === 'orevein') { P.burst(at, [0xf3e2a6, 0xd8a157], 24, 5, { up: 1 }); for (let i = 0; i < 7; i++) this.fx.spike(at, 0xd8c38a, 1.4 + Math.random(), 0.22, 1, glowMat(0xf3e2a6, 1.4)); }
-    else P.burst(at, (o.colors || o.els || []).map(e => ELEMENTS[e].color).concat(col), 14 + r * 8, r * 2.4, { up: 0.8, size: 0.8, life: 0.5 });
+    else this.matter(at, gyv, r, o.colors || els, col);
+  }
+  // What a blast is made of, thrown about as the stuff itself rather than as coloured light: sparks off metal,
+  // splinters and torn leaves off wood, a crown of water and its spray, clods of earth, flames, splinters of ice,
+  // torn grass on the wind, sparks of lightning. Unknown or unlisted phases fall back to a small coloured burst.
+  matter(at, gy, r, els, col) {
+    const P = this.pfx, St = P.streaks, Ch = P.chunks || P.streaks, S = this.g.smoke, n = k => Math.round(k * (0.6 + r * 0.5)), rnd = (a, b) => a + Math.random() * (b - a);
+    const out = (sp, up) => { const a = Math.random() * 6.28, v = sp * rnd(0.35, 1); return [Math.cos(a) * v, up * rnd(0.4, 1), Math.sin(a) * v]; };
+    let done = false;
+    for (const el of new Set(els)) {
+      done = true;
+      if (el === 'metal' && St) for (let i = n(16); i--;) { const [x, y, z] = out(r * 5 + 6, 7); St.emit(at.x, gy + 0.7, at.z, x, y, z, Math.random() < 0.5 ? 0xffd9a0 : 0xffffff, 0.14, rnd(0.3, 0.7), -16, 0.4); }
+      else if (el === 'wood') { for (let i = n(12); i--;) { const [x, y, z] = out(r * 3 + 3, 6); Ch.emit(at.x, gy + 0.6, at.z, x, y, z, Math.random() < 0.6 ? 0x6a5034 : 0x9a8060, 0.2, rnd(0.6, 1), -14, 0.6); }
+        for (let i = n(8); i--;) { const [x, y, z] = out(r * 2 + 2, 5); Ch.emit(at.x, gy + 0.8, at.z, x, y, z, Math.random() < 0.5 ? 0x3e6a26 : 0x5a8a30, 0.3, rnd(1.2, 2), -2.5, 2.5); } }
+      else if (el === 'water') this.splash(at, gy, r);
+      else if (el === 'earth') { for (let i = n(14); i--;) { const [x, y, z] = out(r * 3 + 3, 8); Ch.emit(at.x, gy + 0.3, at.z, x, y, z, Math.random() < 0.5 ? 0x3a2c20 : 0x55452f, 0.3, rnd(0.6, 1), -20, 0.3); }
+        for (let i = n(4); i--;) S?.emit(at.x + rnd(-r, r) * 0.4, gy + 0.4, at.z + rnd(-r, r) * 0.4, rnd(-1, 1), rnd(2, 4), rnd(-1, 1), 0x7a6a54, 0.8 + r * 0.25, 1.8, 2, 0.3, 1.4); }
+      else if (el === 'fire') { for (let i = n(10); i--;) { const [x, y, z] = out(r * 2 + 1.5, 4); P.emit(at.x, gy + 0.5, at.z, x, y + 1.5, z, Math.random() < 0.4 ? 0xffb040 : 0xff5a1a, 0.5 + r * 0.12, rnd(0.35, 0.6), 2, 2, 0.9, KIND.flame); }
+        this.embers(at, gy, r * 0.6); }
+      else if (el === 'ice' && St) { for (let i = n(14); i--;) { const [x, y, z] = out(r * 4 + 4, 6); St.emit(at.x, gy + 0.6, at.z, x, y, z, Math.random() < 0.5 ? 0xe8f6ff : 0xa8d8f0, 0.16, rnd(0.4, 0.8), -18, 0.3); }
+        for (let i = n(4); i--;) S?.emit(at.x, gy + 0.5, at.z, rnd(-2, 2), rnd(0.2, 1), rnd(-2, 2), 0xe6eef4, 0.7 + r * 0.2, 1.4, 2.2, -0.1, 2); }
+      else if (el === 'wind') { for (let i = n(10); i--;) { const a = Math.random() * 6.28; Ch.emit(at.x, gy + 0.3, at.z, Math.cos(a) * (r * 4 + 6), rnd(0.5, 2), Math.sin(a) * (r * 4 + 6), Math.random() < 0.5 ? 0x4a6a2a : 0x7a6e56, 0.18, rnd(0.4, 0.8), -3, 1.5); } }
+      else if (el === 'thunder' && St) for (let i = n(14); i--;) { const [x, y, z] = out(r * 5 + 7, 6); St.emit(at.x, gy + 0.8, at.z, x, y, z, Math.random() < 0.5 ? 0xd8d0ff : 0xffffff, 0.12, rnd(0.15, 0.4), -8, 0.6); }
+      else done = false;
+    }
+    if (!done) P.burst(at, col, 14 + r * 8, r * 2.4, { up: 0.8, size: 0.8, life: 0.5 });
+  }
+  // Water hitting the ground: a crown of drops flung up and out, a column of white spray, and mist rolling outward.
+  splash(at, gy, r) {
+    const P = this.pfx, St = P.streaks, S = this.g.smoke, rnd = (a, b) => a + Math.random() * (b - a);
+    if (St) for (let i = 0; i < 26 + r * 14; i++) { const a = Math.random() * 6.28, out = rnd(0.25, 1) * (r * 2.4 + 2), up = rnd(4, 9) * (0.8 + r * 0.15);
+      St.emit(at.x + Math.cos(a) * r * 0.3, gy + 0.3, at.z + Math.sin(a) * r * 0.3, Math.cos(a) * out, up, Math.sin(a) * out, Math.random() < 0.6 ? 0xeaf6ff : 0x9fcde8, 0.14, rnd(0.7, 1.2), -16, 0.2); }
+    for (let i = 0; i < 4 + r * 2; i++) S?.emit(at.x + rnd(-0.4, 0.4) * r, gy + 0.5, at.z + rnd(-0.4, 0.4) * r, rnd(-0.6, 0.6), rnd(3, 6) * (0.7 + r * 0.12), rnd(-0.6, 0.6), 0xf2f6f8, 0.6 + r * 0.25, 1.1, 2.4, -0.6, 1.6);
+    for (let i = 0; i < 8; i++) { const a = i / 8 * 6.28; S?.emit(at.x, gy + 0.3, at.z, Math.cos(a) * (r * 2 + 2), 0.4, Math.sin(a) * (r * 2 + 2), 0xe8eef2, 0.7 + r * 0.2, 1.4, 2.2, 0.05, 1.8); }
+  }
+  // Embers: specks of burning stuff carried up by the heat, wandering, then settling as they cool.
+  embers(at, gy, r) {
+    const St = this.pfx.streaks; if (!St) return;
+    for (let i = 0; i < 10 + r * 8; i++) { const a = Math.random() * 6.28, d = Math.random() * r * 0.7;
+      St.emit(at.x + Math.cos(a) * d, gy + 0.5 + Math.random() * r * 0.6, at.z + Math.sin(a) * d, (Math.random() - 0.5) * 2.5, 2 + Math.random() * 4, (Math.random() - 0.5) * 2.5,
+        Math.random() < 0.5 ? 0xff8a30 : 0xffb050, 0.07, 1.6 + Math.random() * 1.8, -1.2, 1.4); }
+  }
+  // A column of smoke climbing from the biggest blasts and spreading into a rolling cap, lit from below while it burns.
+  mushroom(at, gy, r, hot) {
+    const S = this.g.smoke; if (!S) return;
+    const top = gy + Math.min(26, 8 + r * 2.2), x = at.x, z = at.z;
+    this.fx.add(new THREE.Group(), 2.6, (k, o, dt) => {
+      const t = k * 2.6, n = Math.ceil(dt * 40);
+      for (let i = 0; i < n; i++) {
+        if (t < 1.6) { // the stem: smoke driven straight up, narrow
+          const a = Math.random() * 6.28, d = Math.random() * r * 0.25;
+          S.emit(x + Math.cos(a) * d, gy + 0.8 + Math.random() * 2, z + Math.sin(a) * d, Math.cos(a) * 0.6, (top - gy) * (0.9 + Math.random() * 0.3), Math.sin(a) * 0.6, Math.random() < 0.5 ? 0x3a3330 : 0x4c433b, 1 + r * 0.2, 1.6 + Math.random(), 1.4, 0.6, 1.2, hot ? 1 - t / 1.6 : 0);
+        }
+        if (t > 0.5) { // the cap: smoke rolling outward and slightly down from the top
+          const a = Math.random() * 6.28, sp = r * (0.6 + Math.random() * 0.8);
+          S.emit(x + Math.cos(a) * r * 0.4, top - Math.random() * 1.5, z + Math.sin(a) * r * 0.4, Math.cos(a) * sp, 0.6 + Math.random(), Math.sin(a) * sp, Math.random() < 0.5 ? 0x2e2a28 : 0x46403a, 2 + r * 0.45, 3.5 + Math.random() * 2, 1.6, 0.15, 0.8, hot && t < 1.4 ? 0.6 : 0);
+        }
+      }
+    });
   }
 
   zone(o) {
