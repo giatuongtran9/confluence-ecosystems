@@ -475,7 +475,7 @@ export function channelOf(slot, def) {
   if (slot === 'primary') return 'gather';
   if (slot === 'ultimate') return 'charge';
   const used = new Set(), api = { pos: { x: 0, z: 0 }, dir: { x: 0, z: -1, y: 0 }, target: { x: 0, z: -8 }, potency: 1,
-    after: (t, fn) => fn(api), heal() {}, flash() {}, shake() {}, nearest: () => null, nearestN: () => [] };
+    after: (t, fn) => fn(api), heal() {}, flash() {}, shake() {}, vfx() {}, nearest: () => null, nearestN: () => [] };
   for (const n of ['projectile', 'explode', 'zone', 'wave', 'strike', 'line', 'dash', 'shield', 'orbiters', 'summon', 'great', 'blink']) api[n] = () => { used.add(n); };
   def.cast(api, {});
   if (used.has('dash') || used.has('shield') || used.has('orbiters') || used.has('blink')) return 'instant';

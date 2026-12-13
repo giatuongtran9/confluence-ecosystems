@@ -7,7 +7,7 @@ const load = () => Promise.all(['elements', 'roots', 'kits'].map(m => import(`..
 function mockApi() {
   const calls = [], rec = name => o => { calls.push([name, o]); for (const k of ['onEnd', 'onImpact', 'onHit']) if (typeof o?.[k] === 'function') o[k](api, { x: 1, z: 1 }); if (name === 'summon') o.act(api, { pos: { x: 0, z: 0 } }); };
   const api = { pos: { x: 0, z: 0 }, dir: { x: 0, z: -1 }, target: { x: 0, z: -8 }, potency: 1, calls,
-    after: (t, fn) => { calls.push(['after', t]); fn(api); }, heal: () => {}, flash: () => {}, shake: () => {},
+    after: (t, fn) => { calls.push(['after', t]); fn(api); }, heal: () => {}, flash: () => {}, shake: () => {}, vfx: () => {},
     nearest: () => ({ pos: { x: 2, z: 2 } }), nearestN: () => [{ pos: { x: 2, z: 2 } }] };
   for (const n of ['projectile', 'explode', 'zone', 'wave', 'strike', 'line', 'dash', 'shield', 'orbiters', 'summon', 'great', 'blink']) api[n] = rec(n);
   return api;
@@ -137,4 +137,17 @@ test('every skill of every root is its own: no technique or spell appears for tw
   // The triple and quad techniques are drawn from the schools too.
   const S = await import('../cultivation/src/spells.js');
   for (const r of R.allRoots().filter(x => x.length === 3 || x.length === 4)) for (const s of K.kitFor(r).slots) assert.ok(S.SCHOOLS[s.school], `${r} ${s.name}`);
+});
+
+test('every look a spell asks for is drawn by its school, and every school has a signature', async () => {
+  const [, R, K] = await load(), { SchoolFX } = await import('../cultivation/src/schoolfx.js');
+  const kinds = new Set();
+  for (const r of R.allRoots()) for (const s of K.kitFor(r).spells) {
+    const api = mockApi(); api.vfx = (k, o) => { kinds.add(k); assert.ok(o && typeof o === 'object', `${s.name} ${k}`); };
+    s.cast(api, {});
+  }
+  assert.ok(kinds.size >= 30, `only ${kinds.size} kinds of effect`);
+  for (const k of kinds) assert.equal(typeof SchoolFX.prototype[`fx_${k}`], 'function', `no effect '${k}'`);
+  const src = SchoolFX.prototype.sign.toString();
+  for (const school of Object.keys(K.SCHOOLS)) assert.ok(src.includes(`case '${school}'`), `${school} casts in its own way`);
 });

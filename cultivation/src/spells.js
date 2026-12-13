@@ -255,7 +255,11 @@ const N = (school, form, els, cn, name, cd, qi, desc, cast) => ({ ...S(cn, name,
 // Something dropped from high over a point: it falls straight down and lands there.
 const sky = (a, at, o, h = 22) => a.projectile({ from: at, height: h, dir: { x: 0.02, y: -1, z: 0.02 }, speed: 34, range: h + 8, ...o });
 // A sealed realm: a formation closed around where you stand that strikes everything inside it.
-const realm = (a, o) => a.zone({ pos: a.pos, radius: 7, duration: 4, tick: 0.3, style: 'array', sides: 8, ...o });
+// Its field draws nothing: the realm's own dome (api.vfx 'dome') is what is seen.
+const realm = (a, o) => a.zone({ pos: a.pos, radius: 7, duration: 4, tick: 0.3, style: 'array', sides: 8, hidden: true, ...o });
+// The look of a spell: api.vfx draws a school's own effects and changes nothing in the fight. fx() returns nothing, so
+// `fx(...) || cast` lays down the look and then casts.
+const fx = (a, ...list) => { for (const [k, o] of list) a.vfx?.(k, o); };
 // The i-th of the beasts near a point, going round them in turn; and the toughest of them.
 const nth = (api, c, r, i) => { const t = api.nearestN(c, r, 8); return t.length ? t[i % t.length] : null; };
 const toughest = (api, c, r) => api.nearestN(c, r, 12).reduce((b, e) => (!b || (e.hp ?? 0) > (b.hp ?? 0) ? e : b), null);
@@ -267,11 +271,11 @@ const NEW = {
   // Heavenly roots: two more of their own phase beside the two library spells they keep.
   metal: [
     N('cursed', 'Realm · Open Shrine', [M], '万斩祠', 'Open Shrine of Ten Thousand Cuts', 14, 40, 'You open a realm with no wall for 4s. Its rule is the cut: small cuts fall on every beast within its reach, going round them, and once a second the toughest is cleaved.',
-      a => { const c = a.pos; realm(a, { radius: 8.5, duration: 4, tick: 0.6, dmg: 3, slow: 0.25, sides: 12, color: 0xff7060, els: [M] });
-        for (let i = 0; i < 26; i++) a.after(0.2 + i * 0.14, api => { const e = nth(api, c, 8.5, i); if (e) api.explode({ pos: e.pos, radius: 1.2, dmg: 10, style: 'small', color: GOLD, els: [M] }); });
-        for (let i = 1; i <= 4; i++) a.after(i * 0.95, api => { const e = toughest(api, c, 8.5); if (e) api.strike({ pos: e.pos, delay: 0.15, radius: 2, dmg: 34, style: 'sword', color: 0xff9080, els: [M] }); }); }),
+      a => { const c = a.pos; fx(a, ['dome', { pos: c, radius: 8.5, duration: 4, kind: 'shrine' }]); realm(a, { radius: 8.5, duration: 4, tick: 0.6, dmg: 3, slow: 0.25, sides: 12, color: 0xff7060, els: [M] });
+        for (let i = 0; i < 26; i++) a.after(0.2 + i * 0.14, api => { const e = nth(api, c, 8.5, i); if (e) { api.explode({ pos: e.pos, radius: 1.2, dmg: 10, style: 'small', color: GOLD, els: [M] }); fx(api, ['slashes', { pos: e.pos, radius: 1.4, count: 3, over: 0.08 }]); } });
+        for (let i = 1; i <= 4; i++) a.after(i * 0.95, api => { const e = toughest(api, c, 8.5); if (e) { api.strike({ pos: e.pos, delay: 0.15, radius: 2, dmg: 34, style: 'sword', color: 0xff9080, els: [M] }); fx(api, ['slashes', { pos: e.pos, radius: 2, count: 6, over: 0.15, len: 1.6 }]); } }); }),
     N('rite', 'Space Cut', [M], '断空', 'Severing of Space', 12, 40, 'A tenth-tier rite: you cut the space down your aim itself. After a breath, everything on a line thirty paces long is cut at once, however hard it is.',
-      a => { const p = a.pos, d = flat(a.dir); a.flash(0xffffff, 0.05);
+      a => { const p = a.pos, d = flat(a.dir); a.flash(0xffffff, 0.05); fx(a, ['cut', { from: p, dir: d, length: 30 }]);
         a.after(0.35, api => { for (let i = 0; i < 16; i++) api.explode({ pos: add(p, d, 2 + i * 1.8), radius: 1.1, dmg: 55, style: 'small', color: 0xffffff, els: [M] }); api.shake(0.4); }); }),
   ],
   wood: [
@@ -280,34 +284,35 @@ const NEW = {
         a.projectile({ toward: t.length ? t[i % t.length].pos : around(at, 3), style: 'seed', color: 0x9adf6a, speed: 24, dmg: 8, homing: 5, range: 26, delay: i * 0.06, els: [W],
           onHit: (api, p) => api.zone({ pos: p, radius: 1.7, duration: 4, tick: 0.5, dmg: 6, root: 0.4, healPlayer: 1, style: 'grove', els: [W] }) }); }),
     N('guild', 'Star Key', [W], '弓星钥', 'Key of the Archer Star', 15, 40, 'You turn a star-key in the air and an archer spirit steps out beside you for 6s, loosing green arrows at the nearest beast.',
-      a => a.summon({ pos: add(a.pos, rot(flat(a.dir), -60), 3), style: 'spirit', color: 0x7fffa0, duration: 6, interval: 0.4, act: (api, s) => { const e = api.nearest(s.pos, 20);
+      a => fx(a, ['gate', { pos: add(a.pos, rot(flat(a.dir), -60), 3), color: 0x7fffa0 }]) || a.summon({ pos: add(a.pos, rot(flat(a.dir), -60), 3), style: 'spirit', color: 0x7fffa0, duration: 6, interval: 0.4, act: (api, s) => { const e = api.nearest(s.pos, 20);
         if (e) api.projectile({ from: s.pos, height: 2.3, toward: e.pos, style: 'shard', color: 0x9affb0, size: 0.8, speed: 50, dmg: 12, pierce: 2, range: 24, els: [W] }); } })),
   ],
   water: [
     N('guild', 'Water Prison', [A], '水牢', 'Water Prison', 11, 30, 'The three beasts nearest the target are each shut in a sphere of water for 3s, held and drowning, and frozen when it breaks.',
       a => { const t = a.nearestN(a.target, 12, 3), spots = t.length ? t.map(e => e.pos) : [a.target];
-        spots.forEach(p => a.zone({ pos: { x: p.x, z: p.z }, radius: 1.6, duration: 3, tick: 0.3, dmg: 7, root: 0.5, style: 'whirlpool', els: [A],
+        spots.forEach(p => fx(a, ['bubble', { pos: p, radius: 1.6, duration: 3 }]) || a.zone({ pos: { x: p.x, z: p.z }, radius: 1.6, duration: 3, tick: 0.3, dmg: 7, root: 0.5, style: 'whirlpool', els: [A], hidden: true,
           onEnd: (api, q) => api.explode({ pos: q, radius: 2, dmg: 20, freeze: 1.2, style: 'frost', els: [A] }) })); }),
     N('cursed', 'Compressed Stream', [A], '穿流', 'Piercing Stream', 9, 30, 'You press water into a single point in your palm for a breath, then let it go: a stream thin as a needle and faster than sight, through everything for forty paces.',
-      a => { a.explode({ pos: add(a.pos, flat(a.dir), 1), radius: 0.8, dmg: 0, style: 'small', color: 0x7fd0ff, els: [] });
+      a => { a.explode({ pos: add(a.pos, flat(a.dir), 1), radius: 0.8, dmg: 0, style: 'small', color: 0x7fd0ff, els: [] }); fx(a, ['blue', { pos: add(a.pos, flat(a.dir), 1), duration: 0.4, radius: 2.5, size: 0.35 }]);
         a.after(0.35, api => [0, 0.05, 0.1].forEach((t, i) => api.after(t, b => b.projectile({ dir: b.dir, style: 'shard', color: 0x7fd0ff, size: 0.8 - i * 0.2, speed: 110, dmg: i ? 15 : 55, pierce: 99, range: 44, els: [A] })))); }),
   ],
   fire: [
     N('monster', 'Black Flame Dome', [F], '黑焰穹', 'Dome of Black Flame', 13, 40, 'A dome of black fire closes over the target for 3s. Everything inside burns fast, and when it closes it collapses in on them.',
       a => { const at = a.target; a.zone({ pos: at, radius: 5, duration: 3, tick: 0.25, dmg: 8, style: 'fire', color: 0x7a2aa0, els: [F] });
-        a.zone({ pos: at, radius: 5.2, duration: 3, tick: 99, dmg: 0, style: 'array', sides: 6, color: 0x9a3ad0, els: [] });
+        fx(a, ['dome', { pos: at, radius: 5.2, duration: 3, kind: 'blackflame' }]);
         a.after(3, api => api.explode({ pos: at, radius: 5, dmg: 60, style: 'fire', color: 0xa040e0, els: [F], shake: 0.6 })); }),
     N('cursed', 'Flame Arrow', [F], '焰矢', 'Opening Flame Arrow', 10, 35, 'You draw a bow of fire and loose one great arrow down your aim. It goes through everything and bursts where it ends in a great blast.',
-      a => a.after(0.4, api => api.projectile({ dir: api.dir, style: 'fireball', size: 2.2, speed: 42, dmg: 40, pierce: 99, range: 32, els: [F],
+      a => a.after(0.4, api => fx(api, ['trench', { from: api.pos, dir: api.dir, length: 32, width: 1.8, speed: 42, life: 2, color: 0xff6a20 }]) || api.projectile({ dir: api.dir, style: 'fireball', size: 2.2, speed: 42, dmg: 40, pierce: 99, range: 32, els: [F],
         onEnd: (b, p) => b.explode({ pos: p, radius: 6, dmg: 70, kb: 8, style: 'fire', els: [F], shake: 0.7 }) }))),
   ],
   earth: [
     N('grimoire', 'Creation', [E], '巨掌页', "Page of the Titan's Hand", 10, 30, 'A page of your grimoire makes a giant hand of stone: five fingers burst up around the target, then the palm slams down on it.',
       a => { const at = a.target, d = flat(a.dir);
         [-50, -25, 0, 25, 50].forEach((ang, i) => a.strike({ pos: add(at, rot(d, ang), 4), delay: 0.25 + i * 0.05, radius: 1.3, dmg: 14, style: 'pillar', color: SAND, els: [E] }));
+        fx(a, ['page', { to: at, delay: 0.25 }], ['hand', { pos: at, dir: d, delay: 0.9 }]);
         a.after(0.9, api => api.explode({ pos: at, radius: 5, dmg: 50, stun: 1.2, kb: 4, style: 'eruption', color: SAND, els: [E], shake: 0.6 })); }),
     N('rite', 'Super-Tier', [E], '坠峰', 'Super-Tier Rite: Falling Peak', 16, 45, 'A rite drawn across the sky lowers a whole peak onto the target. It shatters on landing and stuns everything nearby.',
-      a => sky(a, a.target, { style: 'rock', size: 6, speed: 22, dmg: 40, els: [E],
+      a => fx(a, ['skyCircle', { pos: a.target, height: 30, size: 12, color: 0xa898ff, school: 'rite', life: 1.6 }]) || sky(a, a.target, { style: 'rock', size: 6, speed: 22, dmg: 40, els: [E],
         onEnd: (api, p) => api.explode({ pos: p, radius: 7, dmg: 100, kb: 10, stun: 1.5, style: 'eruption', color: 0x8a6a44, els: [E], shake: 1 }) }, 30)),
   ],
 
@@ -316,95 +321,95 @@ const NEW = {
     N('monster', 'Water Blade', [M, A], '水刃', 'Water-Blade Sweep', 8, 25, 'Water pressed until it cuts like steel: five thin blades sweep out one after another from left to right, through everything for twenty-five paces.',
       a => { const d = a.dir; for (let i = 0; i < 5; i++) a.projectile({ dir: rot(d, -40 + i * 20), style: 'shard', color: 0x9fdcff, size: 0.7, speed: 70, dmg: 24, pierce: 99, range: 25, delay: i * 0.05, els: [A, M] }); }),
     N('cursed', 'Realm · Planted Blades', [M, A], '镜刃界', 'Realm of the Mirror Blades', 14, 40, 'You seal a realm of still water around you for 4s and are warded inside it. Blades stand in its floor, and every half second each beast inside meets one of them.',
-      a => { const c = a.pos; a.shield({ amount: 40, duration: 4, el: A }); realm(a, { radius: 7, duration: 4, tick: 0.5, dmg: 4, slow: 0.3, sides: 4, color: ICE, els: [A] });
+      a => { const c = a.pos; a.shield({ amount: 40, duration: 4, el: A }); fx(a, ['dome', { pos: c, radius: 7, duration: 4, kind: 'mirror' }]); realm(a, { radius: 7, duration: 4, tick: 0.5, dmg: 4, slow: 0.3, sides: 4, color: ICE, els: [A] });
         for (let i = 0; i < 8; i++) a.after(0.4 + i * 0.5, api => api.nearestN(c, 7, 5).forEach(e => api.strike({ pos: e.pos, delay: 0.25, radius: 1.4, dmg: 14, style: 'iceSword', color: ICE, els: [M, A] }))); }),
   ],
   'wood+water': [
     N('rite', 'Summoning', [W, A], '雨灵', 'Rite of the Rain Spirit', 15, 40, 'A rite calls a rain spirit up beside you for 7s. It heals you a little each time it acts, and throws bolts of water that leap from beast to beast.',
-      a => a.summon({ pos: add(a.pos, rot(flat(a.dir), 60), 3.5), style: 'spirit', color: 0x7fe8ff, duration: 7, interval: 0.7, act: (api, s) => { api.heal(2); const e = api.nearest(s.pos, 14);
+      a => fx(a, ['skyCircle', { pos: add(a.pos, rot(flat(a.dir), 60), 3.5), height: 0.15, size: 2.6, color: 0x9a8aff, school: 'rite', life: 1.2 }]) || a.summon({ pos: add(a.pos, rot(flat(a.dir), 60), 3.5), style: 'spirit', color: 0x7fe8ff, duration: 7, interval: 0.7, act: (api, s) => { api.heal(2); const e = api.nearest(s.pos, 14);
         if (e) api.projectile({ from: s.pos, height: 2.3, toward: e.pos, style: 'droplet', speed: 26, dmg: 11, bounce: 3, range: 16, els: [A, W] }); } })),
     N('cursed', 'Realm · Endless Shore', [W, A], '无边海界', 'Realm of the Endless Shore', 14, 40, 'You seal a seashore around you for 4s. Its rule is the shoal: spirit fish rise from the water and dart at every beast inside, twenty times, and none of them miss.',
-      a => { const c = a.pos; realm(a, { radius: 7.5, duration: 4, tick: 0.5, dmg: 3, slow: 0.3, sides: 10, color: 0x5fd8ff, els: [A] });
+      a => { const c = a.pos; fx(a, ['dome', { pos: c, radius: 7.5, duration: 4, kind: 'shore' }]); realm(a, { radius: 7.5, duration: 4, tick: 0.5, dmg: 3, slow: 0.3, sides: 10, color: 0x5fd8ff, els: [A] });
         for (let i = 0; i < 20; i++) a.after(0.2 + i * 0.18, api => { const e = nth(api, c, 7.5, i); if (e) api.projectile({ from: around(c, 6), height: 0.6, toward: e.pos, style: 'droplet', color: 0x7fe8c0, speed: 24, dmg: 12, homing: 8, range: 18, els: [A, W] }); }); }),
   ],
   'fire+wood': [
     N('guild', 'Slayer', [F, W], '野火翼', 'Wildfire Slayer Wings', 9, 30, 'Two wings of wildfire sweep out from your shoulders, and the grass catches behind each wing.',
-      a => { const p = a.pos, d = flat(a.dir); [-55, 55].forEach(ang => { const w = rot(d, ang);
+      a => { const p = a.pos, d = flat(a.dir); fx(a, ['wings', { color: C.fire }]); [-55, 55].forEach(ang => { const w = rot(d, ang);
         a.wave({ dir: w, arc: 80, speed: 20, range: 12, width: 1.6, dmg: 22, kb: 4, style: 'wave', color: C.fire, els: [F, W] });
         for (let i = 1; i <= 3; i++) a.zone({ pos: add(p, w, i * 3.2), radius: 1.8, duration: 3, tick: 0.4, dmg: 4, style: 'fire', els: [F], delay: 0.2 + i * 0.1 }); }); }),
     N('monster', 'Poison Breath', [W, F], '孢息', 'Smouldering Spore Breath', 9, 30, 'You breathe out a cloud of smouldering spores that rolls down your aim and hangs for 3s, numbing and choking every beast in it.',
-      a => { const p = a.pos, d = flat(a.dir); [3.5, 7, 10.5].forEach((r, i) => a.zone({ pos: add(p, d, r), radius: 2.2 + i * 0.4, duration: 3, tick: 0.4, dmg: 5, root: 0.3, slow: 0.6, style: 'steam', color: 0xa8c060, els: [W, F], delay: i * 0.12 })); }),
+      a => { const p = a.pos, d = flat(a.dir); fx(a, ['breath', { dir: d, color: 0x5a6a28, length: 11 }]); [3.5, 7, 10.5].forEach((r, i) => a.zone({ pos: add(p, d, r), radius: 2.2 + i * 0.4, duration: 3, tick: 0.4, dmg: 5, root: 0.3, slow: 0.6, style: 'steam', color: 0xa8c060, els: [W, F], delay: i * 0.12 })); }),
   ],
   'earth+fire': [
     N('grimoire', 'Creation', [E, F], '熔矛页', 'Page of the Magma Spears', 9, 30, 'A page makes six spears of magma over your shoulders. They are hurled down your aim one after another and burst where they land.',
-      a => { const p = a.pos, side = rot(flat(a.dir), 90); for (let i = 0; i < 6; i++) { const k = (i % 2 ? 1 : -1) * (0.6 + Math.floor(i / 2) * 0.5);
+      a => { const p = a.pos, side = rot(flat(a.dir), 90); fx(a, ['rune', { pos: add(p, flat(a.dir), 1.5), radius: 2.2, color: 0xff8a3a, life: 0.9 }]); for (let i = 0; i < 6; i++) { const k = (i % 2 ? 1 : -1) * (0.6 + Math.floor(i / 2) * 0.5);
         a.projectile({ from: add(p, side, k), height: 2.6, dir: a.dir, style: 'lava', size: 0.9, speed: 34, dmg: 14, pierce: 2, range: 26, delay: i * 0.1, explode: { radius: 1.8, dmg: 10, style: 'lava' }, els: [E, F] }); } }),
     N('cursed', 'Realm · Iron Mountain', [E, F], '火山界', 'Realm Inside the Iron Mountain', 15, 40, 'You seal the inside of a volcano around you for 4s. Its rule is the eruption: the floor runs with lava and bursts open ten times under it.',
-      a => { const c = a.pos; a.zone({ pos: c, radius: 7, duration: 4, tick: 0.35, dmg: 5, style: 'lava', els: [F, E] });
+      a => { const c = a.pos; fx(a, ['dome', { pos: c, radius: 7, duration: 4, kind: 'volcano' }]); a.zone({ pos: c, radius: 7, duration: 4, tick: 0.35, dmg: 5, style: 'lava', els: [F, E] });
         for (let i = 0; i < 10; i++) a.after(0.3 + i * 0.36, api => api.explode({ pos: around(c, 6), radius: 2.6, dmg: 26, kb: 6, style: 'eruption', els: [E, F], shake: 0.15 })); }),
   ],
   'earth+metal': [
     N('mage', 'Piercing Ray', [M, E], '矿脉光', 'Ore-Vein Rays', 8, 25, 'Three circles open above you and fire rays of gold-bearing ore that cross at the target, piercing everything on the way.',
-      a => { const p = a.pos, d = flat(a.dir), at = a.target; [-1, 0, 1].forEach((k, j) => { for (let i = 0; i < 4; i++)
+      a => { const p = a.pos, d = flat(a.dir), at = a.target; [-1, 0, 1].forEach((k, j) => { fx(a, ['muzzle', { pos: add(p, rot(d, 90), k * 1.6), y: 3 + Math.abs(k) * 0.5, dir: { x: at.x - p.x, y: -0.15, z: at.z - p.z }, color: GOLD, size: 0.8, life: 0.8 }]); for (let i = 0; i < 4; i++)
         a.projectile({ from: add(p, rot(d, 90), k * 1.6), height: 3 + Math.abs(k) * 0.5, toward: at, style: 'shard', color: GOLD, size: 1, speed: 60, dmg: 11, pierce: 3, range: 30, delay: j * 0.05 + i * 0.12, els: [M, E] }); }); }),
     N('rite', 'Heart Grasp', [M, E], '握心', 'Grasp of the Iron Heart', 12, 40, 'A ninth-tier rite: you close your hand, and far away the heart of the toughest beast near the target is crushed in an iron grip.',
-      a => { const at = a.target; a.after(0.6, api => { const e = toughest(api, at, 10); const p = e ? e.pos : at; api.flash(0x400010, 0.08);
+      a => { const at = a.target, e0 = toughest(a, at, 10); fx(a, ['heart', { pos: e0 ? e0.pos : at }]); a.after(0.6, api => { const e = toughest(api, at, 10); const p = e ? e.pos : at; api.flash(0x400010, 0.08);
         api.explode({ pos: { x: p.x, z: p.z }, radius: 1.2, dmg: 140, stun: 2, style: 'small', color: 0xff3050, els: [M, E], shake: 0.3 }); }); }),
   ],
   'metal+wood': [
     N('guild', 'Take-Over', [M, W], '螳魂', 'Mantis Soul Take-Over', 7, 25, 'You take over the soul of a great mantis: you dart through the beasts, and at the end two crossing scythes of qi cut all around you.',
-      a => { const d = a.dir; a.dash({ dir: d, dist: 7, duration: 0.2, dmg: 22, els: [M] });
+      a => { const d = a.dir; fx(a, ['soul', { kind: 'mantis', color: 0x9adf6a, duration: 0.6 }]); a.dash({ dir: d, dist: 7, duration: 0.2, dmg: 22, els: [M] });
         a.after(0.22, api => [0, 1].forEach(i => api.after(i * 0.12, b => b.wave({ dir: rot(d, i ? 90 : -90), arc: 200, speed: 26, range: 6.5, width: 1.4, dmg: 18, kb: 3, style: 'dust', color: i ? 0x9adf6a : GOLD, els: i ? [W] : [M] })))); }),
     N('monster', 'Steel Thread', [M, W], '钢丝网', 'Web of Steel Thread', 10, 30, 'Steel threads shoot out from the target in eight directions and spin a web there for 3s that cuts and holds whatever is caught in it.',
       a => { const at = a.target; ring(8).forEach((d, i) => a.projectile({ from: at, height: 1, dir: d, style: 'shard', color: GOLD, size: 0.6, speed: 40, dmg: 10, root: 1.5, pierce: 99, range: 7, delay: i * 0.02, els: [M] }));
-        a.zone({ pos: at, radius: 5, duration: 3, tick: 0.5, dmg: 4, root: 0.4, style: 'vines', color: 0xe8e0b0, els: [W, M], delay: 0.2 }); }),
+        fx(a, ['web', { pos: at, radius: 5, duration: 3.2 }]); a.zone({ pos: at, radius: 5, duration: 3, tick: 0.5, dmg: 4, root: 0.4, style: 'vines', color: 0xe8e0b0, els: [W, M], delay: 0.2, hidden: true }); }),
   ],
   'earth+wood': [
     N('mage', 'Binding Gaze', [W, E], '定身', 'Gaze of the Old Oak', 10, 30, 'You look down your aim with the stillness of an old oak, and every beast you look at is held where it stands for 2s.',
-      a => { a.flash(0xc0ffd0, 0.05); a.wave({ dir: a.dir, arc: 60, speed: 32, range: 16, width: 2.5, dmg: 8, stun: 2, root: 2, style: 'dust', color: 0xc0ffd0, els: [W, E] }); }),
+      a => { a.flash(0xc0ffd0, 0.05); fx(a, ['muzzle', { pos: add(a.pos, flat(a.dir), 1.2), dir: a.dir, color: 0xc0ffd0, size: 1.3, life: 0.8 }]); a.wave({ dir: a.dir, arc: 60, speed: 32, range: 16, width: 2.5, dmg: 8, stun: 2, root: 2, style: 'dust', color: 0xc0ffd0, els: [W, E] }); }),
     N('monster', 'Swallowing', [E, W], '苔噬', 'Moss Swallow', 12, 30, 'Moss spreads across the target for 4s and holds the beasts down while it feeds you. Then the mossy ground swallows them in a burst of earth.',
-      a => a.zone({ pos: a.target, radius: 5, duration: 4, tick: 0.5, dmg: 4, root: 0.4, healPlayer: 3, style: 'grove', color: 0x8fbf5a, els: [W, E],
+      a => fx(a, ['maw', { pos: a.target, radius: 5, duration: 4, color: 0x3a4a24 }]) || a.zone({ pos: a.target, radius: 5, duration: 4, tick: 0.5, dmg: 4, root: 0.4, healPlayer: 3, style: 'grove', color: 0x8fbf5a, els: [W, E],
         onEnd: (api, p) => api.explode({ pos: p, radius: 5, dmg: 45, stun: 1, style: 'mud', els: [E, W], shake: 0.5 }) })),
   ],
   'earth+water': [
     N('mage', 'Ward', [E, A], '叠泥障', 'Layered Clay Ward', 12, 30, 'Three layers of wet clay ward you for 5s. When the ward breaks or ends, it bursts outward as mud that slows all it reaches.',
-      a => a.shield({ amount: 90, duration: 5, el: E, onEnd: api => api.wave({ arc: 360, speed: 16, range: 8, dmg: 22, kb: 6, slow: 0.6, style: 'mud', els: [E, A], shake: 0.3 }) })),
+      a => fx(a, ['hexward', { duration: 5, color: 0xd8b070 }]) || a.shield({ amount: 90, duration: 5, el: E, onEnd: api => api.wave({ arc: 360, speed: 16, range: 8, dmg: 22, kb: 6, slow: 0.6, style: 'mud', els: [E, A], shake: 0.3 }) })),
     N('cursed', 'Swap', [E, A], '换位掌', 'Mud-Swap Clap', 9, 30, 'You clap, and you and the beast nearest the target change places. It lands where you stood, in a burst of mud that holds it fast; you land ready.',
-      a => { const p0 = a.pos, e = a.nearest(a.target, 7), to = e ? { x: e.pos.x, z: e.pos.z } : a.target; a.blink({ to, els: [E] });
+      a => { const p0 = a.pos, e = a.nearest(a.target, 7), to = e ? { x: e.pos.x, z: e.pos.z } : a.target; fx(a, ['shadow', { pos: p0, radius: 1.6 }], ['shadow', { pos: to, radius: 1.6 }]); a.blink({ to, els: [E] });
         if (e) { e.pos.x = p0.x; e.pos.z = p0.z; }
         a.explode({ pos: p0, radius: 2.8, dmg: 28, stun: 1.5, slow: 0.6, style: 'mud', els: [E, A], shake: 0.3 }); a.wave({ from: to, arc: 360, speed: 18, range: 4, dmg: 10, kb: 6, style: 'mud', els: [A] }); }),
   ],
   'fire+water': [
     N('grimoire', 'Trap Runes', [F, A], '间泉页', 'Page of the Geysers', 10, 30, 'A page lays seven geyser runes in a zigzag toward the target. They burst one after another and throw the beasts over them into the air.',
       a => { const p = a.pos, at = a.target, dx = at.x - p.x, dz = at.z - p.z, side = rot(flat({ x: dx, z: dz }), 90);
-        for (let i = 1; i <= 7; i++) { const q = add({ x: p.x + dx * i / 7, z: p.z + dz * i / 7 }, side, i % 2 ? 1.5 : -1.5);
+        for (let i = 1; i <= 7; i++) { const q = add({ x: p.x + dx * i / 7, z: p.z + dz * i / 7 }, side, i % 2 ? 1.5 : -1.5); fx(a, ['rune', { pos: q, radius: 1.4, color: 0x9fdcff, life: 0.3 + i * 0.12 }]);
           a.after(i * 0.12, api => api.explode({ pos: q, radius: 2, dmg: 18, kb: 6, style: 'steam', color: ICE, els: [A, F], shake: 0.1 })); } }),
     N('monster', 'Sun Lens', [F, A], '百镜', 'Hundred Water Lenses', 14, 40, 'A hundred lenses of water hang in the sky and bend the sunlight down: three times, a needle of burning light falls on every beast near the target.',
-      a => { const at = a.target; a.flash(LIGHT, 0.06); for (let k = 0; k < 3; k++) a.after(0.5 + k * 0.45, api => api.nearestN(at, 16, 14).forEach(e =>
+      a => { const at = a.target; a.flash(LIGHT, 0.06); fx(a, ['lenses', { pos: at, count: 18, radius: 9, height: 9, duration: 2.2 }]); for (let k = 0; k < 3; k++) a.after(0.5 + k * 0.45, api => api.nearestN(at, 16, 14).forEach(e =>
         api.explode({ pos: { x: e.pos.x, z: e.pos.z }, radius: 1.2, dmg: 22, style: 'ray', color: LIGHT, els: [F] }))); }),
   ],
   'fire+metal': [
     N('mage', 'Piercing Ray', [F, M], '白热针', 'White-Hot Needle Rays', 8, 25, 'Four circles open around you and fire twelve white-hot needles that seek out the nearest beasts.',
-      a => { const p = a.pos, t = a.nearestN(p, 24, 6), at = a.target; ring(4).forEach((d, j) => { for (let i = 0; i < 3; i++) { const e = t.length ? t[(j * 3 + i) % t.length] : null;
+      a => { const p = a.pos, t = a.nearestN(p, 24, 6), at = a.target; ring(4).forEach((d, j) => { fx(a, ['muzzle', { pos: add(p, d, 1.4), y: 1.8, dir: { x: d.x, y: 0.2, z: d.z }, color: 0xfff0c0, size: 0.6, life: 0.6 }]); for (let i = 0; i < 3; i++) { const e = t.length ? t[(j * 3 + i) % t.length] : null;
         a.projectile({ from: add(p, d, 1.4), height: 1.8, toward: e ? e.pos : around(at, 2), style: 'ember', color: 0xfff0c0, size: 1.4, speed: 52, dmg: 11, homing: 6, pierce: 1, range: 28, delay: i * 0.1 + j * 0.03, els: [M, F] }); } }); }),
     N('cursed', 'Black Spark', [F, M], '黑闪', 'Black Spark of the Forge', 6, 25, 'You lunge and strike. If the blow lands within a hair of your qi, space warps in a black spark and it hits two and a half times as hard; otherwise it is only a hard blow.',
       a => { const d = a.dir; a.dash({ dir: d, dist: 5, duration: 0.15, dmg: 12, els: [M] });
         a.after(0.17, api => { const spark = Math.random() < 0.5, at = add(api.pos, flat(d), 1.5);
-          if (spark) { api.flash(0x200008, 0.12); api.explode({ pos: at, radius: 3, dmg: 95, kb: 12, style: 'small', color: 0xff2040, els: [F, M], shake: 0.6 }); }
+          if (spark) { api.flash(0x200008, 0.12); fx(api, ['spark', { pos: at }]); api.explode({ pos: at, radius: 3, dmg: 95, kb: 12, style: 'small', color: 0xff2040, els: [F, M], shake: 0.6 }); }
           else api.explode({ pos: at, radius: 2, dmg: 38, kb: 6, style: 'fire', els: [F], shake: 0.2 }); }); }),
   ],
 
   // Triples: two more beside their signature and one library spell of one of their phases.
   'metal+wood+water': [
     N('mage', 'Piercing Ray', [M, W, A], '露珠光', 'Dewdrop Prism Rays', 8, 25, 'A hanging dewdrop splits the light into five rays, gold, green and blue, that pierce straight down your aim.',
-      a => fan(a.dir, 5, 18).forEach((d, i) => a.projectile({ dir: d, style: 'orb', size: 0.6, color: [GOLD, C.wood, C.water][i % 3], speed: 66, dmg: 15, pierce: 99, range: 32, delay: i * 0.04, els: [[M], [W], [A]][i % 3] }))),
+      a => fx(a, ['prism', { dir: a.dir }]) || fan(a.dir, 5, 18).forEach((d, i) => a.projectile({ dir: d, style: 'orb', size: 0.6, color: [GOLD, C.wood, C.water][i % 3], speed: 66, dmg: 15, pierce: 99, range: 32, delay: i * 0.04, els: [[M], [W], [A]][i % 3] }))),
     N('guild', 'Requip', [M, A], '换装露钢', 'Requip: Dew-Steel Armour', 12, 35, 'In a flash you change into armour of dew-steel: it wards you for 5s, and ten swords of ice appear around you and fly at the beasts.',
-      a => { a.shield({ amount: 55, duration: 5, el: M }); a.orbiters({ count: 10, radius: 2, style: 'sword', els: [A], mode: 'launch', hold: 0.6, interval: 0.06,
+      a => { fx(a, ['requip', { color: ICE }]); a.shield({ amount: 55, duration: 5, el: M }); a.orbiters({ count: 10, radius: 2, style: 'sword', els: [A], mode: 'launch', hold: 0.6, interval: 0.06,
         shot: { style: 'sword', color: ICE, speed: 34, dmg: 16, pierce: 1, freeze: 0.3, range: 24, els: [M, A] } }); }),
   ],
   'metal+wood+fire': [
     N('grimoire', 'Qi-Severing Blade', [M, F], '断法剑页', 'Page of the Qi-Severing Blade', 11, 35, 'A page draws a greatsword that cuts qi itself. It sweeps through a half-circle in front of you, and what it cuts is dazed and set alight.',
-      a => { const p = a.pos, d = flat(a.dir); for (let k = 0; k <= 8; k++) a.after(k * 0.045, api => [2.5, 4.5, 6.5].forEach(r =>
+      a => { const p = a.pos, d = flat(a.dir); fx(a, ['blade', { dir: d, length: 7, over: 0.4 }]); for (let k = 0; k <= 8; k++) a.after(k * 0.045, api => [2.5, 4.5, 6.5].forEach(r =>
         api.explode({ pos: add(p, rot(d, -90 + k * 22.5), r), radius: 1.5, dmg: 9, stun: 0.3, style: 'small', color: k % 2 ? 0xffa040 : 0xd8d0ff, els: k % 2 ? [F] : [M] }))); }),
     N('rite', 'Blast Mine', [F, W], '三重爆雷', 'Thrice-Strengthened Blast Mines', 12, 35, 'Three rune-mines are laid around the target, each strengthened three times over. For 3s they sting what stands on them; then they go off.',
       a => { const at = a.target; ring(3).forEach((d, i) => a.zone({ pos: add(at, d, 3), radius: 1.6, duration: 3, tick: 0.5, dmg: 4, style: 'array', sides: 3, color: 0xff8040, els: [F], delay: i * 0.1,
@@ -412,48 +417,50 @@ const NEW = {
   ],
   'metal+wood+earth': [
     N('guild', 'Heavenly Body', [M, E], '七铁星', 'Seven Iron Stars', 13, 40, 'Seven iron stars fall around the target in the shape of the Dipper, one after another.',
-      a => { const at = a.target, d = flat(a.dir), s = rot(d, 90); [[-4, -1], [-2, -1.6], [0, -1], [1.6, 0], [1, 2], [3, 2.6], [4.2, 1]].forEach(([u, v], i) =>
+      a => { const at = a.target, d = flat(a.dir), s = rot(d, 90), uv = [[-4, -1], [-2, -1.6], [0, -1], [1.6, 0], [1, 2], [3, 2.6], [4.2, 1]];
+        fx(a, ['stars', { points: uv.map(([u, v]) => add(add(at, s, u), d, v)), color: 0xffe8a0 }]); uv.forEach(([u, v], i) =>
         a.strike({ pos: add(add(at, s, u), d, v), delay: 0.4 + i * 0.12, radius: 2.2, dmg: 34, style: 'orbFall', color: GOLD, els: [M, E], shake: 0.15 })); }),
     N('cursed', 'Seven-Three', [W, M], '七三劈', 'Seven-Three Strike', 9, 30, 'You mark the four nearest beasts at the point seven-tenths of the way along them, their weak point, and strike all four there at once.',
       a => { const t = a.nearestN(a.pos, 16, 4), spots = t.length ? t.map(e => ({ x: e.pos.x, z: e.pos.z })) : [a.target];
         spots.forEach(p => a.explode({ pos: p, radius: 0.8, dmg: 0, style: 'small', color: GOLD, els: [] }));
-        a.after(0.45, api => spots.forEach(p => api.explode({ pos: p, radius: 1.4, dmg: 55, stun: 0.8, style: 'small', color: 0xfff0a0, els: [M, W], shake: 0.1 }))); }),
+        a.after(0.45, api => spots.forEach(p => fx(api, ['slashes', { pos: p, radius: 0.6, count: 2, over: 0.04, len: 1.2 }]) || api.explode({ pos: p, radius: 1.4, dmg: 55, stun: 0.8, style: 'small', color: 0xfff0a0, els: [M, W], shake: 0.1 }))); }),
   ],
   'metal+water+fire': [
     N('grimoire', 'Seal', [M, F, A], '淬链页', 'Page of the Tempering Chains', 10, 30, 'A page throws three sealing chains of tempered steel at the nearest beasts. Each chain glows red, then is quenched on its victim in a burst of steam.',
       a => { const t = a.nearestN(a.pos, 24, 3), at = a.target; for (let i = 0; i < 3; i++) { const q = t.length ? t[i % t.length].pos : around(at, 2);
-        a.projectile({ toward: q, style: 'shard', color: GOLD, size: 1.2, speed: 48, dmg: 14, stun: 0.8, range: 26, delay: i * 0.08, els: [M] });
+        fx(a, ['chain', { to: q, life: 0.8 }]); a.projectile({ toward: q, style: 'shard', color: GOLD, size: 1.2, speed: 48, dmg: 14, stun: 0.8, range: 26, delay: i * 0.08, els: [M] });
         a.after(0.6 + i * 0.08, api => api.explode({ pos: q, radius: 2.6, dmg: 26, style: 'steam', els: [F, A] })); } }),
     N('cursed', 'Violet Mass', [A, F], '虚紫', 'Violet of Pull and Push', 16, 50, 'A point that pulls, of water, and a point that pushes, of fire, open on either side of you and are forced together into one violet mass, which erases everything along your aim.',
       a => { const p = a.pos, side = rot(flat(a.dir), 90);
-        a.explode({ pos: add(p, side, -1.6), radius: 1, dmg: 0, style: 'small', color: 0x3a6aff, els: [] }); a.explode({ pos: add(p, side, 1.6), radius: 1, dmg: 0, style: 'small', color: 0xff3a3a, els: [] });
-        a.after(0.6, api => { api.flash(VIOLET, 0.08); api.projectile({ dir: api.dir, style: 'orb', color: VIOLET, size: 3.5, speed: 22, dmg: 100, kb: 6, pierce: 99, range: 40, els: [A, F],
+        fx(a, ['violet', { pos: p, dir: a.dir, t: 0.6 }]); void side;
+        a.after(0.6, api => { api.flash(VIOLET, 0.08); fx(api, ['trench', { from: api.pos, dir: api.dir, length: 40, width: 3, speed: 22, life: 3 }]); api.projectile({ dir: api.dir, style: 'orb', color: VIOLET, size: 3.5, speed: 22, dmg: 100, kb: 6, pierce: 99, range: 40, els: [A, F],
           onEnd: (b, q) => b.explode({ pos: q, radius: 4, dmg: 40, style: 'small', color: VIOLET, els: [A], shake: 0.6 }) }); }); }),
   ],
   'metal+water+earth': [
     N('rite', 'Super-Tier', [M, A], '冰库', 'Rite of the Frozen Vault', 16, 45, 'A rite opens the sky over the target, and nine swords of ice fall at once in a square. Then the whole square freezes solid.',
-      a => { const at = a.target; for (let x = -1; x <= 1; x++) for (let z = -1; z <= 1; z++) a.strike({ pos: { x: at.x + x * 3, z: at.z + z * 3 }, delay: 0.8, radius: 1.7, dmg: 30, style: 'iceSword', color: ICE, els: [M, A], shake: 0.1 });
+      a => { const at = a.target; fx(a, ['skyCircle', { pos: at, height: 18, size: 7, color: 0x9ad8ff, school: 'rite', life: 1.3 }]); for (let x = -1; x <= 1; x++) for (let z = -1; z <= 1; z++) a.strike({ pos: { x: at.x + x * 3, z: at.z + z * 3 }, delay: 0.8, radius: 1.7, dmg: 30, style: 'iceSword', color: ICE, els: [M, A], shake: 0.1 });
         a.after(1.05, api => api.explode({ pos: at, radius: 6, dmg: 25, freeze: 2, style: 'frost', els: [A], shake: 0.5 })); }),
     N('cursed', 'Attraction', [A, E], '苍引', 'Point of Blue Pull', 11, 35, 'A point that pulls everything to it opens at the target for 2s. Beasts are dragged into it from six paces, then crushed together.',
-      a => a.zone({ pos: a.target, radius: 6, duration: 1.8, tick: 0.2, dmg: 4, pull: 10, style: 'whirlpool', color: 0x3a6aff, els: [A],
+      a => fx(a, ['blue', { pos: a.target, duration: 1.8, radius: 6, size: 1 }]) || a.zone({ pos: a.target, radius: 6, duration: 1.8, tick: 0.2, dmg: 4, pull: 10, style: 'whirlpool', color: 0x3a6aff, els: [A], hidden: true,
         onEnd: (api, p) => api.explode({ pos: p, radius: 3, dmg: 60, stun: 0.8, style: 'small', color: 0x5a8aff, els: [A, E], shake: 0.5 }) })),
   ],
   'metal+fire+earth': [
     N('mage', 'Sky Arrows', [F, E], '渣光', 'Slag-Ray Barrage', 8, 25, 'Three circles above your head rain rays of molten slag down on the ground around the target.',
-      a => { const p = a.pos, at = a.target, r3 = ring(3); for (let i = 0; i < 12; i++)
+      a => { const p = a.pos, at = a.target, r3 = ring(3); r3.forEach(d => fx(a, ['muzzle', { pos: add(p, d, 1.2), y: 5, dir: { x: at.x - p.x, y: -0.5, z: at.z - p.z }, color: 0xffb070, size: 0.9, life: 1.1 }])); for (let i = 0; i < 12; i++)
         a.projectile({ from: add(p, r3[i % 3], 1.2), height: 5, toward: around(at, 3), style: 'lava', size: 0.55, speed: 50, dmg: 9, range: 34, delay: i * 0.07, explode: { radius: 1.6, dmg: 9, style: 'lava' }, els: [F, E] }); }),
     N('monster', 'Black Lightning', [M, F], '黑雷', 'Black Iron Lightning', 11, 35, 'Black lightning falls on the beast nearest the target and forks from it to five more, stunning each.',
       a => { const at = a.target; a.after(0.25, api => { const hit = new Set(); let from = at;
-        for (let i = 0; i < 6; i++) { const e = api.nearestN(from, 9, 6).find(x => !hit.has(x)); if (!e) break; hit.add(e); from = { x: e.pos.x, z: e.pos.z };
-          const p = from; api.after(i * 0.08, b => b.explode({ pos: p, radius: 1.6, dmg: 36, stun: 0.5, style: 'ray', color: 0x8a50ff, els: [M, F] })); }
-        if (!hit.size) api.explode({ pos: at, radius: 1.6, dmg: 36, stun: 0.5, style: 'ray', color: 0x8a50ff, els: [M, F] }); }); }),
+        for (let i = 0; i < 6; i++) { const e = api.nearestN(from, 9, 6).find(x => !hit.has(x)); if (!e) break; hit.add(e); const q = i ? from : null; from = { x: e.pos.x, z: e.pos.z };
+          const p = from; api.after(i * 0.08, b => fx(b, ['blackBolt', { from: q, to: p }]) || b.explode({ pos: p, radius: 1.6, dmg: 36, stun: 0.5, style: 'small', color: 0x8a50ff, els: [M, F] })); }
+        if (!hit.size) { fx(api, ['blackBolt', { to: at }]); api.explode({ pos: at, radius: 1.6, dmg: 36, stun: 0.5, style: 'small', color: 0x8a50ff, els: [M, F] }); } }); }),
   ],
   'wood+water+fire': [
     N('monster', 'Poison Breath', [A, F], '麻雾', 'Numbing Mist Breath', 10, 30, 'You breathe out a cone of warm, numbing mist. Every beast it touches is stunned, and the mist settles where it ends for 3s.',
-      a => { const d = a.dir; a.wave({ dir: d, arc: 70, speed: 18, range: 12, width: 2.2, dmg: 14, stun: 1.2, style: 'wave', color: 0xd8e8ff, els: [A, F] });
+      a => { const d = a.dir; fx(a, ['breath', { dir: d, color: 0xb8c8d8, length: 12 }]); a.wave({ dir: d, arc: 70, speed: 18, range: 12, width: 2.2, dmg: 14, stun: 1.2, style: 'wave', color: 0xd8e8ff, els: [A, F] });
         a.zone({ pos: add(a.pos, flat(d), 10), radius: 3.5, duration: 3, tick: 0.4, dmg: 5, slow: 0.6, style: 'steam', els: [A], delay: 0.5 }); }),
     N('guild', 'Script', [W, F, A], '书咒', 'Written Words: Burn, Drown, Grow', 11, 35, 'You write three words in the air and each flies to one of the beasts nearest the target: on the first BURN goes off, on the second DROWN, on the third GROW.',
       a => { const t = a.nearestN(a.target, 14, 3), at = a.target, p = i => (t.length ? { x: t[i % t.length].pos.x, z: t[i % t.length].pos.z } : around(at, 2));
+        fx(a, ['word', { pos: p(0), text: 'BURN', color: 0xff8a40, delay: 0.3 }], ['word', { pos: p(1), text: 'DROWN', color: 0x60c0ff, delay: 0.45 }], ['word', { pos: p(2), text: 'GROW', color: 0x70ff90, delay: 0.6 }]);
         a.after(0.3, api => api.explode({ pos: p(0), radius: 2.5, dmg: 40, style: 'fire', els: [F] }));
         a.after(0.45, api => api.zone({ pos: p(1), radius: 2, duration: 2, tick: 0.3, dmg: 8, pull: 2, root: 0.3, style: 'whirlpool', els: [A] }));
         a.after(0.6, api => ring(5).forEach(d => api.line({ from: p(2), dir: d, length: 4, count: 3, interval: 0.04, radius: 1.3, dmg: 12, root: 1.5, style: 'vine', els: [W] }))); }),
@@ -462,21 +469,21 @@ const NEW = {
     N('grimoire', 'Creation', [W, A], '芦墙页', 'Page of the Reed Wall', 9, 25, 'A page raises a wall of reeds four lanes wide that marches down your aim, slowing and pushing back everything in front of it.',
       a => { const p = a.pos, d = flat(a.dir), side = rot(d, 90); [-2.4, -0.8, 0.8, 2.4].forEach(k => a.line({ from: add(p, side, k), dir: d, length: 13, count: 8, interval: 0.06, radius: 1.1, dmg: 10, slow: 0.5, kb: 3, style: 'bamboo', els: [W, A] })); }),
     N('mage', 'Whirlwind', [W, A], '卷芦风', 'Reed-Tossing Whirlwind', 12, 35, 'A whirlwind full of reeds and rain rises at the target and follows your aim for 4s, dragging beasts in and battering them.',
-      a => a.zone({ pos: a.target, radius: 3.5, duration: 4, tick: 0.3, dmg: 7, pull: 2, follow: 'cursor', speed: 7, style: 'leafStorm', color: 0xb0e0c0, els: [W, A] })),
+      a => { const z = a.zone({ pos: a.target, radius: 3.5, duration: 4, tick: 0.3, dmg: 7, pull: 2, follow: 'cursor', speed: 7, style: 'leafStorm', color: 0xb0e0c0, els: [W, A] }); fx(a, ['tornado', { anchor: z, duration: 4, radius: 3, color: 0xb0e0c0 }]); }),
   ],
   'wood+fire+earth': [
     N('guild', 'Take-Over', [E, F], '烬牛', 'Cinder Ox Take-Over', 8, 25, 'You take over the soul of an ox of cinders and charge, trampling and dazing what you hit; the ground breaks open in front of you where you stop.',
-      a => { const d = a.dir; a.dash({ dir: d, dist: 10, duration: 0.3, dmg: 20, stun: 0.6, els: [E] });
+      a => { const d = a.dir; fx(a, ['soul', { kind: 'ox', color: 0xff8a3a, duration: 0.6 }]); a.dash({ dir: d, dist: 10, duration: 0.3, dmg: 20, stun: 0.6, els: [E] });
         a.after(0.32, api => api.wave({ dir: d, arc: 120, speed: 16, range: 8, dmg: 22, kb: 6, style: 'spikes', color: 0xff8a3a, els: [E, F], shake: 0.5 })); }),
     N('cursed', 'Realm · Flower Garden', [F, W, E], '灰园界', 'Realm of the Ash Garden', 14, 40, 'You seal a garden of ash around you for 5s. It heals you and burns the beasts, and flowers of flame bloom under them and hold them fast.',
-      a => { const c = a.pos; realm(a, { radius: 7, duration: 5, tick: 0.5, dmg: 5, healPlayer: 3, sides: 5, color: 0xffa060, els: [F, W] });
+      a => { const c = a.pos; fx(a, ['dome', { pos: c, radius: 7, duration: 5, kind: 'garden' }]); realm(a, { radius: 7, duration: 5, tick: 0.5, dmg: 5, healPlayer: 3, sides: 5, color: 0xffa060, els: [F, W] });
         for (let i = 0; i < 8; i++) a.after(0.5 + i * 0.55, api => { const e = nth(api, c, 7, i); if (e) api.explode({ pos: e.pos, radius: 1.8, dmg: 16, root: 0.8, style: 'fire', els: [F, W] }); }); }),
   ],
   'water+fire+earth': [
     N('mage', 'Ward', [E, F], '黑曜障', 'Obsidian Ward', 12, 30, 'A ward of cooling obsidian closes over you for 5s. When it breaks or ends it shatters outward in sixteen glassy shards.',
-      a => a.shield({ amount: 85, duration: 5, el: F, onEnd: api => ring(16).forEach((d, i) => api.projectile({ dir: d, style: 'shard', color: 0x6a5a7a, size: 1.2, speed: 30, dmg: 14, pierce: 1, range: 14, delay: i * 0.01, els: [E, F] })) })),
+      a => fx(a, ['hexward', { duration: 5, color: 0x9a7ac0 }]) || a.shield({ amount: 85, duration: 5, el: F, onEnd: api => ring(16).forEach((d, i) => api.projectile({ dir: d, style: 'shard', color: 0x6a5a7a, size: 1.2, speed: 30, dmg: 14, pierce: 1, range: 14, delay: i * 0.01, els: [E, F] })) })),
     N('monster', 'Gravity', [A, E], '沉重', 'Weight of the Sunken Mire', 13, 35, 'For 3s the target weighs a hundred times what it should: beasts there can barely move and are pressed flat again and again, then crushed.',
-      a => { const at = a.target; a.zone({ pos: at, radius: 6, duration: 3, tick: 0.3, dmg: 5, slow: 0.85, pull: 1.5, style: 'mud', color: 0x5a4a70, els: [A, E] });
+      a => { const at = a.target; fx(a, ['gravity', { pos: at, radius: 6, duration: 3 }]); a.zone({ pos: at, radius: 6, duration: 3, tick: 0.3, dmg: 5, slow: 0.85, pull: 1.5, style: 'mud', color: 0x5a4a70, els: [A, E], hidden: true });
         for (let i = 1; i <= 2; i++) a.after(i, api => api.explode({ pos: at, radius: 6, dmg: 12, stun: 0.6, style: 'small', color: 0x8a70b0, els: [E] }));
         a.after(3, api => api.explode({ pos: at, radius: 6, dmg: 60, stun: 1, style: 'eruption', color: 0x5a4a70, els: [E, A], shake: 0.6 })); }),
   ],
@@ -484,32 +491,33 @@ const NEW = {
   // Quads: three more beside their guardians' descent.
   'metal+wood+water+fire': [
     N('guild', 'Slayer', [M, W, A, F], '四兽吼', 'Roar of Four Slayers', 10, 30, 'Four roars, one after another: steel, leaf, tide and flame roll out down your aim, each reacting with the last.',
-      a => { const d = a.dir; [M, W, A, F].forEach((el, i) => a.after(i * 0.22, api => api.wave({ dir: d, arc: 50, speed: 24, range: 15, width: 1.8, dmg: 16, kb: 5, style: el === A ? 'wave' : 'dust', color: C[el], els: [el] }))); }),
+      a => { const d = a.dir; [M, W, A, F].forEach((el, i) => a.after(i * 0.22, api => fx(api, ['roar', { dir: d, color: C[el], length: 15 }]) || api.wave({ dir: d, arc: 50, speed: 24, range: 15, width: 1.8, dmg: 16, kb: 5, style: el === A ? 'wave' : 'dust', color: C[el], els: [el] }))); }),
     N('mage', 'Mirror Doubles', [M, W, A, F], '镜身', 'Four Mirror Selves', 15, 40, 'Four doubles of you step out of mirrors around you for 5s, one of each phase, and each fires its own phase at the nearest beast.',
       a => { const p = a.pos, look = { metal: ['sword', 34], wood: ['leaf', 22], water: ['droplet', 26], fire: ['fireball', 22] };
-        [M, W, A, F].forEach((el, i) => a.summon({ pos: add(p, ring(4)[i], 2.8), style: 'spirit', color: C[el], duration: 5, interval: 0.55, act: (api, s) => { const e = api.nearest(s.pos, 16);
+        [M, W, A, F].forEach((el, i) => fx(a, ['mirror', { pos: add(p, ring(4)[i], 2.8), color: C[el] }]) || a.summon({ pos: add(p, ring(4)[i], 2.8), style: 'spirit', color: C[el], duration: 5, interval: 0.55, act: (api, s) => { const e = api.nearest(s.pos, 16);
           if (e) api.projectile({ from: s.pos, height: 2.2, toward: e.pos, style: look[el][0], speed: look[el][1], dmg: 10, range: 18, homing: el === W ? 4 : 0, els: [el] }); } })); }),
     N('monster', 'Storm', [W, F, M, A], '四相风暴', 'Four-Phase Storm Dragon', 14, 40, 'A storm dragon of everything you hold coils at the target and follows your aim for 5s, pulling beasts in and striking with each phase in turn.',
-      a => a.zone({ pos: a.target, radius: 4.5, duration: 5, tick: 0.25, dmg: 5, pull: 3, follow: 'cursor', speed: 8, cycle: [W, F, M, A], style: 'whirlpool', color: 0xc8b0ff, els: [W, F, M, A] })),
+      a => { const z = a.zone({ pos: a.target, radius: 4.5, duration: 5, tick: 0.25, dmg: 5, pull: 3, follow: 'cursor', speed: 8, cycle: [W, F, M, A], style: 'whirlpool', color: 0xc8b0ff, els: [W, F, M, A] });
+        fx(a, ['dragon', { anchor: z, duration: 5, radius: 4.5, colors: [C.wood, C.fire, GOLD, C.water] }]); }),
   ],
   'metal+wood+water+earth': [
     N('guild', 'Judgement Light', [M, W, A, E], '亲缘光', 'Light That Spares Kin', 18, 50, 'You gather light for a breath, then let it fill everything for twenty paces around you. It strikes every beast in it and passes over you without harm.',
-      a => { a.flash(0xffffff, 0.04); a.after(1, api => { api.flash(0xfff8e0, 0.2); api.nearestN(api.pos, 22, 30).forEach((e, i) =>
+      a => { a.flash(0xffffff, 0.04); fx(a, ['nova', { gather: 1, radius: 20, color: 0xfff0c0 }]); a.after(1, api => { api.flash(0xfff8e0, 0.2); api.nearestN(api.pos, 22, 30).forEach((e, i) =>
         api.explode({ pos: { x: e.pos.x, z: e.pos.z }, radius: 1.6, dmg: 60, style: 'ray', color: LIGHT, els: [[M], [W], [A], [E]][i % 4] })); }); }),
     N('grimoire', 'Seal', [M, W, A, E], '四壁页', 'Page of the Four Walls', 11, 30, 'A page builds four walls around the target, of iron, bamboo, ice and stone, boxing in and crushing what is inside.',
       a => { const at = a.target, r4 = ring(4); [['ironSpike', M], ['bamboo', W], ['spike', A], ['spike', E]].forEach(([st, el], i) => { const t = rot(r4[i], 90);
         a.line({ from: add(add(at, r4[i], 4.5), t, -4.5), dir: t, length: 8, count: 6, interval: 0.04, radius: 1.3, dmg: 16, stun: 0.4, style: st, color: C[el], els: [el] }); });
         a.zone({ pos: at, radius: 4, duration: 2, tick: 0.5, dmg: 6, slow: 0.5, style: 'array', sides: 4, els: [E, M, A, W], delay: 0.3 }); }),
     N('cursed', 'Shadow Beast', [W, E], '影犬', 'Twin Shadow Hounds', 12, 35, 'Two hounds of shadow leap out of your shadow and run down the beasts, leaping from one to the next five times.',
-      a => [-1, 1].forEach((k, i) => a.projectile({ dir: rot(a.dir, k * 25), style: 'orb', color: 0x7a6ad0, size: 1.5, speed: 16, dmg: 22, homing: 6, bounce: 5, range: 40, delay: i * 0.15, els: i ? [E] : [W] }))),
+      a => fx(a, ['shadow', { radius: 2.2, life: 0.9 }]) || [-1, 1].forEach((k, i) => a.projectile({ dir: rot(a.dir, k * 25), style: 'hound', color: 0x7a6ad0, size: 1.5, speed: 16, dmg: 22, homing: 6, bounce: 5, range: 40, delay: i * 0.15, els: i ? [E] : [W] }))),
   ],
   'metal+wood+fire+earth': [
     N('cursed', 'Echo Fist', [W, F, E], '回响拳', 'Three Echoing Fists', 9, 30, 'Three short lunges, each ending in a blow of a different phase: wood, fire, earth. A breath after each blow lands, its echo lands again.',
-      a => { const d = a.dir; [[W, 'small'], [F, 'fire'], [E, 'eruption']].forEach(([el, st], i) => a.after(i * 0.3, api => { api.dash({ dir: d, dist: 3.5, duration: 0.14, dmg: 8, els: [el] });
+      a => { const d = a.dir; [[W, 'small'], [F, 'fire'], [E, 'eruption']].forEach(([el, st], i) => a.after(i * 0.3, api => { fx(api, ['fist', { dir: d, color: C[el], delay: 0.12 }]); api.dash({ dir: d, dist: 3.5, duration: 0.14, dmg: 8, els: [el] });
         api.after(0.15, b => { const at = add(b.pos, flat(d), 1.5), o = { pos: at, radius: 2.4 + i * 0.5, dmg: 16 + i * 6, kb: 3 + i * 2, style: st, color: C[el], els: [el], shake: 0.2 + i * 0.1 };
           b.explode(o); b.after(0.3, c => c.explode({ ...o, kb: 0, style: 'small' })); }); })); }),
     N('grimoire', 'Creation', [M, W, F, E], '铁木军', 'Page of the Iron-Wood Host', 16, 45, 'A page grows a host of three around the target for 6s: a burning tree that throws fire, a living tree that throws leaves, and an iron-barked one that stamps out spikes.',
-      a => { const at = a.target, [r1, r2, r3] = ring(3);
+      a => { const at = a.target, [r1, r2, r3] = ring(3); fx(a, ['page', { to: add(at, r1, 4) }], ['page', { to: add(at, r2, 4), delay: 0.45 }], ['page', { to: add(at, r3, 4), delay: 0.55 }]);
         a.summon({ pos: add(at, r1, 4), style: 'burningTree', scale: 0.8, duration: 6, interval: 0.7, act: (api, s) => { const e = api.nearest(s.pos, 12);
           if (e) api.projectile({ from: s.pos, height: 2.5, toward: e.pos, style: 'fireball', size: 0.6, speed: 22, dmg: 9, explode: { radius: 1.4, dmg: 6 }, range: 14, els: [F] }); } });
         a.summon({ pos: add(at, r2, 4), style: 'tree', scale: 0.8, duration: 6, interval: 0.5, act: (api, s) => { const e = api.nearest(s.pos, 12);
@@ -518,48 +526,48 @@ const NEW = {
     N('monster', 'Shadow Step', [M, W], '影步', 'Shadow Step Assassin', 12, 35, 'You sink into your shadow and step out of the shadows of the five nearest beasts, one after another, cutting each as you pass.',
       a => { const t = a.nearestN(a.pos, 20, 5), at = a.target;
         if (!t.length) { a.blink({ to: at, els: [M] }); return; }
-        t.forEach((e, i) => a.after(i * 0.22, api => { const p = { x: e.pos.x, z: e.pos.z }; api.blink({ to: { x: p.x + 1.2, z: p.z }, els: [M], invuln: 0.5 });
+        t.forEach((e, i) => a.after(i * 0.22, api => { const p = { x: e.pos.x, z: e.pos.z }; fx(api, ['shadow', { pos: p, radius: 1.3, life: 0.5 }], ['slashes', { pos: p, radius: 0.8, count: 3, over: 0.06 }]); api.blink({ to: { x: p.x + 1.2, z: p.z }, els: [M], invuln: 0.5 });
           api.explode({ pos: p, radius: 1.8, dmg: 34, stun: 0.5, style: 'small', color: 0x9080b0, els: [M, W] }); })); }),
   ],
   'metal+water+fire+earth': [
     N('mage', 'Piercing Ray', [M, A, F, E], '四光矛', 'Four Lances of Light', 9, 30, 'Four great lances, of steel, ice, flame and stone, fly one behind another down your aim and pierce everything, each reacting with the last.',
-      a => [['sword', M, GOLD], ['shard', A, ICE], ['fireball', F, C.fire], ['rock', E, SAND]].forEach(([st, el, col], i) =>
+      a => fx(a, ...[GOLD, ICE, C.fire, SAND].map((c, i) => ['muzzle', { pos: add(a.pos, flat(a.dir), 0.8 + i * 0.5), dir: a.dir, color: c, size: 0.6 + i * 0.15, life: 0.6 + i * 0.12 }])) || [['sword', M, GOLD], ['shard', A, ICE], ['fireball', F, C.fire], ['rock', E, SAND]].forEach(([st, el, col], i) =>
         a.projectile({ dir: a.dir, style: st, color: col, size: 1.6, speed: 48, dmg: 22, pierce: 99, kb: 2, range: 34, delay: i * 0.12, els: [el] }))),
     N('cursed', 'Realm · Court', [M, E], '审判界', 'Realm of the Iron Court', 16, 45, 'You seal a court around you for 4s. Its rule is the trial: beasts inside are slowed while the toughest of them is judged, and at the end it is sentenced to a blow it cannot survive lightly.',
-      a => { const c = a.pos; realm(a, { radius: 7.5, duration: 4, tick: 0.5, dmg: 3, slow: 0.5, sides: 4, color: 0xffe080, els: [M] });
+      a => { const c = a.pos; fx(a, ['dome', { pos: c, radius: 7.5, duration: 4, kind: 'court' }]); realm(a, { radius: 7.5, duration: 4, tick: 0.5, dmg: 3, slow: 0.5, sides: 4, color: 0xffe080, els: [M] });
         a.after(4, api => { const e = toughest(api, c, 7.5), p = e ? { x: e.pos.x, z: e.pos.z } : c; api.flash(0xffe080, 0.08);
           api.explode({ pos: p, radius: 1.6, dmg: 160, stun: 3, style: 'ray', color: 0xffe080, els: [M, E], shake: 0.6 }); }); }),
     N('grimoire', 'Creation', [E, M], '攻城页', 'Page of the Siege Ballista', 11, 35, 'A page builds a ballista at your side. It looses five huge bolts of iron-shod stone straight down your aim, punching through everything and dazing it.',
-      a => { const p = a.pos, side = rot(flat(a.dir), 90); for (let i = 0; i < 5; i++)
+      a => { const p = a.pos, side = rot(flat(a.dir), 90); fx(a, ['ballista', { side: -1.2, life: 1.5 }]); for (let i = 0; i < 5; i++)
         a.projectile({ from: add(p, side, 1.2), height: 1.6, dir: a.dir, style: 'rock', size: 1.6, speed: 40, dmg: 26, pierce: 99, kb: 10, stun: 0.6, range: 30, delay: 0.2 + i * 0.22, els: [E, M] }); }),
   ],
   'wood+water+fire+earth': [
     N('monster', 'Swallowing', [E, A, W], '地噬', 'Gaping Earth', 13, 35, 'The earth opens like a mouth at the target, drags beasts in with roots and water for 3s and feeds you. Then its jaws of stone snap shut.',
-      a => a.zone({ pos: a.target, radius: 6, duration: 3, tick: 0.4, dmg: 5, pull: 5, root: 0.15, healPlayer: 3, style: 'mud', els: [E, A],
+      a => fx(a, ['maw', { pos: a.target, radius: 6, duration: 3 }]) || a.zone({ pos: a.target, radius: 6, duration: 3, tick: 0.4, dmg: 5, pull: 5, root: 0.15, healPlayer: 3, style: 'mud', els: [E, A],
         onEnd: (api, p) => { ring(2).forEach(d => api.line({ from: add(p, d, 6.5), dir: { x: -d.x, z: -d.z }, length: 6, count: 5, interval: 0.03, radius: 1.6, dmg: 30, stun: 1, style: 'spike', els: [E] }));
           api.after(0.2, b => b.explode({ pos: p, radius: 3.5, dmg: 40, style: 'eruption', els: [E, W], shake: 0.7 })); } })),
     N('grimoire', 'Creation', [W, F, E, A], '四季页', 'Page of the Turning Seasons', 16, 45, 'A page grows a tree at the target that turns through the seasons in 8s: spring leaves that heal you, summer fire, autumn falling stones and winter frost.',
-      a => a.summon({ pos: a.target, style: 'tree', scale: 1.2, duration: 8, interval: 0.5, act: (api, s) => { s.k = (s.k || 0) + 1;
+      a => fx(a, ['page', { to: a.target }]) || a.summon({ pos: a.target, style: 'tree', scale: 1.2, duration: 8, interval: 0.5, act: (api, s) => { s.k = (s.k || 0) + 1;
         const season = Math.floor((s.k - 1) / 4) % 4, e = api.nearest(s.pos, 13), to = e ? e.pos : around(s.pos, 6);
         if (season === 0) api.projectile({ from: s.pos, height: 3, toward: to, style: 'leaf', speed: 22, dmg: 9, homing: 5, heal: 0.25, range: 15, els: [W] });
         else if (season === 1) api.projectile({ from: s.pos, height: 3, toward: to, style: 'fireball', size: 0.8, speed: 22, dmg: 10, explode: { radius: 1.8, dmg: 8 }, range: 15, els: [F] });
         else if (season === 2) api.strike({ pos: to, delay: 0.4, radius: 1.8, dmg: 22, style: 'pillar', color: SAND, els: [E] });
         else api.explode({ pos: to, radius: 2.2, dmg: 14, freeze: 0.8, style: 'frost', els: [A] }); } })),
     N('guild', 'Heavenly Body', [F, E], '彗身', 'Comet Body', 10, 35, 'Your body becomes a comet: you streak fourteen paces down your aim, scorching a trail of lava, and land in a blast.',
-      a => { const d = a.dir; a.dash({ dir: d, dist: 14, duration: 0.35, dmg: 24, els: [F], trail: { radius: 1.5, duration: 2.5, tick: 0.35, dmg: 5, style: 'lava', els: [F, E] } });
+      a => { const d = a.dir; fx(a, ['comet', { duration: 0.35 }]); a.dash({ dir: d, dist: 14, duration: 0.35, dmg: 24, els: [F], trail: { radius: 1.5, duration: 2.5, tick: 0.35, dmg: 5, style: 'lava', els: [F, E] } });
         a.after(0.37, api => api.explode({ pos: add(api.pos, flat(d), 1), radius: 4.5, dmg: 55, kb: 9, style: 'eruption', els: [E, F], shake: 0.7 })); }),
   ],
 
   // The five-phase root: five spells of its own, one from each school but the tiered rites.
   'metal+wood+water+fire+earth': [
     N('mage', 'Sky Arrows', [...CYCLE], '千光矢', 'Rain of a Thousand Light Arrows', 15, 45, 'Arrows of light in all five colours fall from the sky over the target for 2s, forty of them, each bursting where it lands.',
-      a => { const at = a.target; for (let i = 0; i < 40; i++) { const el = CYCLE[i % 5];
+      a => { const at = a.target; fx(a, ['skyCircle', { pos: at, height: 30, size: 11, color: 0xfff0d0, life: 2.6 }]); for (let i = 0; i < 40; i++) { const el = CYCLE[i % 5];
         sky(a, around(at, 7), { style: 'orb', size: 0.45, color: C[el], speed: 60, dmg: 0, delay: 0.3 + i * 0.05, els: [], onEnd: (api, p) => api.explode({ pos: p, radius: 1.6, dmg: 14, style: 'small', color: C[el], els: [el] }) }, 30); } }),
     N('grimoire', 'Creation', [...CYCLE], '五兵页', 'Page of the Five Weapons', 10, 35, 'A page makes five weapons, a sword, a leaf-blade, a water-blade, a flame-spear and a stone hammer, that fly at the beasts one after another.',
       a => { const t = a.nearestN(a.pos, 24, 5), at = a.target; [['sword', M, 1.4], ['leafBlade', W, 1.4], ['droplet', A, 1.6], ['fireball', F, 1.2], ['rock', E, 1.4]].forEach(([st, el, sz], i) => {
         a.projectile({ toward: t.length ? t[i % t.length].pos : around(at, 2), style: st, size: sz, speed: 32, dmg: 24, homing: 3, pierce: 1, range: 26, delay: i * 0.12, explode: { radius: 2, dmg: 12, style: 'element' }, els: [el] }); }); }),
     N('monster', 'Disintegration', [...CYCLE], '五行分解', 'Five-Phase Disintegration', 15, 45, 'A sphere of light in five colours closes over the target and pulls everything in for 2s; then it unmakes what it holds in one shaft of white.',
-      a => { const at = a.target; a.zone({ pos: at, radius: 6, duration: 2, tick: 0.25, dmg: 5, pull: 3, cycle: CYCLE, style: 'array', sides: 5, color: 0xffffff, els: [...CYCLE] });
+      a => { const at = a.target; fx(a, ['orb', { pos: at, radius: 6, duration: 2, colors: CYCLE.map(e => C[e]) }]); a.zone({ pos: at, radius: 6, duration: 2, tick: 0.25, dmg: 5, pull: 3, cycle: CYCLE, style: 'array', sides: 5, color: 0xffffff, els: [...CYCLE], hidden: true });
         a.after(2, api => { api.explode({ pos: at, radius: 6, dmg: 110, style: 'ray', color: 0xffffff, els: [], shake: 0.8 }); api.explode({ pos: at, radius: 6, dmg: 0, style: 'chaos', colors: CYCLE, els: [] }); }); }),
     N('guild', 'Star Key', [...CYCLE], '五星门', 'Five Star Gates', 18, 50, 'Five star-gates open around the target and a spirit of each phase steps out for 6s, each with its own blow: a falling sword, binding vines, frost, fire and a ring of spikes.',
       a => { const at = a.target, r5 = ring(5), blow = {
@@ -568,10 +576,10 @@ const NEW = {
         water: (api, p) => api.explode({ pos: p, radius: 2.2, dmg: 16, freeze: 0.8, style: 'frost', els: [A] }),
         fire: (api, p) => api.explode({ pos: p, radius: 2.2, dmg: 22, style: 'fire', els: [F] }),
         earth: (api, p, s) => api.wave({ from: s.pos, arc: 360, speed: 12, range: 5, dmg: 16, stun: 0.5, style: 'spikes', els: [E] }) };
-        CYCLE.forEach((el, i) => a.summon({ pos: add(at, r5[i], 5), style: 'spirit', color: C[el], duration: 6, interval: 0.9, act: (api, s) => { const e = api.nearest(s.pos, 12);
+        CYCLE.forEach((el, i) => fx(a, ['gate', { pos: add(at, r5[i], 5), color: C[el] }]) || a.summon({ pos: add(at, r5[i], 5), style: 'spirit', color: C[el], duration: 6, interval: 0.9, act: (api, s) => { const e = api.nearest(s.pos, 12);
           if (e || el === E) blow[el](api, e ? { x: e.pos.x, z: e.pos.z } : s.pos, s); } })); }),
     N('cursed', 'Realm · Boundless Void', [...CYCLE], '无量空界', 'Realm of the Boundless Void', 18, 50, 'You seal a realm around you for 4s that pours endless knowledge into every beast inside: they stand stunned, unable to act, while the five phases strike them in turn, until the realm bursts.',
-      a => { const c = a.pos; realm(a, { radius: 9, duration: 4, tick: 0.4, dmg: 4, stun: 0.6, cycle: CYCLE, sides: 5, color: 0xe0f0ff, els: [...CYCLE] });
+      a => { const c = a.pos; fx(a, ['dome', { pos: c, radius: 9, duration: 4, kind: 'void' }]); realm(a, { radius: 9, duration: 4, tick: 0.4, dmg: 4, stun: 0.6, cycle: CYCLE, sides: 5, color: 0xe0f0ff, els: [...CYCLE] });
         for (let i = 1; i <= 3; i++) a.after(i, api => api.nearestN(c, 9, 12).forEach(e => api.explode({ pos: { x: e.pos.x, z: e.pos.z }, radius: 1.2, dmg: 18, style: 'ray', color: 0xe0f0ff, els: [CYCLE[i]] })));
         a.after(4, api => api.explode({ pos: c, radius: 9, dmg: 60, style: 'chaos', colors: CYCLE, els: [], shake: 0.6 })); }),
   ],

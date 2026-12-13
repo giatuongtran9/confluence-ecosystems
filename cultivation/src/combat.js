@@ -26,7 +26,7 @@ export class Combat {
       strike: o => self.strike(o), line: o => self.line(o), dash: o => self.dash(o), shield: o => self.shield(o),
       orbiters: o => self.orbiters(o), summon: o => self.summon(o), blink: o => self.blink(o), after: (t, fn) => self.timers.push({ t, fn }), great: o => g.great.cast(o),
       heal: n => g.healPlayer(n), nearest: (p, r) => self.nearestN(p, r, 1)[0] || null, nearestN: (p, r, n) => self.nearestN(p, r, n),
-      flash: (c, k) => g.ui.flash(c, k), shake: k => g.shake(k),
+      flash: (c, k) => g.ui.flash(c, k), shake: k => g.shake(k), vfx: (kind, o) => g.schoolfx?.play(kind, o),
     };
   }
   reset() {
@@ -333,7 +333,8 @@ export class Combat {
     const map = spinTexture(tex); map.userData.own = true;
     const mat = new THREE.MeshBasicMaterial({ map, color: z.tint, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 });
     z.mesh = groundDecal(mat, o.radius, this.gy, pos.x, pos.z);
-    z.ownMat = mat; this.scene.add(z.mesh);
+    // A hidden field still strikes, but draws nothing of its own: the spell that laid it brings its own look.
+    z.ownMat = mat; this.scene.add(z.mesh); if (o.hidden) z.mesh.visible = false;
     // Array pillars, one per phase.
     if (o.style === 'array' && o.cycle) o.cycle.forEach((el, i) => {
       const a = i / o.cycle.length * Math.PI * 2 - Math.PI / 2, m = new THREE.Mesh(GEO.cyl, solidMat(0x2a2a30, ELEMENTS[el].color, 0.9));

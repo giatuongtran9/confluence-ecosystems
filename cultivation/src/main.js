@@ -13,6 +13,7 @@ import { kitFor } from './kits.js';
 import { SPELL_KEYS } from './spells.js';
 import { ChannelFX } from './channel.js';
 import { Circles } from './circles.js';
+import { SchoolFX } from './schoolfx.js';
 import { Great } from './great.js';
 import { Arts, ARTS, artCd } from './arts.js';
 import { describeRoot } from './roots.js';
@@ -59,7 +60,7 @@ class Game {
     this.enemies = [];
     this.ui = new UI(this);
     this.aim3 = { x: 0, y: 0, z: -1 };
-    this.combat = new Combat(this); this.great = new Great(this); this.arts = new Arts(this);
+    this.combat = new Combat(this); this.schoolfx = new SchoolFX(this); this.great = new Great(this); this.arts = new Arts(this);
     // Techniques that darken the sky ask for it here; the darkest wish wins, and it lifts when they let go.
     this.sunBase = this.sun.intensity; this.envBase = scene.environmentIntensity; this.dims = new Map();
     this.target = { x: 0, z: -8 }; this.targetClamped = { x: 0, z: -8 };
@@ -162,6 +163,7 @@ class Game {
     if (p.qi < s.qi) { if (pressed) this.ui.toast('Not enough qi'); return false; }
     p.qi -= s.qi; this.cooldowns[slot] = s.cd;
     s.cast(mult === 1 && size === 1 && !capture ? this.combat.api : this.scaledApi(mult, size, capture), this.kitState); p.castT = 0.35;
+    if (slot !== 'primary' && s.school) { p.mesh.updateMatrixWorld(true); this.schoolfx.sign(s.school, s.form, { hand: p.rig.armL.userData.hand.getWorldPosition(new THREE.Vector3()), dir: new THREE.Vector3(this.aim3.x, this.aim3.y, this.aim3.z), els: this.kit.roots, big: 0.8 }); }
     if (slot !== 'primary') this.particles.burst(p.pos, this.kit.roots.map(e => ELEMENTS[e].color), 16, 4, { y: p.pos.y + 1.2, abs: true, up: 0.6, size: 0.6 });
     return true;
   }
@@ -175,7 +177,9 @@ class Game {
     s.cast(this.combat.api, this.kitState); p.castT = 0.35;
     p.mesh.updateMatrixWorld(true);
     const hand = p.rig.armL.userData.hand.getWorldPosition(new THREE.Vector3()), dir = new THREE.Vector3(this.aim3.x, this.aim3.y, this.aim3.z);
-    this.circles.loose('spell', { at: hand.addScaledVector(dir, 0.4), dir, roots: s.els, size: 0.62, k: 1 });
+    // Each school casts in its own way; a spell with no school opens the cultivator's own circle.
+    if (s.school) this.schoolfx.sign(s.school, s.form, { hand, dir, els: s.els });
+    else this.circles.loose('spell', { at: hand.addScaledVector(dir, 0.4), dir, roots: s.els, size: 0.62, k: 1 });
     this.particles.burst(p.pos, s.els.map(e => ELEMENTS[e].color), 18, 4, { y: p.pos.y + 1.2, abs: true, up: 0.6, size: 0.6 });
     this.shake(0.08);
     return true;

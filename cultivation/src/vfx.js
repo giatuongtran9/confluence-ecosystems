@@ -388,12 +388,12 @@ export { G as GEO };
 
 export class Transients {
   constructor(scene) { this.scene = scene; this.list = []; this.ground = () => 0; }
-  add(obj, life, update, { dispose = false, geo = false } = {}) { this.scene.add(obj); this.list.push({ obj, life, t: 0, update, dispose, geo }); return obj; }
+  add(obj, life, update, { dispose = false, geo = false, end = null } = {}) { this.scene.add(obj); this.list.push({ obj, life, t: 0, update, dispose, geo, end }); return obj; }
   update(dt) {
     for (let i = this.list.length - 1; i >= 0; i--) {
       const it = this.list[i]; it.t += dt; const k = Math.min(1, it.t / it.life);
       it.update?.(k, it.obj, dt);
-      if (k >= 1) { this.scene.remove(it.obj); if (it.dispose) it.obj.traverse(o => o.material?.dispose?.()); if (it.geo) it.obj.geometry.dispose(); this.list.splice(i, 1); }
+      if (k >= 1) { this.scene.remove(it.obj); if (it.dispose) it.obj.traverse(o => o.material?.dispose?.()); if (it.geo) it.obj.geometry.dispose(); it.end?.(it.obj); this.list.splice(i, 1); }
     }
   }
   // Expanding ring on the ground.
@@ -463,6 +463,15 @@ export function projectileMesh(style, color, size = 1) {
     case 'lava': { core = add(rockMats().geo, rockMats().magma, 0.8, 0.7, 0.8); const f = flameMesh(G.fsphere, flameMaterial(0xffd080, 0xff6a1a, 0x501004, { opacity: 0.6, speed: 3.5 })); f.scale.set(0.62, 0.62, 0.8); f.position.z = -0.1; grp.add(f); break; }
     case 'shard': core = add(G.oct, color === 0xf3e2a6 ? realMats().steel : realMats().ice, 0.12, 0.12, 0.5); add(G.oct, glowMat(color, 1.6, 0.3), 0.16, 0.16, 0.58); break;
     case 'seed': core = add(G.sphere, glowMat(color, 1.8), 0.22, 0.2, 0.28); break;
+    case 'hound': {
+      // A hound of shadow: a dark lean body, pricked ears and two lit eyes, running nose first.
+      const dark = solidMat(0x0c0812, 0x1a1030, 0.5);
+      core = add(G.sphere, dark, 0.32, 0.3, 0.7); add(G.sphere, dark, 0.2, 0.2, 0.28, 0.55, 0.12); add(G.cone, dark, 0.07, 0.2, 0.07, 0.45, 0.32).rotation.x = -0.3;
+      add(G.cone, dark, 0.07, 0.2, 0.07, 0.45, 0.32).position.x = 0.1; grp.children[grp.children.length - 2].position.x = -0.1;
+      for (const s of [-1, 1]) add(G.sphere, glowMat(color, 3), 0.045, 0.035, 0.03, 0.72, 0.16).position.x = s * 0.08;
+      add(G.sphere, glowMat(color, 1, 0.3), 0.45, 0.4, 0.95, -0.1);
+      break;
+    }
     case 'chaos': core = add(G.sphere, glowMat(0xffffff, 3), 0.32, 0.32, 0.32); add(G.ico, glowMat(0x9a7aff, 2, 0.5), 0.55, 0.55, 0.55); break;
     default: core = add(G.sphere, glowMat(color, 2), 0.3, 0.3, 0.3);
   }
