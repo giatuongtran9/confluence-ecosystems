@@ -300,19 +300,20 @@ export class Combat {
     if (s === 'quiet') return;
     const sfx = this.g.schoolfx;
     // Thunder from the sky: a real bolt, its light thrown on the valley, scorched ground.
-    if (s === 'thunder') { sfx?.fx_lightning({ to: at, big: r >= 3.5 || o.big }); this.fx.shockwave(at, 0xc8b8ff, r, 0.3); P.dust(at, r * 0.7, { color: 0x6a6258, life: 1 }); return; }
+    if (s === 'thunder') { sfx?.fx_lightning({ to: at, big: r >= 3.5 || o.big }); if (Math.random() < 0.35) this.W.affect(at.x, at.z, Math.min(2, r * 0.5), ['fire']); // a strike sometimes sets the grass alight
+      this.fx.shockwave(at, 0xc8b8ff, r, 0.3); P.dust(at, r * 0.7, { color: 0x6a6258, life: 1 }); return; }
     // Ice: crystals burst up out of the ground and shatter, frost left behind.
-    if (s === 'shatter') { sfx?.crystals(at, { n: 4 + Math.round(r * 2), size: 0.8 + r * 0.5, spread: r * 0.45, life: 0.7, grow: 0.08 }); sfx?.scar(at, r * 1.1, 'frost', 9); sfx?.light(at, 0xa8d8ff, 150 + r * 60, r * 6, 0.3, 1.5);
+    if (s === 'shatter') { sfx?.crystals(at, { n: 4 + Math.round(r * 2), size: 0.8 + r * 0.5, spread: r * 0.45, life: 0.7, grow: 0.08 }); sfx?.scar(at, r * 1.1, 'frost', 9); sfx?.light(at, 0xa8d8ff, 20 + r * 10, r * 6, 0.3, 3);
       P.dust(at, r * 0.8, { color: 0xe6eef4, life: 1.2 }); return; }
     // Wind: a burst of air, dust and grass flung out in a ring.
     if (s === 'gust') { P.dust(at, r, { color: 0x9a8c74, life: 0.9 }); for (let i = 0; i < 8; i++) { const a = i / 8 * 6.28; sfx?.smoke({ x: at.x, y: gyv + 0.3, z: at.z }, { x: Math.cos(a) * r * 3, y: 0.6, z: Math.sin(a) * r * 3 }, 0xa89a80, 1, 0.8, 1.6, 0.1, 2); }
       P.burst(at, [0x5a7a2a, 0x8a9a3a, 0xc4f2dc], 20 + r * 6, r * 3, { up: 0.6, size: 0.5, life: 0.6 }); return; }
     // Fire and frost light the ground round them and leave their mark on it.
     if (sfx && r >= 1) {
-      if (s === 'fire' || s === 'lava' || s === 'eruption') { sfx.light(at, 0xff8a3a, 200 + r * 120 + dmg * 4, r * 7, 0.45, 1.5); sfx.scar(at, r * 0.85, 'scorch', 12); }
-      else if (s === 'frost') { sfx.light(at, 0xa8d8ff, 120 + r * 60, r * 6, 0.4, 1.5); sfx.scar(at, r * 1.05, 'frost', 12); }
+      if (s === 'fire' || s === 'lava' || s === 'eruption') { sfx.light(at, 0xff8a3a, Math.min(220, 30 + r * 20 + dmg * 0.8), r * 7, 0.45, 3); sfx.scar(at, r * 0.85, 'scorch', 12); }
+      else if (s === 'frost') { sfx.light(at, 0xa8d8ff, 20 + r * 12, r * 6, 0.4, 3); sfx.scar(at, r * 1.05, 'frost', 12); }
       else if (s === 'mud') sfx.scar(at, r * 0.8, 'wet', 9);
-      else if (s === 'ray') sfx.light(at, col, 300 + r * 100, r * 8, 0.3, 3);
+      else if (s === 'ray') sfx.light(at, col, 40 + r * 15, r * 8, 0.3, 4);
     }
     if (s === 'ray') { // a shaft of light straight down from the sky
       this.fx.pillar(at, col, 40, Math.max(0.14, r * 0.16), 0.3, 1.2); this.fx.groundFlash(at, col, r * 1.2, 0.3); this.fx.shockwave(at, col, r * 1.1, 0.3);

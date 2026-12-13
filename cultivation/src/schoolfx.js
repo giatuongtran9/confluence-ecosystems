@@ -324,7 +324,7 @@ export class SchoolFX {
     const from = o.from ? (o.from.abs ? P3(o.from) : this.at(o.from, 1.4)) : to.clone().add(new V3(rnd(-7, 7), o.big ? 48 : 36, rnd(-7, 7)));
     const col = o.color || 0xb8b0ff, small = !!o.small, L = from.distanceTo(to), grp = new THREE.Group();
     const core = glow(0xffffff, small ? 3 : 5, 1), halo = glow(col, 2, small ? 0.3 : 0.45), wide = glow(col, 1, 0.1);
-    const lay = (pts, r) => { for (const [mat, rr] of small ? [[core, r], [halo, r * 4]] : [[core, r], [halo, r * 4], [wide, r * 14]]) grp.add(this.tube(pts, rr, mat)); };
+    const sky = !o.from, lay = (pts, r) => { for (const [mat, rr] of small || !sky ? [[core, r], [halo, r * 3]] : [[core, r], [halo, r * 4], [wide, r * 10]]) grp.add(this.tube(pts, rr, mat)); };
     const main = this.zigzag(from, to, small ? 4 : 6, small ? 0.1 : 0.07);
     lay(main, small ? 0.022 : o.big ? 0.08 : 0.055);
     const down = new V3().subVectors(to, from).normalize();
@@ -334,10 +334,9 @@ export class SchoolFX {
     this.fx.add(grp, life, (k, g) => { const t = k * life; g.visible = t < 0.05 || (t > 0.09 && t < 0.13) || (!small && t > 0.2 && t < 0.25) || (!small && t > 0.3 && Math.random() < 0.25);
       core.opacity = 1 - k * 0.5; halo.opacity = (small ? 0.3 : 0.45) * (1 - k); wide.opacity = 0.1 * (1 - k); },
       { dispose: true, end: g => g.traverse(m => m.geometry?.dispose()) });
-    if (small) { this.light({ ...to, abs: true }, col, 60, 10, 0.15, 0); return; }
-    this.light(to, 0xd8d0ff, o.big ? 3000 : 1100, o.big ? 80 : 45, 0.5, 2.5);
-    this.light({ x: from.x * 0.4 + to.x * 0.6, y: to.y + 12, z: from.z * 0.4 + to.z * 0.6, abs: true }, col, o.big ? 2000 : 600, o.big ? 90 : 50, 0.4, 0);
-    if (o.big) this.g.ui?.flash?.(0xd8d8ff, 0.07);
+    if (small) { this.light({ ...to, abs: true }, col, 12, 8, 0.15, 0.5); return; }
+    this.light(to, 0xd8d0ff, o.big ? 420 : 160, o.big ? 70 : 40, 0.45, 5);
+    if (o.big) this.g.ui?.flash?.(0xd8d8ff, 0.05);
     this.scar(to, o.big ? 3.2 : 1.8, 'scorch', 14);
     for (let i = 0; i < (o.big ? 40 : 18); i++) this.emit(to.clone().add(new V3(0, 0.2, 0)), new V3(rnd(-7, 7), rnd(2, 9), rnd(-7, 7)), i % 3 ? 0xffffff : 0xd8d0ff, 0.14, 0.5, KIND.spark, -20, 0.5);
     for (let i = 0; i < (o.big ? 8 : 3); i++) this.smoke(to.clone().add(new V3(rnd(-1, 1), 0.4, rnd(-1, 1))), new V3(rnd(-1, 1), rnd(1.5, 3), rnd(-1, 1)), 0x2e2a2a, o.big ? 2.2 : 1.2, 2.2, 1.6, 0.8, 1.2);
@@ -349,7 +348,7 @@ export class SchoolFX {
     this.fx.add(new THREE.Group(), life, (k, g, dt) => {
       const n = Math.ceil(dt * 70 * (k < 0.8 ? 1 : 0.3));
       for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, r = Math.sqrt(Math.random()) * R; this.smoke(new V3(c.x + Math.cos(a) * r, c.y + H + rnd(-1.5, 1.5), c.z + Math.sin(a) * r), new V3(-Math.sin(a) * 2.5, rnd(-0.2, 0.3), Math.cos(a) * 2.5), Math.random() < 0.5 ? 0x24262e : 0x3a3d46, rnd(7, 11), rnd(2.5, 3.8), 2.5, 0, 0.4); }
-      if (Math.random() < dt * 4) this.light({ x: c.x + rnd(-R, R) * 0.6, y: c.y + H, z: c.z + rnd(-R, R) * 0.6, abs: true }, 0xc8c0ff, 900, 60, 0.12, 0);
+      if (Math.random() < dt * 4) this.light({ x: c.x + rnd(-R, R) * 0.6, y: c.y + H, z: c.z + rnd(-R, R) * 0.6, abs: true }, 0xc8c0ff, 300, 60, 0.12, 0);
     });
   }
 
@@ -366,7 +365,7 @@ export class SchoolFX {
     this.crystals(c, { n: 7, size: 4, spread: 0.9, life, grow: 0.3 });
     this.fx_snow({ pos: c, radius: R * 1.3, duration: life });
     for (let i = 0; i < 24; i++) { const a = Math.random() * 6.28; this.smoke(new V3(c.x + Math.cos(a), c.y + 0.4, c.z + Math.sin(a)), new V3(Math.cos(a) * R * 0.9, 0.2, Math.sin(a) * R * 0.9), 0xe8f0f6, 2.2, 2.4, 2, 0.1, 1.2); }
-    this.light(c, 0xa8d8ff, 500, R * 3, 0.8, 3);
+    this.light(c, 0xa8d8ff, 90, R * 3, 0.8, 5);
   }
   // Snow falling over a place, with a cold haze. o: { pos, radius, duration }.
   fx_snow(o) {
@@ -396,7 +395,7 @@ export class SchoolFX {
     const c = this.at(o.pos), S = o.size || 6, life = o.duration || 2.4;
     this.crystals(c, { n: 3, size: S, spread: 0.3, life, grow: 0.1 });
     for (let i = 0; i < 7; i++) { const a = i / 7 * 6.28; this.crystals({ x: c.x + Math.cos(a) * S * 0.3, z: c.z + Math.sin(a) * S * 0.3 }, { n: 3, size: S * rnd(0.3, 0.5), spread: 0.4, life: life - 0.1, grow: 0.12 }); }
-    this.scar(c, S * 0.55, 'frost', life + 6); this.light(c, 0xa8d8ff, 400, S * 5, 0.5, S * 0.5);
+    this.scar(c, S * 0.55, 'frost', life + 6); this.light(c, 0xa8d8ff, 80, S * 5, 0.5, S * 0.6);
     for (let i = 0; i < 20; i++) this.emit(c.clone().add(new V3(0, 0.3, 0)), new V3(rnd(-6, 6), rnd(3, 9), rnd(-6, 6)), 0xe8f6ff, 0.18, 0.7, KIND.spark, -16, 0.4);
     this.g.shake?.(0.3);
   }
