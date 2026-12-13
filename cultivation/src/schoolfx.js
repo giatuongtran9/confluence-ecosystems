@@ -335,7 +335,7 @@ export class SchoolFX {
       core.opacity = 1 - k * 0.5; halo.opacity = (small ? 0.3 : 0.45) * (1 - k); wide.opacity = 0.1 * (1 - k); },
       { dispose: true, end: g => g.traverse(m => m.geometry?.dispose()) });
     if (small) { this.light({ ...to, abs: true }, col, 12, 8, 0.15, 0.5); return; }
-    this.light(to, 0xd8d0ff, o.big ? 420 : 160, o.big ? 70 : 40, 0.45, 5);
+    this.light(to, 0xd8d0ff, o.big ? 420 : 110, o.big ? 70 : 40, 0.4, o.big ? 9 : 7);
     if (o.big) this.g.ui?.flash?.(0xd8d8ff, 0.05);
     this.scar(to, o.big ? 3.2 : 1.8, 'scorch', 14);
     for (let i = 0; i < (o.big ? 40 : 18); i++) this.emit(to.clone().add(new V3(0, 0.2, 0)), new V3(rnd(-7, 7), rnd(2, 9), rnd(-7, 7)), i % 3 ? 0xffffff : 0xd8d0ff, 0.14, 0.5, KIND.spark, -20, 0.5);

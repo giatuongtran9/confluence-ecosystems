@@ -333,7 +333,7 @@ export function updateEnemy(e, dt, game, camera) {
   e.hop = Math.max(0, e.hop - dt);
   e.mesh.position.y = e.floor + (e.hop > 0 ? Math.sin(e.hop / 0.25 * Math.PI) * 0.4 : 0) + (e.stunned > 0 ? Math.abs(Math.sin(game.time * 10)) * 0.15 : 0);
   e.flash = Math.max(0, e.flash - dt);
-  e.skin.emissive.setHex(e.flash > 0 ? 0xffffff : e.frozen > 0 ? 0x2a6aa0 : e.marks.fire ? 0x501800 : 0x000000);
+  e.skin.emissive.setHex(e.flash > 0 ? 0xffffff : e.frozen > 0 ? 0x2a6aa0 : e.marks.fire ? 0x501800 : e.marks.thunder ? 0x241650 : e.marks.ice ? 0x10304a : 0x000000);
   e.skin.emissiveIntensity = e.flash > 0 ? 0.9 : 1;
   e.fg.scale.x = Math.max(0.001, e.hp / e.maxHp); e.fg.position.x = -(1 - e.fg.scale.x) / 2;
   e.hpBar.quaternion.copy(camera.quaternion).premultiply(tmpQ.copy(e.mesh.quaternion).invert());
