@@ -361,8 +361,9 @@ export class SchoolFX {
     this.scar(c, R * 1.15, 'frost', life + 8);
     for (let ring = 0; ring < 3; ring++) { const r = R * (0.25 + ring * 0.33), n = 5 + ring * 4;
       for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2 + ring, p = { x: c.x + Math.cos(a) * r, z: c.z + Math.sin(a) * r }, d = 0.15 + ring * 0.2 + Math.random() * 0.1;
+        if (Math.hypot(p.x - this.me.x, p.z - this.me.z) < 3.5) continue; // the glacier parts round you
         this.fx.add(new THREE.Group(), d, null, { end: () => this.crystals(p, { n: 4 + Math.floor(Math.random() * 3), size: rnd(1.8, 3.2) * (1.2 - ring * 0.2), spread: 0.7, life: life - d, grow: 0.2 }) }); } }
-    this.crystals(c, { n: 9, size: 5.5, spread: 1, life, grow: 0.3 });
+    this.crystals(c, { n: 7, size: 4, spread: 0.9, life, grow: 0.3 });
     this.fx_snow({ pos: c, radius: R * 1.3, duration: life });
     for (let i = 0; i < 24; i++) { const a = Math.random() * 6.28; this.smoke(new V3(c.x + Math.cos(a), c.y + 0.4, c.z + Math.sin(a)), new V3(Math.cos(a) * R * 0.9, 0.2, Math.sin(a) * R * 0.9), 0xe8f0f6, 2.2, 2.4, 2, 0.1, 1.2); }
     this.light(c, 0xa8d8ff, 500, R * 3, 0.8, 3);
