@@ -491,7 +491,8 @@ export class World {
   // How a hit of each phase changes the land around it.
   affect(x, z, r, els, power = 1) {
     if (!els || !els.length) return;
-    const fire = els.includes('fire'), water = els.includes('water'), wood = els.includes('wood');
+    // Ice frosts like water; lightning sets the grass alight like fire; wind only passes over.
+    const fire = els.includes('fire') || els.includes('thunder'), water = els.includes('water') || els.includes('ice'), wood = els.includes('wood');
     // Water puts fire out and frosts the grass (with Wood it waters it instead); Fire ignites; Wood regrows.
     this.forCells(x, z, r, c => {
       if (!c.ok) return;

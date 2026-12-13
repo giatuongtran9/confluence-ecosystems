@@ -7,10 +7,19 @@ export const ELEMENTS = {
   water: { id: 'water', name: 'Water', glyph: '水', color: 0x4fb6ff, css: '#4fb6ff', ink: '#2c6a90', mark: 'Chilled',  markDesc: 'slowed 35%' },
   fire:  { id: 'fire',  name: 'Fire',  glyph: '火', color: 0xff6a2b, css: '#ff6a2b', ink: '#b03f26', mark: 'Burning',  markDesc: 'takes damage over time' },
   earth: { id: 'earth', name: 'Earth', glyph: '土', color: 0xd8a157, css: '#d8a157', ink: '#86602f', mark: 'Shaken',   markDesc: 'knocked back, deals less damage' },
+  // The variant phases (异灵根): one phase turned into something rarer. Each is a root on its own, never mixed.
+  ice:     { id: 'ice',     name: 'Ice',     glyph: '冰', color: 0xa8e4ff, css: '#a8e4ff', ink: '#2f7aa6', mark: 'Frostbitten', markDesc: 'slowed by half', variant: 'water' },
+  wind:    { id: 'wind',    name: 'Wind',    glyph: '风', color: 0xc4f2dc, css: '#c4f2dc', ink: '#3a8a68', mark: 'Buffeted',    markDesc: 'slowed, and knocked twice as far', variant: 'wood' },
+  thunder: { id: 'thunder', name: 'Thunder', glyph: '雷', color: 0xc8b8ff, css: '#c8b8ff', ink: '#5a48b0', mark: 'Charged',     markDesc: 'a thunder hit on it arcs to the next beast', variant: 'fire' },
 };
 
 // Traditional listing order (金木水火土) for names and keys.
 export const ORDER = ['metal', 'wood', 'water', 'fire', 'earth'];
+// The variant phases, and the phase each grew out of (ice from water, wind from wood, thunder from fire).
+export const VARIANTS = ['ice', 'wind', 'thunder'];
+export const ALL = [...ORDER, ...VARIANTS];
+export const isVariant = el => VARIANTS.includes(el);
+export const baseOf = el => ELEMENTS[el]?.variant || el;
 // Generating cycle (相生): Wood feeds Fire, Fire makes Earth, Earth bears Metal, Metal collects Water, Water nourishes Wood.
 export const CYCLE = ['wood', 'fire', 'earth', 'metal', 'water'];
 
@@ -49,4 +58,4 @@ export function reactionOrder(els) {
   return out;
 }
 
-export const sortRoots = els => [...new Set(els)].sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b));
+export const sortRoots = els => [...new Set(els)].sort((a, b) => ALL.indexOf(a) - ALL.indexOf(b));

@@ -319,7 +319,9 @@ export class Great {
     const o = it.o; it.pos = new THREE.Vector3(o.pos.x, 0, o.pos.z); it.dur = o.duration || 8; it.held = []; it.tick = 0;
     const H = it.H = 30;
     const mk = (rt, rb, a, c) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, H, 48, 24, true).translate(0, H / 2, 0), funnelMaterial(c, a)); m.userData.ownGeo = true; return m; };
-    it.inner = mk(6, 1.3, 0.85, 0xdcefff); it.outer = mk(10, 2.6, 0.4, 0xa8cde0);
+    // A waterspout, or with look 'wind' a tornado of dust and torn grass.
+    it.wind = o.look === 'wind';
+    it.inner = mk(6, 1.3, it.wind ? 0.7 : 0.85, it.wind ? 0xb8ae9a : 0xdcefff); it.outer = mk(10, 2.6, it.wind ? 0.45 : 0.4, it.wind ? 0x8a8272 : 0xa8cde0);
     it.group = this.addObj(it, add(new THREE.Group(), it.inner, it.outer));
     it.cloud = 0;
   }
@@ -341,12 +343,12 @@ export class Great {
       }
       this.enemyPull(it.pos, 9, 9, dt);
       if ((it.tick += dt) > 0.3) {
-        it.tick = 0; this.hitArea(it.pos, 5.5, { dmg: o.dmg, els: ['water'], slow: 0.5 }, 0.3);
-        W.affect(it.pos.x, it.pos.z, 4, ['water']); W.blast(new THREE.Vector3(it.pos.x, it.pos.y + 1, it.pos.z), 4, 2.5);
+        it.tick = 0; this.hitArea(it.pos, 5.5, { dmg: o.dmg, els: [it.wind ? 'wind' : 'water'], slow: 0.5 }, 0.3);
+        if (!it.wind) W.affect(it.pos.x, it.pos.z, 4, ['water']); W.blast(new THREE.Vector3(it.pos.x, it.pos.y + 1, it.pos.z), 4, 2.5);
       }
-      for (let i = 0; i < 6; i++) { const a = Math.random() * 6.28, r = 1.5 + Math.random() * 3; this.P.emit(it.pos.x + Math.cos(a) * r, it.pos.y + 0.2, it.pos.z + Math.sin(a) * r, -Math.sin(a) * 6, 3 + Math.random() * 5, Math.cos(a) * 6, 0xcfe8ff, 0.5, 0.9, -6, 0.5, 0.2); }
-      if (Math.random() < 0.7) { const a = Math.random() * 6.28; this.smoke.emit(it.pos.x + Math.cos(a) * 9, it.pos.y + it.H * (0.95 + Math.random() * 0.1), it.pos.z + Math.sin(a) * 9, Math.cos(a) * 3, 0.5, Math.sin(a) * 3, 0x5a6670, 12, 3.5, 4); }
-      if (Math.random() < 0.4) this.smoke.emit(it.pos.x, it.pos.y + 0.5, it.pos.z, (Math.random() - 0.5) * 6, 1, (Math.random() - 0.5) * 6, 0xdde8ee, 3, 1.4, 4);
+      for (let i = 0; i < 6; i++) { const a = Math.random() * 6.28, r = 1.5 + Math.random() * 3; this.P.emit(it.pos.x + Math.cos(a) * r, it.pos.y + 0.2, it.pos.z + Math.sin(a) * r, -Math.sin(a) * 6, 3 + Math.random() * 5, Math.cos(a) * 6, it.wind ? (i % 2 ? 0x6a7a3a : 0x9a8a6a) : 0xcfe8ff, it.wind ? 0.3 : 0.5, 0.9, -6, 0.5, 0.2); }
+      if (Math.random() < 0.7) { const a = Math.random() * 6.28; this.smoke.emit(it.pos.x + Math.cos(a) * 9, it.pos.y + it.H * (0.95 + Math.random() * 0.1), it.pos.z + Math.sin(a) * 9, Math.cos(a) * 3, 0.5, Math.sin(a) * 3, it.wind ? 0x4a4c50 : 0x5a6670, 12, 3.5, 4); }
+      if (Math.random() < (it.wind ? 0.9 : 0.4)) { const a = Math.random() * 6.28; this.smoke.emit(it.pos.x + Math.cos(a) * 3, it.pos.y + 0.5, it.pos.z + Math.sin(a) * 3, -Math.sin(a) * 8, it.wind ? 2.5 : 1, Math.cos(a) * 8, it.wind ? 0x9a8c74 : 0xdde8ee, it.wind ? 4 : 3, 1.4, 4); }
     }
     // Carried round and up.
     for (const h of it.held) {

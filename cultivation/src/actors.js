@@ -1,6 +1,6 @@
 // The cultivator and the demonic beasts: meshes, movement, status marks and enemy behaviour.
 import * as THREE from 'three';
-import { ELEMENTS, ORDER } from './elements.js';
+import { ELEMENTS, ORDER, ALL } from './elements.js';
 import { GEO, glowMat, formationTexture, hdr } from './vfx.js';
 import { creatureTexture, clothTexture } from './textures.js';
 
@@ -258,7 +258,7 @@ export function createEnemy(scene, type, x, z, scale = 1) {
   const fg = new THREE.Mesh(barGeo, new THREE.MeshBasicMaterial({ color: type === 'dummy' ? 0xd8c070 : 0xe04848, depthWrite: false }));
   fg.position.z = 0.001; hpBar.add(bg, fg); hpBar.position.y = type === 'brute' ? 3.7 : type === 'dummy' ? 2.6 : 1.7; hpBar.scale.x = T.radius * 1.8;
   g.add(hpBar);
-  const marks = ORDER.map(el => { const m = new THREE.Mesh(GEO.sphere, glowMat(ELEMENTS[el].color, 2.6)); m.scale.setScalar(0.11); m.visible = false; hpBar.add(m); return m; });
+  const marks = ALL.map(el => { const m = new THREE.Mesh(GEO.sphere, glowMat(ELEMENTS[el].color, 2.6)); m.scale.setScalar(0.11); m.visible = false; hpBar.add(m); return m; });
   return {
     type, T, mesh: g, skin, rig, stride: Math.random() * 6, hpBar, fg, markMeshes: marks, alive: true,
     pos: g.position, radius: T.radius, height: T.height, mass: T.mass, floor: 0,
@@ -287,6 +287,7 @@ export function updateEnemy(e, dt, game, camera) {
   // Speed: every slow multiplies.
   let mult = 1;
   if (e.marks.water) mult *= 0.65; if (e.marks.wood) mult *= 0.8; if (e.marks.earth) mult *= 0.85;
+  if (e.marks.ice) mult *= 0.5; if (e.marks.wind) mult *= 0.8;
   if (e.mud > 0) mult *= 0.35; if (e.slowT > 0) mult *= 1 - e.slowAmt; if (e.zoneSlow > 0) mult *= 1 - e.zoneSlow;
   e.zoneSlow = 0;
   const held = e.rooted > 0 || e.frozen > 0 || e.stunned > 0, disabled = e.frozen > 0 || e.stunned > 0;
@@ -336,8 +337,8 @@ export function updateEnemy(e, dt, game, camera) {
   e.skin.emissiveIntensity = e.flash > 0 ? 0.9 : 1;
   e.fg.scale.x = Math.max(0.001, e.hp / e.maxHp); e.fg.position.x = -(1 - e.fg.scale.x) / 2;
   e.hpBar.quaternion.copy(camera.quaternion).premultiply(tmpQ.copy(e.mesh.quaternion).invert());
-  let k = 0; const shown = ORDER.filter(el => e.marks[el]);
-  e.markMeshes.forEach((m, i) => { const on = !!e.marks[ORDER[i]]; m.visible = on; if (on) { m.position.set((k - (shown.length - 1) / 2) * 0.28 / e.hpBar.scale.x, 0.22, 0); m.scale.set(0.11 / e.hpBar.scale.x, 0.11, 0.11); k++; } });
+  let k = 0; const shown = ALL.filter(el => e.marks[el]);
+  e.markMeshes.forEach((m, i) => { const on = !!e.marks[ALL[i]]; m.visible = on; if (on) { m.position.set((k - (shown.length - 1) / 2) * 0.28 / e.hpBar.scale.x, 0.22, 0); m.scale.set(0.11 / e.hpBar.scale.x, 0.11, 0.11); k++; } });
 }
 
 // Limbs swing with the distance travelled; idle creatures breathe; the ogre swings its club when it strikes.

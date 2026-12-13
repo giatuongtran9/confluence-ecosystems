@@ -457,7 +457,7 @@ class Game {
       p.moveDash.t -= dt; if (p.moveDash.t <= 0) p.moveDash = null;
       for (let k = 0; k < 3; k++) this.particles.emit(p.pos.x + (Math.random() - 0.5) * 0.6, p.pos.y + 0.3 + Math.random() * 1.4, p.pos.z + (Math.random() - 0.5) * 0.6, 0, 0.3, 0, ELEMENTS[this.roots[k % this.roots.length]].color, 0.6, 0.35);
     } else if (!p.dash) {
-      const w = this.wishDir(), speed = 9, k = 1 - Math.exp(-dt * (p.onGround ? 14 : 4));
+      const w = this.wishDir(), speed = 9 * (this.passive.moveMul || 1), k = 1 - Math.exp(-dt * (p.onGround ? 14 : 4));
       p.vel.x += (w.x * speed - p.vel.x) * k; p.vel.z += (w.z * speed - p.vel.z) * k;
     }
     p.vel.y -= 26 * dt;

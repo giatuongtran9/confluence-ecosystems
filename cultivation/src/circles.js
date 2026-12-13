@@ -15,7 +15,7 @@ const SCRIPT = '天地玄黃宇宙洪荒日月盈昃辰宿列張寒來暑往秋�
 // The eight trigrams (乾兌離震巽坎艮坤), bottom line first: 1 is a whole line, 0 a broken one.
 const TRIGRAMS = [[1, 1, 1], [1, 1, 0], [1, 0, 1], [1, 0, 0], [0, 1, 1], [0, 1, 0], [0, 0, 1], [0, 0, 0]];
 // Each phase's star: {n/k}.
-const STAR = { metal: [8, 3], wood: [7, 2], water: [9, 4], fire: [6, 2], earth: [8, 2] };
+const STAR = { metal: [8, 3], wood: [7, 2], water: [9, 4], fire: [6, 2], earth: [8, 2], ice: [6, 1], wind: [10, 3], thunder: [7, 3] };
 const CENTER = { 2: '合', 3: '才', 4: '象', 5: '元' };
 
 const cache = new Map();

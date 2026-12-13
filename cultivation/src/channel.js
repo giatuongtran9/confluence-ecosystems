@@ -39,7 +39,7 @@ function threadMaterial() {
 }
 
 // The small thing each phase gathers: a sword, a leaf, a drop, an ember, a pebble.
-const MOTE = { metal: ['sword', 0.32], wood: ['leaf', 0.5], water: ['droplet', 0.45], fire: ['ember', 1.1], earth: ['rock', 0.1] };
+const MOTE = { metal: ['sword', 0.32], wood: ['leaf', 0.5], water: ['droplet', 0.45], fire: ['ember', 1.1], earth: ['rock', 0.1], ice: ['icicle', 0.35], wind: ['windBlade', 0.4], thunder: ['ballLightning', 0.6] };
 
 export class ChannelFX {
   constructor(scene, particles, ground) {
@@ -120,7 +120,7 @@ export class ChannelFX {
   groundMote(at, k, big) {
     const el = this.roots[Math.floor(Math.random() * this.roots.length)], a = Math.random() * Math.PI * 2, d = 1.2 + Math.random() * 2.6 * big;
     const x = at.x + Math.cos(a) * d, z = at.z + Math.sin(a) * d, y = this.ground(x, z) + 0.05, life = 0.7 + Math.random() * 0.4;
-    const col = { metal: 0xfff2c8, wood: 0x8fd16a, water: 0x9fd8ff, fire: 0xff7a2a, earth: 0x9a7d5a }[el];
+    const col = { metal: 0xfff2c8, wood: 0x8fd16a, water: 0x9fd8ff, fire: 0xff7a2a, earth: 0x9a7d5a, ice: 0xeef8ff, wind: 0x9a8c74, thunder: 0xd8d0ff }[el];
     this.P.emit(x, y, z, (at.x - x) / life, (at.y - y) / life, (at.z - z) / life, col, el === 'earth' ? 0.16 : 0.12, life, 0, 0, 0.04);
   }
   drawThread(t, dt, { from, to, k = 1 }) {

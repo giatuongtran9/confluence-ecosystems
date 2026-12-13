@@ -137,9 +137,43 @@ function wordTex(text) {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; cache.set(key, t); return t;
 }
 
+// Real ice: hexagonal crystals with pointed tips, in clear, faceted ice that bends the light behind it.
+const CRYSTAL = new THREE.LatheGeometry([new THREE.Vector2(0, 0), new THREE.Vector2(0.5, 0), new THREE.Vector2(0.5, 0.72), new THREE.Vector2(0, 1)], 6);
+const BLOCK = new THREE.BoxGeometry(1, 1, 1, 1, 1, 1), STREAK = new THREE.PlaneGeometry(1, 1);
+let ICE = null;
+export const iceMat = () => (ICE ??= new THREE.MeshPhysicalMaterial({ color: 0xd4f0ff, roughness: 0.06, metalness: 0, transmission: 0.7, thickness: 0.9, ior: 1.31, clearcoat: 1, clearcoatRoughness: 0.05,
+  flatShading: true, envMapIntensity: 2, emissive: 0x0a3050, emissiveIntensity: 0.3, transparent: true, opacity: 0.92, specularIntensity: 1 }));
+// Scorched ground: a burnt centre, blotched and streaked outward.
+const scorchTex = () => drawn('scorch', 256, (g, R) => {
+  const gr = g.createRadialGradient(0, 0, 0, 0, 0, R); gr.addColorStop(0, 'rgba(255,255,255,0.95)'); gr.addColorStop(0.45, 'rgba(255,255,255,0.75)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(-R, -R, R * 2, R * 2); g.fillStyle = '#fff';
+  for (let i = 0; i < 40; i++) { const a = Math.random() * 6.28, d = R * rnd(0.3, 0.9); g.globalAlpha = rnd(0.15, 0.45); dot(g, Math.cos(a) * d, Math.sin(a) * d, rnd(6, 18)); }
+  g.globalAlpha = 0.35; for (let i = 0; i < 24; i++) { const a = Math.random() * 6.28; g.lineWidth = rnd(2, 6); g.beginPath(); g.moveTo(Math.cos(a) * R * 0.3, Math.sin(a) * R * 0.3); g.lineTo(Math.cos(a) * R * rnd(0.7, 1), Math.sin(a) * R * rnd(0.7, 1)); g.stroke(); }
+  g.globalAlpha = 1;
+});
+// Hoar frost: feathery crystals grown out from a centre, over a pale glaze.
+const frostTex = () => drawn('frost', 512, (g, R) => {
+  const gr = g.createRadialGradient(0, 0, 0, 0, 0, R); gr.addColorStop(0, 'rgba(255,255,255,0.55)'); gr.addColorStop(0.7, 'rgba(255,255,255,0.3)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(-R, -R, R * 2, R * 2);
+  const fern = (x, y, a, len, w, depth) => { if (depth <= 0 || len < 4) return; const x2 = x + Math.cos(a) * len, y2 = y + Math.sin(a) * len; g.lineWidth = w; g.globalAlpha = 0.5 + depth * 0.1; g.beginPath(); g.moveTo(x, y); g.lineTo(x2, y2); g.stroke();
+    for (let k = 1; k <= 3; k++) { const t = k / 4, bx = x + (x2 - x) * t, by = y + (y2 - y) * t; fern(bx, by, a + 1.05, len * 0.38, w * 0.6, depth - 1); fern(bx, by, a - 1.05, len * 0.38, w * 0.6, depth - 1); } };
+  for (let i = 0; i < 9; i++) fern(0, 0, i / 9 * Math.PI * 2 + rnd(-0.2, 0.2), R * rnd(0.55, 0.9), 3, 4);
+  g.globalAlpha = 1;
+});
+// A streak of moving air: bright along its middle, fading to nothing at its ends and edges.
+const streakTex = () => drawn('streak', 128, (g, R) => {
+  const gr = g.createLinearGradient(-R, 0, R, 0); gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.35, 'rgba(255,255,255,0.9)'); gr.addColorStop(0.75, 'rgba(255,255,255,0.6)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(-R, -R * 0.25, R * 2, R * 0.5);
+});
+
 // ---------------------------------------------------------------------------------------------------------------------
 export class SchoolFX {
-  constructor(game) { this.g = game; this.scene = game.scene; this.fx = game.transients; this.P = game.particles; }
+  constructor(game) {
+    this.g = game; this.scene = game.scene; this.fx = game.transients; this.P = game.particles; this.scarCount = 0;
+    // A few lights kept in the scene at nothing, lent to blasts and lightning so they light the valley around them
+    // (always present, so lending one never recompiles a shader).
+    this.lights = []; for (let i = 0; i < 4; i++) { const L = new THREE.PointLight(0xffffff, 0, 30, 1.5); this.scene.add(L); this.lights.push(L); }
+  }
   gy(x, z) { return this.g.world.floorAt(x, z); }
   get me() { return this.g.player.pos; }
   get face() { const a = this.g.aim3, l = Math.hypot(a.x, a.z) || 1; return new V3(a.x / l, 0, a.z / l); }
@@ -151,7 +185,12 @@ export class SchoolFX {
   // A flat disc standing up, facing along dir.
   standing(tex, hex, size, pos, dir, k = 1.6) { const m = new THREE.Mesh(PV, decalMat(tex, hex, k)); m.position.copy(pos); m.lookAt(pos.clone().add(dir)); m.scale.setScalar(size); return m; }
   seg(a, b, r, mat) { const m = new THREE.Mesh(CYL, mat), d = new V3().subVectors(b, a), L = d.length(); m.scale.set(r, L, r); m.position.copy(a).addScaledVector(d, 0.5); m.quaternion.setFromUnitVectors(UP, d.normalize()); return m; }
-  emit(p, v, col, size, life, kind, grav = 0, drag = 0) { this.P.emit(p.x, p.y, p.z, v.x, v.y, v.z, col, size, life, grav, drag, 0, kind); }
+  // Smoke, mist, dust and cloud go to the smoke system, drawn over the scene rather than added as light.
+  emit(p, v, col, size, life, kind, grav = 0, drag = 0) {
+    if (kind === KIND.smoke && this.P.smoke) { this.P.smoke.emit(p.x, p.y, p.z, v.x, v.y, v.z, col, size * 1.3, life * 1.3, size * 1.6, Math.max(0, grav) || 0.4, drag || 1.4); return; }
+    this.P.emit(p.x, p.y, p.z, v.x, v.y, v.z, col, size, life, grav, drag, 0, kind);
+  }
+  smoke(p, v, col, size, life, grow = 2, buoy = 0.6, drag = 1.6) { this.P.smoke?.emit(p.x, p.y, p.z, v.x, v.y, v.z, col, size, life, grow, buoy, drag); }
 
   // ===================================================================================================================
   // Casting signatures. ctx: { hand (Vector3), dir (Vector3), els, big (1 for spells) }.
@@ -232,6 +271,155 @@ export class SchoolFX {
   // A short crackle of jagged lightning from a point; black-cored if dark.
   crackle(from, len, col, darkCore, life = 0.25) {
     const d = new V3(rnd(-1, 1), rnd(-0.6, 1), rnd(-1, 1)).normalize(); this.bolt(from, from.clone().addScaledVector(d, len * rnd(0.6, 1.4)), col, { dark: darkCore, life, r: 0.03, n: 4, amp: 0.25 });
+  }
+
+
+  // ===================================================================================================================
+  // Realism: light thrown on the valley, marks left on the ground, real ice.
+  // Light from a blast or a bolt, falling away fast. p may carry abs: true for a height of its own.
+  light(p, col, power = 300, range = 30, life = 0.35, y = 2) {
+    const L = this.lights.reduce((a, b) => (b.intensity < a.intensity ? b : a)), id = (L.userData.id = (L.userData.id || 0) + 1);
+    L.position.set(p.x, (p.abs ? p.y : this.gy(p.x, p.z)) + y, p.z); L.color.set(col); L.distance = range; L.intensity = power;
+    this.fx.add(new THREE.Group(), life, k => { if (L.userData.id === id) L.intensity = power * (1 - k) * (1 - k); }, { end: () => { if (L.userData.id === id) L.intensity = 0; } });
+  }
+  // A mark left on the ground: scorched earth, hoar frost or wet mud, fading over some seconds.
+  scar(p, r, kind = 'scorch', life = 10) {
+    if (this.scarCount > 36 || r < 0.6) return;
+    const frost = kind === 'frost', mat = new THREE.MeshBasicMaterial({ map: frost ? frostTex() : scorchTex(), color: frost ? 0xeef8ff : kind === 'wet' ? 0x2a1e14 : 0x000000, transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+    const peak = frost ? 0.9 : 0.8; this.scarCount++;
+    this.addDecal(mat, r, p, life, (k, d) => { d.material.opacity = peak * Math.min(1, k * 25) * (k > 0.7 ? (1 - k) / 0.3 : 1); });
+    this.fx.add(new THREE.Group(), life, null, { end: () => this.scarCount-- });
+  }
+  // A cluster of ice crystals grown from the ground; it stands, then shatters. o: { n, size, spread, life, grow, shatter }.
+  crystals(p, { n = 5, size = 1.6, spread = 0.5, life = 2, grow = 0.15, shatter = true, y = 0 } = {}) {
+    const at = p.abs ? new V3(p.x, p.y, p.z) : this.at(p, y), g = new THREE.Group();
+    for (let i = 0; i < n; i++) { const m = new THREE.Mesh(CRYSTAL, iceMat()), h = size * rnd(0.55, 1.35), w = h * rnd(0.16, 0.28);
+      m.scale.set(w, h, w); m.position.set(rnd(-spread, spread), -0.05, rnd(-spread, spread)); m.rotation.set(rnd(-0.55, 0.55), Math.random() * 6, rnd(-0.55, 0.55)); m.castShadow = true; g.add(m); }
+    g.position.copy(at);
+    this.fx.add(g, life, (k, o) => { const t = k * life, up = ease(t / grow), down = shatter ? 1 : t > life - 0.4 ? (life - t) / 0.4 : 1; o.scale.set(1, Math.max(0.001, up * down), 1); },
+      { end: () => { if (shatter) this.shards(at.clone().add(new V3(0, size * 0.4, 0)), Math.round(6 + n * 2), size); } });
+    return g;
+  }
+  // Ice breaking: splinters flung out, falling, and a puff of cold mist.
+  shards(p, n = 12, size = 1) {
+    const g = new THREE.Group(), parts = [];
+    for (let i = 0; i < Math.min(10, n); i++) { const m = new THREE.Mesh(CRYSTAL, iceMat()), s = rnd(0.12, 0.3) * size; m.scale.set(s * 0.5, s, s * 0.5); m.position.copy(p); m.userData.v = new V3(rnd(-5, 5), rnd(2, 7), rnd(-5, 5)); m.userData.w = new V3(rnd(-9, 9), rnd(-9, 9), rnd(-9, 9)); g.add(m); parts.push(m); }
+    this.fx.add(g, 0.9, (k, o, dt) => { for (const m of parts) { m.userData.v.y -= 22 * dt; m.position.addScaledVector(m.userData.v, dt); m.rotation.x += m.userData.w.x * dt; m.rotation.z += m.userData.w.z * dt; const gy = this.gy(m.position.x, m.position.z); if (m.position.y < gy) { m.position.y = gy; m.userData.v.multiplyScalar(0.3); } if (k > 0.7) m.scale.multiplyScalar(0.9); } });
+    for (let i = 0; i < n; i++) this.emit(p, new V3(rnd(-6, 6), rnd(1, 6), rnd(-6, 6)), i % 2 ? 0xffffff : 0xbfe8ff, 0.16, 0.6, KIND.spark, -14, 0.5);
+    for (let i = 0; i < 4; i++) this.smoke(p, new V3(rnd(-1.5, 1.5), 0.3, rnd(-1.5, 1.5)), 0xe6eef4, 1.2 * size, 1.4, 1.5, 0.2, 1.4);
+  }
+
+  // --- Thunder -------------------------------------------------------------------------------------------------------
+  // A crooked path between two points by midpoint displacement: rougher the longer it is.
+  zigzag(a, b, gens, rough) {
+    let pts = [a.clone(), b.clone()], amp = a.distanceTo(b) * rough;
+    for (let k = 0; k < gens; k++) { const out = [pts[0]]; for (let i = 0; i < pts.length - 1; i++) { out.push(pts[i].clone().lerp(pts[i + 1], 0.5).add(new V3(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).multiplyScalar(amp)), pts[i + 1]); } pts = out; amp *= 0.55; }
+    return pts;
+  }
+  tube(pts, r, mat) { const path = new THREE.CurvePath(); for (let i = 0; i < pts.length - 1; i++) path.add(new THREE.LineCurve3(pts[i], pts[i + 1])); return new THREE.Mesh(new THREE.TubeGeometry(path, pts.length * 2, r, 4, false), mat); }
+  // Lightning: a white-hot channel in a violet glow, forked, striking two or three times in a breath, lighting the
+  // valley each time and leaving scorched ground. o: { from?, to, color, small, big }.
+  fx_lightning(o) {
+    const P3 = q => new V3(q.x, q.y, q.z), to = o.to.abs ? P3(o.to) : this.at(o.to, 0);
+    const from = o.from ? (o.from.abs ? P3(o.from) : this.at(o.from, 1.4)) : to.clone().add(new V3(rnd(-7, 7), o.big ? 48 : 36, rnd(-7, 7)));
+    const col = o.color || 0xb8b0ff, small = !!o.small, L = from.distanceTo(to), grp = new THREE.Group();
+    const core = glow(0xffffff, small ? 3 : 5, 1), halo = glow(col, 2, small ? 0.3 : 0.45), wide = glow(col, 1, 0.1);
+    const lay = (pts, r) => { for (const [mat, rr] of small ? [[core, r], [halo, r * 4]] : [[core, r], [halo, r * 4], [wide, r * 14]]) grp.add(this.tube(pts, rr, mat)); };
+    const main = this.zigzag(from, to, small ? 4 : 6, small ? 0.1 : 0.07);
+    lay(main, small ? 0.022 : o.big ? 0.08 : 0.055);
+    const down = new V3().subVectors(to, from).normalize();
+    for (let b = 0; b < (small ? 1 : o.big ? 8 : 4); b++) { const s = main[1 + Math.floor(Math.random() * main.length * 0.75)], e = s.clone().addScaledVector(down, L * rnd(0.08, 0.22)).add(new V3(rnd(-1, 1), rnd(-0.2, 0.2), rnd(-1, 1)).multiplyScalar(L * 0.12));
+      lay(this.zigzag(s, e, 4, 0.14), small ? 0.012 : 0.025); }
+    const life = small ? 0.2 : 0.5;
+    this.fx.add(grp, life, (k, g) => { const t = k * life; g.visible = t < 0.05 || (t > 0.09 && t < 0.13) || (!small && t > 0.2 && t < 0.25) || (!small && t > 0.3 && Math.random() < 0.25);
+      core.opacity = 1 - k * 0.5; halo.opacity = (small ? 0.3 : 0.45) * (1 - k); wide.opacity = 0.1 * (1 - k); },
+      { dispose: true, end: g => g.traverse(m => m.geometry?.dispose()) });
+    if (small) { this.light({ ...to, abs: true }, col, 60, 10, 0.15, 0); return; }
+    this.light(to, 0xd8d0ff, o.big ? 3000 : 1100, o.big ? 80 : 45, 0.5, 2.5);
+    this.light({ x: from.x * 0.4 + to.x * 0.6, y: to.y + 12, z: from.z * 0.4 + to.z * 0.6, abs: true }, col, o.big ? 2000 : 600, o.big ? 90 : 50, 0.4, 0);
+    if (o.big) this.g.ui?.flash?.(0xd8d8ff, 0.07);
+    this.scar(to, o.big ? 3.2 : 1.8, 'scorch', 14);
+    for (let i = 0; i < (o.big ? 40 : 18); i++) this.emit(to.clone().add(new V3(0, 0.2, 0)), new V3(rnd(-7, 7), rnd(2, 9), rnd(-7, 7)), i % 3 ? 0xffffff : 0xd8d0ff, 0.14, 0.5, KIND.spark, -20, 0.5);
+    for (let i = 0; i < (o.big ? 8 : 3); i++) this.smoke(to.clone().add(new V3(rnd(-1, 1), 0.4, rnd(-1, 1))), new V3(rnd(-1, 1), rnd(1.5, 3), rnd(-1, 1)), 0x2e2a2a, o.big ? 2.2 : 1.2, 2.2, 1.6, 0.8, 1.2);
+    this.g.shake?.(o.big ? 0.5 : 0.15);
+  }
+  // Storm clouds massing over a place, lit from inside. o: { pos, radius, height, duration }.
+  fx_stormcloud(o) {
+    const c = this.at(o.pos), R = o.radius || 12, H = o.height || 24, life = o.duration || 3.5;
+    this.fx.add(new THREE.Group(), life, (k, g, dt) => {
+      const n = Math.ceil(dt * 70 * (k < 0.8 ? 1 : 0.3));
+      for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, r = Math.sqrt(Math.random()) * R; this.smoke(new V3(c.x + Math.cos(a) * r, c.y + H + rnd(-1.5, 1.5), c.z + Math.sin(a) * r), new V3(-Math.sin(a) * 2.5, rnd(-0.2, 0.3), Math.cos(a) * 2.5), Math.random() < 0.5 ? 0x24262e : 0x3a3d46, rnd(7, 11), rnd(2.5, 3.8), 2.5, 0, 0.4); }
+      if (Math.random() < dt * 4) this.light({ x: c.x + rnd(-R, R) * 0.6, y: c.y + H, z: c.z + rnd(-R, R) * 0.6, abs: true }, 0xc8c0ff, 900, 60, 0.12, 0);
+    });
+  }
+
+  // --- Ice -----------------------------------------------------------------------------------------------------------
+  // A glacier grown over a place: rings of ice crystals rising one after another, hoar frost on the ground, cold mist
+  // rolling out and snow falling, then all of it shatters. o: { pos, radius, duration }.
+  fx_glacier(o) {
+    const c = this.at(o.pos), R = o.radius || 8, life = o.duration || 4;
+    this.scar(c, R * 1.15, 'frost', life + 8);
+    for (let ring = 0; ring < 3; ring++) { const r = R * (0.25 + ring * 0.33), n = 5 + ring * 4;
+      for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2 + ring, p = { x: c.x + Math.cos(a) * r, z: c.z + Math.sin(a) * r }, d = 0.15 + ring * 0.2 + Math.random() * 0.1;
+        this.fx.add(new THREE.Group(), d, null, { end: () => this.crystals(p, { n: 4 + Math.floor(Math.random() * 3), size: rnd(1.8, 3.2) * (1.2 - ring * 0.2), spread: 0.7, life: life - d, grow: 0.2 }) }); } }
+    this.crystals(c, { n: 9, size: 5.5, spread: 1, life, grow: 0.3 });
+    this.fx_snow({ pos: c, radius: R * 1.3, duration: life });
+    for (let i = 0; i < 24; i++) { const a = Math.random() * 6.28; this.smoke(new V3(c.x + Math.cos(a), c.y + 0.4, c.z + Math.sin(a)), new V3(Math.cos(a) * R * 0.9, 0.2, Math.sin(a) * R * 0.9), 0xe8f0f6, 2.2, 2.4, 2, 0.1, 1.2); }
+    this.light(c, 0xa8d8ff, 500, R * 3, 0.8, 3);
+  }
+  // Snow falling over a place, with a cold haze. o: { pos, radius, duration }.
+  fx_snow(o) {
+    const c = this.at(o.pos), R = o.radius || 8, life = o.duration || 3;
+    this.fx.add(new THREE.Group(), life, (k, g, dt) => { const n = Math.ceil(dt * 90);
+      for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, r = Math.sqrt(Math.random()) * R; this.emit(new V3(c.x + Math.cos(a) * r, c.y + rnd(6, 10), c.z + Math.sin(a) * r), new V3(rnd(-1.5, 1.5), -rnd(2.5, 4), rnd(-1.5, 1.5)), 0xf4f8ff, rnd(0.1, 0.18), 2.5, KIND.glow, 0, 0.2); }
+      if (Math.random() < dt * 5) { const a = Math.random() * 6.28, r = Math.random() * R; this.smoke(new V3(c.x + Math.cos(a) * r, c.y + 0.6, c.z + Math.sin(a) * r), new V3(rnd(-0.5, 0.5), 0.1, rnd(-0.5, 0.5)), 0xdfe8ef, 3, 3, 1.2, 0.05, 1); } });
+  }
+  // A beast sealed in a block of ice, which bursts at the end. o: { pos, duration }.
+  fx_iceblock(o) {
+    const p = this.at(o.pos), life = o.duration || 3, grp = new THREE.Group(), block = new THREE.Mesh(BLOCK, iceMat()); block.scale.set(1.9, 2.8, 1.9); block.position.y = 1.3; block.rotation.y = Math.random(); block.castShadow = true; grp.add(block);
+    grp.position.copy(p);
+    this.fx.add(grp, life, (k, g) => { g.scale.set(1, ease(k * life / 0.2), 1); }, { end: () => this.shards(p.clone().add(new V3(0, 1.3, 0)), 22, 2.2) });
+    this.crystals(p, { n: 5, size: 1.6, spread: 1.1, life, grow: 0.2 });
+    this.scar(p, 2.2, 'frost', life + 5);
+  }
+  // A cone of freezing breath: white mist rolling out and frost where it settles. o: { dir, length }.
+  fx_frostbreath(o) {
+    const d = new V3(o.dir.x, 0, o.dir.z).normalize(), L = o.length || 12;
+    this.fx_breath({ dir: o.dir, color: 0xeef4f8, length: L, duration: 0.8 });
+    for (let i = 1; i <= 4; i++) this.scar(this.me.clone().addScaledVector(d, i * L / 4.5), 1.2 + i * 0.55, 'frost', 9);
+    this.fx.add(new THREE.Group(), 0.8, (k, g, dt) => { const p = this.me.clone().add(new V3(0, 1.55, 0)).addScaledVector(d, 0.5); for (let i = 0; i < Math.ceil(dt * 60); i++) this.emit(p, d.clone().multiplyScalar(L * rnd(1, 1.6)).add(new V3(rnd(-1, 1), rnd(-0.3, 0.3), rnd(-1, 1)).multiplyScalar(L * 0.3)), 0xffffff, 0.12, 0.7, KIND.spark, -1, 1); });
+  }
+
+  // A spire of ice bursting up out of the ground, a crown of smaller crystals round it. o: { pos, size, duration }.
+  fx_spire(o) {
+    const c = this.at(o.pos), S = o.size || 6, life = o.duration || 2.4;
+    this.crystals(c, { n: 3, size: S, spread: 0.3, life, grow: 0.1 });
+    for (let i = 0; i < 7; i++) { const a = i / 7 * 6.28; this.crystals({ x: c.x + Math.cos(a) * S * 0.3, z: c.z + Math.sin(a) * S * 0.3 }, { n: 3, size: S * rnd(0.3, 0.5), spread: 0.4, life: life - 0.1, grow: 0.12 }); }
+    this.scar(c, S * 0.55, 'frost', life + 6); this.light(c, 0xa8d8ff, 400, S * 5, 0.5, S * 0.5);
+    for (let i = 0; i < 20; i++) this.emit(c.clone().add(new V3(0, 0.3, 0)), new V3(rnd(-6, 6), rnd(3, 9), rnd(-6, 6)), 0xe8f6ff, 0.18, 0.7, KIND.spark, -16, 0.4);
+    this.g.shake?.(0.3);
+  }
+
+  // --- Wind ----------------------------------------------------------------------------------------------------------
+  // A gust: pale streaks of moving air running down the aim, dust and grass torn up along the ground. o: { from, dir, length, width, delay }.
+  fx_gust(o) {
+    const d = new V3(o.dir.x, 0, o.dir.z).normalize(), side = new V3(d.z, 0, -d.x), L = o.length || 14, W = o.width || 4, from = o.from ? this.at(o.from) : this.me.clone(), delay = o.delay || 0;
+    for (let i = 0; i < 14; i++) { const m = new THREE.Mesh(STREAK, new THREE.MeshBasicMaterial({ map: streakTex(), color: 0xf4fbf8, transparent: true, opacity: 0, depthWrite: false, side: DS })), off = rnd(-W, W) * 0.5, y = rnd(0.3, 2.6), len = rnd(2.5, 5), t0 = delay + Math.random() * 0.25, sp = rnd(1.1, 1.5);
+      this.fx.add(m, t0 + 0.6, (k, s) => { const t = k * (t0 + 0.6) - t0; s.visible = t > 0; if (t <= 0) return; const e = t / 0.6, pos = from.clone().addScaledVector(d, e * L * sp).addScaledVector(side, off + Math.sin(e * 5 + off) * 0.4);
+        pos.y = this.gy(pos.x, pos.z) + y; s.position.copy(pos); s.lookAt(pos.clone().add(d)); s.rotateY(Math.PI / 2); s.scale.set(len, 0.06 + y * 0.01, 1); s.material.opacity = 0.32 * Math.sin(e * Math.PI); }, { dispose: true }); }
+    this.fx.add(new THREE.Group(), delay + 0.5, (k, g, dt) => { if (k * (delay + 0.5) < delay) return; for (let i = 0; i < Math.ceil(dt * 50); i++) { const q = from.clone().addScaledVector(d, rnd(0, L * 0.7)).addScaledVector(side, rnd(-W, W) * 0.5); q.y = this.gy(q.x, q.z) + 0.2;
+      if (Math.random() < 0.6) this.smoke(q, d.clone().multiplyScalar(rnd(6, 12)).add(new V3(0, rnd(0.5, 1.5), 0)), Math.random() < 0.5 ? 0x9a8c74 : 0x8a7e68, rnd(0.6, 1.2), 1.1, 1.6, 0.2, 1.2);
+      else this.emit(q, d.clone().multiplyScalar(rnd(8, 14)).add(new V3(rnd(-1, 1), rnd(1, 4), rnd(-1, 1))), Math.random() < 0.5 ? 0x5a7a2a : 0x8a9a3a, rnd(0.08, 0.14), 0.9, KIND.spark, -4, 0.6); } });
+  }
+  // A wall of whirlwinds standing round you. o: { duration, radius, count }.
+  fx_cyclones(o) {
+    const life = o.duration || 5, R = o.radius || 4.5, n = o.count || 6, geo = new THREE.CylinderGeometry(1.1, 0.35, 4.5, 20, 1, true).translate(0, 2.25, 0), map = spiralTexture().clone(); map.wrapS = map.wrapT = THREE.RepeatWrapping; map.repeat.set(2, 1); map.needsUpdate = true;
+    const mat = new THREE.MeshBasicMaterial({ map, color: 0xd8d0c0, transparent: true, opacity: 0, depthWrite: false, side: DS }), grp = new THREE.Group(), cols = [];
+    for (let i = 0; i < n; i++) { const m = new THREE.Mesh(geo, mat); grp.add(m); cols.push(m); }
+    this.fx.add(grp, life, (k, g, dt) => { const t = k * life, p = this.me; cols.forEach((m, i) => { const a = i / n * Math.PI * 2 + t * 1.6, x = p.x + Math.cos(a) * R, z = p.z + Math.sin(a) * R; m.position.set(x, this.gy(x, z), z); m.rotation.y += dt * 9; });
+      mat.opacity = 0.5 * ease(k * 8) * (k > 0.9 ? (1 - k) / 0.1 : 1); map.offset.y += dt * 1.5;
+      if (Math.random() < 0.8) { const m = cols[Math.floor(Math.random() * n)]; this.smoke(m.position.clone().add(new V3(0, 0.3, 0)), new V3(rnd(-2, 2), rnd(1, 3), rnd(-2, 2)), 0x9a8c74, 0.9, 1, 1.4, 0.3, 1.2); } },
+      { dispose: true, end: () => { geo.dispose(); map.dispose(); } });
   }
 
   // ===================================================================================================================
@@ -647,15 +835,28 @@ export class SchoolFX {
     this.add(grp, delay + 0.3, (k, g) => { const t = k * (delay + 0.3) - delay; g.visible = t > 0; if (t <= 0) return; const e = t / 0.3, p = this.me; g.position.set(p.x, p.y + 1.3, p.z).addScaledVector(d, 0.8 + e * 2.2); g.lookAt(g.position.clone().add(d)); g.scale.setScalar(1 + e); mat.opacity = 0.7 * (1 - e); });
     this.add(ring2, delay + 0.5, (k, m) => { const t = k * (delay + 0.5) - delay; m.visible = t > 0.15; if (t <= 0.15) return; const e = (t - 0.15) / 0.35, p = this.me; m.position.set(p.x, p.y + 1.3, p.z).addScaledVector(d, 2.6); m.lookAt(m.position.clone().add(d)); m.scale.setScalar(0.5 + e * 3); m.material.opacity = 0.9 * (1 - e); });
   }
-  // A funnel of wind round a moving field. o: { anchor, duration, color, radius }.
+  // A funnel of dust and wind round a moving field, with a skirt of dust at its foot and grass torn up into it.
+  // o: { anchor, duration, color, radius }.
   fx_tornado(o) {
-    const life = o.duration || 4, R = o.radius || 3.5, geo = new THREE.CylinderGeometry(R, R * 0.35, 7, 32, 1, true); geo.translate(0, 3.5, 0);
-    const map = spiralTexture().clone(); map.wrapS = map.wrapT = THREE.RepeatWrapping; map.repeat.set(3, 1); map.needsUpdate = true;
-    const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map, color: hdr(o.color || 0xb0e0c0, 1.2), transparent: true, opacity: 0, depthWrite: false, blending: ADD, side: DS })); let c = null;
-    this.add(m, life, (k, mm, dt) => { const z = o.anchor; if (z && this.g.combat.zones.includes(z)) c = { x: z.pos.x, z: z.pos.z }; else c ??= this.g.targetClamped; mm.position.set(c.x, this.gy(c.x, c.z), c.z); mm.rotation.y += dt * 5; map.offset.y += dt * 0.6;
-      mm.material.opacity = 0.55 * ease(k * 8) * (k > 0.9 ? (1 - k) / 0.1 : 1); }, () => { geo.dispose(); map.dispose(); });
+    const life = o.duration || 4, R = o.radius || 3.5, H = 9, geo = new THREE.CylinderGeometry(R, R * 0.28, H, 36, 8, true); geo.translate(0, H / 2, 0);
+    const mats = [0, 1].map(i => { const m = new THREE.ShaderMaterial({ uniforms: { uTime: { value: 0 }, uC: { value: new THREE.Color(i ? 0x8a8070 : 0xb0a690) }, uA: { value: i ? 0.35 : 0.6 } },
+      vertexShader: `varying vec2 vUv; varying vec3 vN; varying vec3 vV; void main(){ vUv = uv; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
+      fragmentShader: `varying vec2 vUv; varying vec3 vN; varying vec3 vV; uniform float uTime; uniform vec3 uC; uniform float uA;
+        float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
+        void main(){ vec2 p = vec2(vUv.x * 12.0 + vUv.y * 5.0 - uTime * 2.4, vUv.y * 4.0 - uTime * 1.5);
+          float s = smoothstep(0.3, 0.85, n(p) * 0.6 + n(p * 2.7) * 0.4); float edge = pow(1.0 - abs(dot(vN, vV)), 1.3);
+          float a = (0.2 + s * 0.8) * (0.3 + edge) * smoothstep(0.0, 0.12, vUv.y) * smoothstep(1.0, 0.7, vUv.y) * uA;
+          gl_FragColor = vec4(uC * (0.7 + s * 0.45), a); }`, transparent: true, depthWrite: false, side: DS });
+      return m; });
+    const grp = new THREE.Group(), inner = new THREE.Mesh(geo, mats[0]), outer = new THREE.Mesh(geo, mats[1]); outer.scale.set(1.35, 1.05, 1.35); grp.add(inner, outer); let c = null;
+    this.fx.add(grp, life, (k, g, dt) => { const z = o.anchor; if (z && this.g.combat.zones.includes(z)) c = { x: z.pos.x, z: z.pos.z }; else c ??= this.g.targetClamped;
+      const gy = this.gy(c.x, c.z), on = ease(k * 6) * (k > 0.88 ? (1 - k) / 0.12 : 1); g.position.set(c.x, gy, c.z); g.scale.set(on, on, on); inner.rotation.y -= dt * 4; outer.rotation.y -= dt * 2.5;
+      mats.forEach((m, i) => (m.uniforms.uTime.value = k * life * (i ? 0.7 : 1)));
+      for (let i = 0; i < 2; i++) { const a = Math.random() * 6.28, r = R * rnd(0.6, 1.3); this.smoke(new V3(c.x + Math.cos(a) * r, gy + 0.3, c.z + Math.sin(a) * r), new V3(-Math.sin(a) * 7, rnd(0.5, 2), Math.cos(a) * 7), Math.random() < 0.5 ? 0x9a8c74 : 0x80745f, rnd(1, 1.8), 1.2, 1.8, 0.2, 1.2); }
+      if (Math.random() < 0.7) { const a = Math.random() * 6.28; this.emit(new V3(c.x + Math.cos(a) * R * 0.6, gy + rnd(0.5, 4), c.z + Math.sin(a) * R * 0.6), new V3(-Math.sin(a) * 9, rnd(2, 5), Math.cos(a) * 9), Math.random() < 0.5 ? 0x5a7a2a : 0x7a6a4a, 0.12, 1, KIND.spark, -2, 0.3); } },
+      { dispose: true, end: () => geo.dispose() });
   }
-
   // A sphere of water closed round a beast, rippling. o: { pos, radius, duration }.
   fx_bubble(o) {
     const p = this.at(o.pos, (o.radius || 1.6) * 0.8), R = o.radius || 1.6, life = o.duration || 3;

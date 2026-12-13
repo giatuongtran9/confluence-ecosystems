@@ -1,5 +1,5 @@
 // Spirit roots (灵根): every combination of one to five phases, its tier and its passive.
-import { ELEMENTS, ORDER, CYCLE, generates, overcomes, sortRoots } from './elements.js';
+import { ELEMENTS, ORDER, CYCLE, VARIANTS, isVariant, generates, overcomes, sortRoots } from './elements.js';
 
 export const TIERS = {
   1: { count: 1, name: 'Heavenly Root',   cn: '天灵根',   potency: 1.5,  blurb: 'One pure phase. The rarest talent: every technique strikes at full purity.' },
@@ -7,7 +7,11 @@ export const TIERS = {
   3: { count: 3, name: 'Triple Root',     cn: '三灵根',   potency: 1.1,  blurb: 'Heaven, Earth and Man. Three phases woven into formations.' },
   4: { count: 4, name: 'Quad Root',       cn: '四灵根',   potency: 1.0,  blurb: 'The Four Symbols. Broad but diluted; the missing phase leaves a gap in the cycle.' },
   5: { count: 5, name: 'Five-Phase Root', cn: '五行灵根', potency: 0.9,  blurb: 'Called trash talent by the sects. Complete the cycle and it becomes Primordial Chaos.' },
+  v: { count: 1, name: 'Variant Root',    cn: '异灵根',   potency: 1.5,  blurb: 'One phase turned into something rarer: ice out of water, wind out of wood, thunder out of fire. Rarer than a heavenly root, and it mixes with nothing.' },
 };
+// The three variant roots, each a root of one variant phase.
+export const variantRoots = () => VARIANTS.map(v => [v]);
+export const tierOf = els => (els.length === 1 && isVariant(els[0]) ? TIERS.v : TIERS[els.length]);
 
 export const rootKey = els => sortRoots(els).join('+');
 export const rootGlyphs = els => sortRoots(els).map(e => ELEMENTS[e].glyph).join('');
@@ -34,7 +38,15 @@ export function isHarmonious(els) {
   return false;
 }
 
+// Each variant root has a passive of its own.
+const VARIANT_PASSIVE = {
+  ice: { name: 'Absolute Cold', desc: 'Frozen beasts take 40% more damage, and every freeze lasts half again as long.', frozenDmg: 1.4, freezeMul: 1.5 },
+  wind: { name: 'Riding the Wind', desc: 'You move 30% faster, and everything you knock back flies half again as far.', moveMul: 1.3, kbMul: 1.5 },
+  thunder: { name: 'Tribulation Body', desc: 'A thunder hit on a Charged beast arcs to two more, and stunned beasts take 25% more damage.', arcs: 2, stunDmg: 1.25 },
+};
+
 export function passiveFor(els) {
+  if (els.length === 1 && isVariant(els[0])) return { ...VARIANT_PASSIVE[els[0]], potency: TIERS.v.potency };
   const n = els.length, potency = TIERS[n].potency;
   if (n === 1) return { name: 'Purity', desc: `Techniques deal ${Math.round((potency - 1) * 100)}% more damage and marks last longer.`, potency };
   if (n === 2) {
@@ -52,6 +64,6 @@ export function passiveFor(els) {
 }
 
 export function describeRoot(els) {
-  const roots = sortRoots(els), tier = TIERS[roots.length];
+  const roots = sortRoots(els), tier = tierOf(roots);
   return { key: rootKey(roots), roots, tier, glyphs: rootGlyphs(roots), passive: passiveFor(roots), label: roots.map(e => ELEMENTS[e].name).join('·') };
 }

@@ -592,6 +592,61 @@ const NEW = {
 //   - a triple keeps its signature and one library spell of one of its phases;
 //   - a quad keeps its guardians' descent;
 // and each fills the rest of its book from NEW.
+// Variant roots: a book of five of their own, each from a different school.
+const VI = 'ice', VW = 'wind', VT = 'thunder', FROST = 0xd8f0ff, GALE = 0xc4f2dc, BOLTC = 0xc8b8ff;
+const VARIANT = {
+  ice: [
+    N('cursed', 'Frost Breath', [VI], '霜息', 'Breath of the Frozen Calm', 8, 25, 'You breathe out the cold that lives in you: a white cone twelve paces long that freezes every beast it touches and leaves frost on the ground.',
+      a => { fx(a, ['frostbreath', { dir: a.dir, length: 12 }]); a.wave({ dir: a.dir, arc: 50, speed: 16, range: 12, dmg: 20, freeze: 1.5, style: 'wave', color: FROST, els: [VI] }); }),
+    N('guild', 'Moulding', [VI], '千枪冰塑', 'Moulded Thousand Lances', 10, 30, 'Mould ten lances of ice in a ring around you. They hang a breath, then fly one after another at the nearest beasts and burst into crystal.',
+      a => a.orbiters({ count: 10, radius: 1.9, style: 'icicle', mode: 'launch', hold: 0.6, interval: 0.07, els: [VI],
+        shot: { style: 'icicle', color: FROST, speed: 42, dmg: 14, pierce: 1, slow: 0.3, range: 26, explode: { radius: 1.2, dmg: 5, style: 'shatter' }, els: [VI] } })),
+    N('grimoire', 'Seal', [VI], '冰棺页', 'Page of the Ice Coffin', 12, 35, 'A page flies to the target and the three beasts nearest it are sealed in coffins of ice for 3s. When the coffins burst, the ice cuts them.',
+      a => { const t = a.nearestN(a.target, 10, 3), spots = t.length ? t.map(e => ({ x: e.pos.x, z: e.pos.z })) : [a.target]; fx(a, ['page', { to: a.target, delay: 0.3 }]);
+        spots.forEach(p => a.after(0.3, api => { fx(api, ['iceblock', { pos: p, duration: 3 }]); api.explode({ pos: p, radius: 1.6, dmg: 12, freeze: 2.2, style: 'quiet', els: [VI] });
+          api.after(3, b => b.explode({ pos: p, radius: 2.4, dmg: 45, style: 'shatter', els: [VI] })); })); }),
+    N('monster', 'Glacier Fang', [VI], '冰川獠牙', 'Glacier Fang', 9, 30, 'A fang of glacier ice taller than a hall bursts up under the toughest beast near the target, throwing everything round it into the air.',
+      a => { const e = toughest(a, a.target, 8), p = e ? { x: e.pos.x, z: e.pos.z } : a.target; a.after(0.2, api => { fx(api, ['spire', { pos: p, size: 7 }]); api.explode({ pos: p, radius: 3.2, dmg: 70, kb: 6, freeze: 1, style: 'shatter', els: [VI], noCrater: true }); }); }),
+    N('rite', 'Time Halt', [VI], '冻时', 'Rite of the Frozen Hour', 18, 50, 'An eighth-tier rite: the cold is so deep that the hour itself stops. Every beast within fourteen paces is frozen where it stands for 3s under falling snow, and then the ice in them breaks all at once.',
+      a => { const c = a.pos; a.flash(0xe8f6ff, 0.12); fx(a, ['snow', { pos: c, radius: 14, duration: 3 }]); a.explode({ pos: c, radius: 14, dmg: 10, freeze: 3, style: 'frost', els: [VI], noCrater: true });
+        a.after(3, api => { for (const e of api.nearestN(c, 15, 10)) api.explode({ pos: { x: e.pos.x, z: e.pos.z }, radius: 1.6, dmg: 42, style: 'shatter', els: [VI] }); api.shake(0.3); }); }),
+  ],
+  wind: [
+    N('guild', 'Slayer', [VW], '天灭吼', "Sky Slayer's Roar", 9, 25, 'You draw the wind into your lungs and roar it out: a gale sixteen paces long that hurls beasts away. The air you breathed in heals you.',
+      a => { const d = a.dir; a.heal(12); fx(a, ['roar', { dir: d, color: GALE, length: 16 }], ['gust', { dir: d, length: 16, width: 6 }]); a.wave({ dir: d, arc: 40, speed: 24, range: 16, dmg: 24, kb: 14, style: 'dust', color: GALE, els: [VW] }); }),
+    N('grimoire', 'Wind Spirit', [VW], '风灵页', 'Page of the Spirit Storm', 14, 35, 'A page tears loose and becomes a wind spirit that stays beside you for 7s, throwing crescents of cut air at the nearest beast.',
+      a => { const p = add(a.pos, rot(flat(a.dir), 70), 3); fx(a, ['page', { to: p, delay: 0.3 }]);
+        a.summon({ pos: p, style: 'spirit', color: GALE, duration: 7, interval: 0.45, act: (api, s) => { const e = api.nearest(s.pos, 18); if (e) api.projectile({ from: s.pos, height: 2.2, toward: e.pos, style: 'windBlade', color: GALE, speed: 34, dmg: 10, pierce: 2, kb: 2, range: 20, els: [VW] }); } }); }),
+    N('monster', 'Vacuum Blades', [VW], '真空刃', 'Vacuum Blades', 8, 25, 'The air round you is cut away all at once: twelve blades of vacuum fly outward in a ring through everything for sixteen paces, and the air rushing back in throws what they cut.',
+      a => { const p = a.pos; ring(12).forEach((d, i) => a.projectile({ from: p, dir: { x: d.x, y: 0, z: d.z }, style: 'windBlade', color: GALE, size: 1.3, speed: 30, dmg: 16, pierce: 99, kb: 4, range: 16, delay: i * 0.015, els: [VW] }));
+        a.explode({ pos: p, radius: 3, dmg: 6, kb: 8, style: 'gust', els: [VW] }); }),
+    N('rite', 'Cyclone Wall', [VW], '旋风壁', 'Rite of the Cyclone Wall', 15, 40, 'Six whirlwinds stand round you for 6s, circling. They turn aside blows (a shield of wind) and hurl away and cut every beast that comes near.',
+      a => { fx(a, ['cyclones', { duration: 6, radius: 4.5, count: 6 }]); a.shield({ amount: 45, duration: 6, el: VW });
+        for (let i = 0; i < 20; i++) a.after(0.3 + i * 0.3, api => api.explode({ pos: api.pos, radius: 5.5, dmg: 6, kb: 6, style: 'quiet', els: [VW] })); }),
+    N('mage', 'Weather', [VW], '千风', 'Thousand Winds', 16, 45, 'You turn the weather over the target: three whirlwinds touch down and wander under your aim for 5s, dragging beasts in and tearing the grass up.',
+      a => { const at = a.target; ring(3).forEach((d, i) => { const z = a.zone({ pos: add(at, d, 3.5), radius: 3, duration: 5, tick: 0.3, dmg: 6, pull: 1.6, follow: 'cursor', speed: 5 + i, style: 'leafStorm', hidden: true, els: [VW] }); fx(a, ['tornado', { anchor: z, duration: 5, radius: 2.4 }]); }); }),
+  ],
+  thunder: [
+    N('guild', 'Slayer', [VT], '雷灭吼', "Thunder Slayer's Roar", 9, 25, 'You roar out a storm: lightning runs ahead of your voice for sixteen paces, stunning every beast in it.',
+      a => { const p = a.pos, d = flat(a.dir); fx(a, ['roar', { dir: a.dir, color: BOLTC, length: 16 }]);
+        for (let i = 0; i < 5; i++) a.after(i * 0.05, api => fx(api, ['lightning', { from: add(p, rot(d, (Math.random() - 0.5) * 30), 1), to: add(p, rot(d, (Math.random() - 0.5) * 30), 6 + i * 2.2), small: true }]));
+        a.wave({ dir: a.dir, arc: 45, speed: 26, range: 16, dmg: 26, stun: 0.8, style: 'dust', color: BOLTC, els: [VT] }); }),
+    N('grimoire', 'Thunder Gauntlets', [VT], '雷拳页', 'Page of the Thunder Gauntlets', 13, 35, 'A page wraps your hands in lightning for 6s. Twice a second a bolt leaps from your hand to the nearest beast within nine paces.',
+      a => { fx(a, ['page', { to: a.pos, delay: 0.2 }]);
+        for (let i = 0; i < 12; i++) a.after(0.3 + i * 0.5, api => { const e = api.nearest(api.pos, 9); if (!e) return; fx(api, ['lightning', { from: api.pos, to: { x: e.pos.x, y: e.pos.y + 1, z: e.pos.z, abs: true } }]); api.explode({ pos: { x: e.pos.x, z: e.pos.z }, radius: 1.4, dmg: 18, stun: 0.3, style: 'quiet', els: [VT] }); }); }),
+    N('rite', 'Summoning', [VT], '雷龙召', 'Rite of the Thunder Dragon', 18, 50, 'A ninth-tier rite calls a dragon of lightning out of the clouds. For 5s it coils over your aim, and bolts fall from it onto the beasts beneath.',
+      a => { const z = a.zone({ pos: a.target, radius: 4.5, duration: 5, tick: 0.3, dmg: 6, stun: 0.15, follow: 'cursor', speed: 8, style: 'array', hidden: true, els: [VT] }) || { pos: a.target };
+        fx(a, ['dragon', { anchor: z, duration: 5, radius: 4.5, colors: [0xffffff, BOLTC, 0x8a70ff] }]);
+        for (let i = 0; i < 11; i++) a.after(0.5 + i * 0.4, api => { const e = api.nearest(z.pos, 6); api.explode({ pos: e ? { x: e.pos.x, z: e.pos.z } : around(z.pos, 3), radius: 2.2, dmg: 28, stun: 0.5, style: 'thunder', els: [VT] }); }); }),
+    N('monster', 'Storm', [VT], '万雷枪', 'Storm of Spears', 14, 40, 'A storm masses over the target and throws spears of lightning down into it for 3s, a dozen of them, wherever a beast is standing.',
+      a => { const at = a.target; fx(a, ['stormcloud', { pos: at, radius: 9, height: 20, duration: 3.6 }]);
+        for (let i = 0; i < 12; i++) a.after(0.6 + i * 0.24, api => { const e = nth(api, at, 9, i); api.explode({ pos: e ? { x: e.pos.x, z: e.pos.z } : around(at, 7), radius: 2, dmg: 30, stun: 0.5, style: 'thunder', els: [VT] }); }); }),
+    N('cursed', 'Charge', [VT], '蓄放', 'Charge and Discharge', 11, 35, 'You let cursed lightning seep out over fourteen paces: every beast in it is Charged and stunned. A breath later you discharge it all at once, a bolt from you to each of them.',
+      a => { const c = a.pos; a.explode({ pos: c, radius: 14, dmg: 4, stun: 1.2, style: 'quiet', els: [VT] }); for (const d of ring(10)) fx(a, ['lightning', { from: c, to: add(c, rot(d, Math.random() * 30), 6 + Math.random() * 8), small: true }]);
+        a.after(1.1, api => { for (const e of api.nearestN(api.pos, 15, 10)) { fx(api, ['lightning', { from: api.pos, to: { x: e.pos.x, y: e.pos.y + 1, z: e.pos.z, abs: true } }]); api.explode({ pos: { x: e.pos.x, z: e.pos.z }, radius: 1.2, dmg: 40, stun: 0.4, style: 'quiet', els: [VT], react: false }); } api.shake(0.4); }); }),
+  ],
+};
+
 const KEEP_PHASE = { metal: [2, 3], wood: [1, 2], water: [2, 3], fire: [2, 3], earth: [1, 2] };
 const TRIPLE_PHASE = { // the library spell each triple takes: [phase, index]
   'metal+wood+water': ['metal', 0], 'metal+water+fire': ['metal', 1], 'metal+wood+earth': ['wood', 0], 'wood+fire+earth': ['wood', 3],
@@ -605,7 +660,8 @@ const lib = (s, els) => ({ ...s, els, school: SCHOOL_OF[s.name][0], form: SCHOOL
 export function spellbookFor(roots) {
   const n = roots.length, key = rootKey(roots), own = NEW_BY_KEY[key];
   let book;
-  if (n === 1) book = [...KEEP_PHASE[roots[0]].map(i => lib(PHASE[roots[0]][i], roots)), ...own];
+  if (n === 1 && VARIANT[roots[0]]) book = VARIANT[roots[0]];
+  else if (n === 1) book = [...KEEP_PHASE[roots[0]].map(i => lib(PHASE[roots[0]][i], roots)), ...own];
   else if (n === 2) book = [...PAIR[key].map(s => lib(s, roots)), ...own];
   else if (n === 3) { const [el, i] = TRIPLE_PHASE_BY_KEY[key]; book = [lib(TRIPLE[key], roots), lib(PHASE[el][i], [el]), ...own]; }
   else if (n === 4) book = [{ ...quadSignature(roots), els: roots, school: 'rite', form: 'Summoning' }, ...own];
@@ -613,4 +669,4 @@ export function spellbookFor(roots) {
   return book.map((s, i) => ({ ...s, els: [...new Set(s.els)], i, key: SPELL_KEYS[i], input: SPELL_INPUTS[i], slot: `spell${i}` }));
 }
 export const SPELL_COUNTS = { phase: Object.values(PHASE).flat().length, pair: Object.values(PAIR).flat().length, triple: Object.keys(TRIPLE).length,
-  new: Object.values(NEW).flat().length };
+  new: Object.values(NEW).flat().length, variant: Object.values(VARIANT).flat().length };

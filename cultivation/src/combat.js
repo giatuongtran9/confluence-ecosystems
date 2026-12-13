@@ -1,7 +1,7 @@
 // Combat: the primitives that kits call through `api`, hit resolution, element marks and the ten reactions.
 import * as THREE from 'three';
 import { ELEMENTS, reactionOf } from './elements.js';
-import { GEO, glowMat, solidMat, hdr, projectileMesh, strikeMesh, formationTexture, taijiTexture, softTexture, spiralTexture, groundDecal, spinTexture } from './vfx.js';
+import { GEO, glowMat, solidMat, hdr, projectileMesh, strikeMesh, formationTexture, taijiTexture, softTexture, spiralTexture, groundDecal, spinTexture, KIND } from './vfx.js';
 import { markDuration, ARENA_RADIUS } from './actors.js';
 
 const elColor = (els, fallback = 0xffffff) => (els && els.length ? ELEMENTS[els[0]].color : fallback);
@@ -55,6 +55,9 @@ export class Combat {
     const P = this.g.passive, pot = P.potency;
     let dmg = (h.dmg || 0) * pot;
     if (e.marks.metal) dmg *= 1.2;
+    if (P.frozenDmg && e.frozen > 0) dmg *= P.frozenDmg;
+    if (P.stunDmg && e.stunned > 0) dmg *= P.stunDmg;
+    const charged = !!e.marks.thunder;
     const els = h.els || [];
     // Reactions use the marks present before this hit; then the hit leaves its own marks.
     if (h.react !== false && els.length && e.reactCd <= 0) {
@@ -72,13 +75,18 @@ export class Combat {
     const sp = pot;
     if (h.root) e.rooted = Math.max(e.rooted, h.root * sp);
     if (h.stun) e.stunned = Math.max(e.stunned, h.stun * sp);
-    if (h.freeze) e.frozen = Math.max(e.frozen, h.freeze * sp);
+    if (h.freeze) e.frozen = Math.max(e.frozen, h.freeze * sp * (P.freezeMul || 1));
     if (h.slow) { e.slowAmt = e.slowT > 0 ? Math.max(e.slowAmt, h.slow) : h.slow; e.slowT = 2.5; }
-    const kb = (h.kb || 0) + (els.includes('earth') ? 2 : 0);
+    const kb = ((h.kb || 0) + (els.includes('earth') ? 2 : 0)) * (P.kbMul || 1) * (e.marks.wind ? 2 : 1);
     if (kb && h.src && !e.T.dummy) { const dx = e.pos.x - h.src.x, dz = e.pos.z - h.src.z, d = Math.hypot(dx, dz) || 1; e.kb.x += dx / d * kb * 2.2 / e.mass; e.kb.y += dz / d * kb * 2.2 / e.mass; }
     if (h.heal && dmg) this.g.healPlayer(dmg * h.heal);
     if (dmg > 0) this.dealRaw(e, dmg, ELEMENTS[els[0]]?.css || '#ffffff', false, h.big);
     e.flash = 0.08;
+    // Thunder on a Charged beast arcs on to the nearest others (two with a thunder root, one otherwise).
+    if (charged && els.includes('thunder') && h.dmg && !h.arc) {
+      const near = this.nearestN(e.pos, 7, (P.arcs || 1) + 1).filter(o => o !== e).slice(0, P.arcs || 1);
+      for (const o of near) { this.g.schoolfx?.play('lightning', { from: { x: e.pos.x, y: e.pos.y + 1.2, z: e.pos.z, abs: true }, to: { x: o.pos.x, y: o.pos.y + 1.2, z: o.pos.z, abs: true }, small: true }); this.hit(o, { dmg: h.dmg * 0.45, els: ['thunder'], arc: true, react: false, stun: 0.15 }); }
+    }
   }
   dealRaw(e, dmg, css, dot = false, big = false) {
     if (!e.alive) return;
@@ -198,6 +206,8 @@ export class Combat {
       if (!p.lob) { p.mesh.rotation.y = Math.atan2(p.dir.x, p.dir.z); p.mesh.rotation.x = -Math.asin(Math.max(-1, Math.min(1, p.dir.y))); }
       if (o.style === 'leaf' || o.style === 'leafBlade') p.mesh.children[0].rotation.y += dt * 18;
       if (o.style === 'rock') p.mesh.children[0].rotation.x += dt * 10;
+      if (o.style === 'ballLightning') { p.mesh.children.forEach((m, k) => { if (k > 1) { m.rotation.x += dt * (9 + k * 3); m.rotation.y += dt * 7; m.visible = Math.random() < 0.7; } }); p.mesh.children[1].scale.setScalar(0.28 + Math.random() * 0.1); }
+      if (o.style === 'icicle' && Math.random() < 0.5) this.g.schoolfx?.emit(p.mesh.position, { x: 0, y: 0.3, z: 0 }, 0xffffff, 0.1, 0.4, KIND.spark, 0, 1);
       this.trail(p, rx, rz, dt);
 
       if (!p.lob && !done) {
@@ -288,6 +298,22 @@ export class Combat {
     this.W.affect(at.x, at.z, r * 0.9, o.colors && !els.length ? [] : els);
     if (dmg >= 40 && r >= 3.5 && s !== 'quiet' && !o.noCrater) this.W.crater(at.x, at.z, r * (huge ? 0.7 : 0.55), Math.min(huge ? 4 : 2.4, 0.35 + dmg / (huge ? 70 : 110)) * (els.includes('earth') || s === 'eruption' ? 1.5 : 1));
     if (s === 'quiet') return;
+    const sfx = this.g.schoolfx;
+    // Thunder from the sky: a real bolt, its light thrown on the valley, scorched ground.
+    if (s === 'thunder') { sfx?.fx_lightning({ to: at, big: r >= 3.5 || o.big }); this.fx.shockwave(at, 0xc8b8ff, r, 0.3); P.dust(at, r * 0.7, { color: 0x6a6258, life: 1 }); return; }
+    // Ice: crystals burst up out of the ground and shatter, frost left behind.
+    if (s === 'shatter') { sfx?.crystals(at, { n: 4 + Math.round(r * 2), size: 0.8 + r * 0.5, spread: r * 0.45, life: 0.7, grow: 0.08 }); sfx?.scar(at, r * 1.1, 'frost', 9); sfx?.light(at, 0xa8d8ff, 150 + r * 60, r * 6, 0.3, 1.5);
+      P.dust(at, r * 0.8, { color: 0xe6eef4, life: 1.2 }); return; }
+    // Wind: a burst of air, dust and grass flung out in a ring.
+    if (s === 'gust') { P.dust(at, r, { color: 0x9a8c74, life: 0.9 }); for (let i = 0; i < 8; i++) { const a = i / 8 * 6.28; sfx?.smoke({ x: at.x, y: gyv + 0.3, z: at.z }, { x: Math.cos(a) * r * 3, y: 0.6, z: Math.sin(a) * r * 3 }, 0xa89a80, 1, 0.8, 1.6, 0.1, 2); }
+      P.burst(at, [0x5a7a2a, 0x8a9a3a, 0xc4f2dc], 20 + r * 6, r * 3, { up: 0.6, size: 0.5, life: 0.6 }); return; }
+    // Fire and frost light the ground round them and leave their mark on it.
+    if (sfx && r >= 1) {
+      if (s === 'fire' || s === 'lava' || s === 'eruption') { sfx.light(at, 0xff8a3a, 200 + r * 120 + dmg * 4, r * 7, 0.45, 1.5); sfx.scar(at, r * 0.85, 'scorch', 12); }
+      else if (s === 'frost') { sfx.light(at, 0xa8d8ff, 120 + r * 60, r * 6, 0.4, 1.5); sfx.scar(at, r * 1.05, 'frost', 12); }
+      else if (s === 'mud') sfx.scar(at, r * 0.8, 'wet', 9);
+      else if (s === 'ray') sfx.light(at, col, 300 + r * 100, r * 8, 0.3, 3);
+    }
     if (s === 'ray') { // a shaft of light straight down from the sky
       this.fx.pillar(at, col, 40, Math.max(0.14, r * 0.16), 0.3, 1.2); this.fx.groundFlash(at, col, r * 1.2, 0.3); this.fx.shockwave(at, col, r * 1.1, 0.3);
       P.burst(at, [col, 0xffffff], 10 + r * 6, r * 2, { up: 1.2, size: 0.6, life: 0.4 });
@@ -315,7 +341,8 @@ export class Combat {
       for (let i = 0; i < 6; i++) this.fx.spike({ x: at.x + Math.cos(i) * r * 0.5, z: at.z + Math.sin(i) * r * 0.5 }, 0x4a3020, 1.8, 0.5, 1.1);
     } else if (s === 'frost') {
       P.burst(at, [0xbfe8ff, 0x4fb6ff, 0xffffff], 70, r * 2, { up: 0.6, size: 0.9, life: 0.8 });
-      for (let i = 0; i < 14; i++) { const a = Math.random() * 6.28, d = Math.random() * r; this.fx.spike({ x: at.x + Math.cos(a) * d, z: at.z + Math.sin(a) * d }, 0xbfe8ff, 1 + Math.random() * 1.5, 0.3, 2.2, glowMat(0xbfe8ff, 1.2, 0.85)); }
+      if (sfx) for (let i = 0; i < Math.min(7, 2 + Math.round(r)); i++) { const a = Math.random() * 6.28, d = Math.random() * r * 0.8; sfx.crystals({ x: at.x + Math.cos(a) * d, z: at.z + Math.sin(a) * d }, { n: 3 + Math.floor(Math.random() * 3), size: 1 + Math.random() * 1.4, spread: 0.4, life: 2.2, grow: 0.12 }); }
+      else for (let i = 0; i < 14; i++) { const a = Math.random() * 6.28, d = Math.random() * r; this.fx.spike({ x: at.x + Math.cos(a) * d, z: at.z + Math.sin(a) * d }, 0xbfe8ff, 1 + Math.random() * 1.5, 0.3, 2.2, glowMat(0xbfe8ff, 1.2, 0.85)); }
     } else if (s === 'steam') P.burst(at, [0x9aa8b0, 0x7a98b0], 28, r * 1.6, { up: 1.6, size: 1.1, life: 0.8, grav: 2, drag: 3 });
     else if (s === 'mud') P.burst(at, [0x7a5a3a, 0x5a4028], 40, r * 2, { up: 1.2, size: 1, life: 0.7, grav: -12 });
     else if (s === 'orevein') { P.burst(at, [0xf3e2a6, 0xd8a157], 24, 5, { up: 1 }); for (let i = 0; i < 7; i++) this.fx.spike(at, 0xd8c38a, 1.4 + Math.random(), 0.22, 1, glowMat(0xf3e2a6, 1.4)); }
@@ -503,6 +530,7 @@ export class Combat {
     for (let i = 0; i < o.count; i++) this.timers.push({ t: i * o.interval, fn: () => {
       const at = { x: from.x + dir.x * (1.4 + step * i), z: from.z + dir.z * (1.4 + step * i) };
       this.explode({ ...o, pos: at, radius: o.radius, style: 'quiet' });
+      if (o.style === 'crystal' && this.g.schoolfx) { this.g.schoolfx.crystals(at, { n: 5, size: 2 + Math.random(), spread: 0.6, life: o.life || 3, grow: 0.12 }); this.g.schoolfx.scar(at, 1.4, 'frost', 8); this.pfx.burst(at, [0xffffff, 0xbfe8ff], 8, 3, { up: 1 }); return; }
       const mat = solidMat(look[0], look[1], 0.5);
       for (let k = 0; k < 3; k++) this.fx.spike(at, look[0], o.style === 'bamboo' ? 2.4 : 1.6 + Math.random() * 0.6, o.style === 'bamboo' ? 0.16 : 0.28, 0.9, mat, o.style === 'bamboo' ? GEO.cyl : GEO.cone);
       this.pfx.burst(at, look[1], 8, 3, { up: 1 });

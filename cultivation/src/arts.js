@@ -32,8 +32,11 @@ const BREATH = {
   metal: { pal: [0xfffbe8, 0xf3e2a6, 0x8a6d22], parts: [0xfff4c0, 0xffffff, 0xf3e2a6], smoke: 0, size: 0.18 },
   wood: { pal: [0xf0ffe0, 0x7ae27a, 0x1f6a2a], parts: [0x9aff8a, 0x58e27a, 0xd8ffb0], smoke: 0, size: 0.45 },
   earth: { pal: [0xfff0d0, 0xd8a157, 0x6a4020], parts: [0xd8a157, 0xe8c080, 0xc8a070], smoke: 0x8f826c, size: 0.6 },
+  ice: { pal: [0xf4fbff, 0xa8e4ff, 0x2a6a98], parts: [0xe8f8ff, 0xa8e4ff, 0xffffff], smoke: 0xe8f2f8, smokeP: 0.3, size: 0.3 },
+  wind: { pal: [0xf4fff8, 0xc4f2dc, 0x6a9a88], parts: [0xe8fff0, 0xc4f2dc, 0xa8c8b8], smoke: 0xb8b0a0, smokeP: 0.2, size: 0.4 },
+  thunder: { pal: [0xffffff, 0xc8b8ff, 0x4a3ab0], parts: [0xffffff, 0xd8d0ff, 0xa898ff], smoke: 0, size: 0.16 },
 };
-const BLAST_STYLE = { fire: 'fire', water: 'steam', metal: 'small', wood: 'small', earth: 'small' };
+const BLAST_STYLE = { fire: 'fire', water: 'steam', metal: 'small', wood: 'small', earth: 'small', ice: 'frost', wind: 'small', thunder: 'small' };
 
 // A talisman: yellow paper, a red border and red brush characters, the phase's glyph in the middle.
 const talCache = new Map();
@@ -269,7 +272,7 @@ export class Arts {
           if (!e.alive) continue;
           V.set(e.pos.x - mouth.x, e.pos.y + e.height * 0.5 - mouth.y, e.pos.z - mouth.z); const dist = V.length();
           if (dist > L + e.radius || V.normalize().angleTo(d) > reach + e.radius / Math.max(1, dist)) continue;
-          this.C.hit(e, { dmg: 8, els: [el], kb: el === 'water' ? 3 : 1, slow: el === 'water' || el === 'wood' ? 0.4 : 0, src: mouth });
+          this.C.hit(e, { dmg: 8, els: [el], kb: el === 'water' ? 3 : el === 'wind' ? 6 : 1, slow: el === 'water' || el === 'wood' || el === 'ice' ? 0.4 : 0, src: mouth });
         }
         if (hit.dist < Lmax && L >= hit.dist) {
           this.W.blast(hit.pt, 1.7, el === 'water' || el === 'earth' ? 7 : 5, { metal: el === 'metal' });

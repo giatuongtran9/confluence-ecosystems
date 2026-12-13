@@ -383,6 +383,8 @@ const G = {
   oct: new THREE.OctahedronGeometry(1, 0), box: new THREE.BoxGeometry(1, 1, 1), cone: new THREE.ConeGeometry(1, 1, 7), cyl: new THREE.CylinderGeometry(1, 1, 1, 12),
   ring: new THREE.RingGeometry(0.9, 1, 72).rotateX(-Math.PI / 2), disc: new THREE.CircleGeometry(1, 64).rotateX(-Math.PI / 2),
   plane: new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), fsphere: new THREE.SphereGeometry(1, 28, 20),
+  hexLance: new THREE.LatheGeometry([new THREE.Vector2(0, -0.5), new THREE.Vector2(0.5, -0.38), new THREE.Vector2(0.45, 0.2), new THREE.Vector2(0, 0.5)], 6),
+  crescent: new THREE.RingGeometry(0.62, 0.7, 40, 1, Math.PI * 0.15, Math.PI * 0.7), arcRing: new THREE.TorusGeometry(1, 0.02, 3, 12, Math.PI * 1.2),
 };
 export { G as GEO };
 
@@ -470,6 +472,25 @@ export function projectileMesh(style, color, size = 1) {
       add(G.cone, dark, 0.07, 0.2, 0.07, 0.45, 0.32).position.x = 0.1; grp.children[grp.children.length - 2].position.x = -0.1;
       for (const s of [-1, 1]) add(G.sphere, glowMat(color, 3), 0.045, 0.035, 0.03, 0.72, 0.16).position.x = s * 0.08;
       add(G.sphere, glowMat(color, 1, 0.3), 0.45, 0.4, 0.95, -0.1);
+      break;
+    }
+    case 'icicle': {
+      // A lance of clear ice, six-sided and needle-tipped, frost smoking off it.
+      core = add(G.hexLance, realMats().ice, 0.16, 0.16, 1.1); core.rotation.x = Math.PI / 2; core.castShadow = true;
+      add(G.sphere, glowMat(color, 0.9, 0.18), 0.22, 0.22, 0.8, -0.05);
+      break;
+    }
+    case 'windBlade': {
+      // A crescent of moving air, barely there: a pale edge and a faint shimmer behind it.
+      core = add(G.crescent, glowMat(0xeafff4, 1.4, 0.55), 1.1, 1.1, 1.1); core.rotation.x = -Math.PI / 2;
+      add(G.crescent, glowMat(color, 0.8, 0.18), 1.35, 1.35, 1.6, -0.15).rotation.x = -Math.PI / 2;
+      break;
+    }
+    case 'ballLightning': {
+      // A ball of lightning: a white-hot heart in a violet glow, crawling with arcs.
+      core = add(G.sphere, glowMat(0xffffff, 3.2), 0.14, 0.14, 0.14);
+      add(G.sphere, glowMat(color, 1.6, 0.4), 0.32, 0.32, 0.32);
+      for (let i = 0; i < 3; i++) { const t = add(G.arcRing, glowMat(0xe8e0ff, 2.6, 0.8), 0.36, 0.36, 0.36); t.rotation.set(Math.random() * 3, Math.random() * 3, 0); }
       break;
     }
     case 'chaos': core = add(G.sphere, glowMat(0xffffff, 3), 0.32, 0.32, 0.32); add(G.ico, glowMat(0x9a7aff, 2, 0.5), 0.55, 0.55, 0.55); break;

@@ -108,7 +108,7 @@ test('every root has its own spellbook on E, F, C, X (and Z for the five phases)
 
 test('125 spells, each in exactly one book, and every spell belongs to one of the six schools', async () => {
   const [, R, K] = await load(), S = await import('../cultivation/src/spells.js'), use = {};
-  assert.deepEqual(S.SPELL_COUNTS, { phase: 20, pair: 20, triple: 10, new: 70 });
+  assert.deepEqual(S.SPELL_COUNTS, { phase: 20, pair: 20, triple: 10, new: 70, variant: 15 });
   assert.equal(Object.keys(S.SCHOOLS).length, 6);
   for (const r of R.allRoots()) for (const s of K.kitFor(r).spells) {
     use[s.name] = (use[s.name] || 0) + 1;
@@ -150,4 +150,31 @@ test('every look a spell asks for is drawn by its school, and every school has a
   for (const k of kinds) assert.equal(typeof SchoolFX.prototype[`fx_${k}`], 'function', `no effect '${k}'`);
   const src = SchoolFX.prototype.sign.toString();
   for (const school of Object.keys(K.SCHOOLS)) assert.ok(src.includes(`case '${school}'`), `${school} casts in its own way`);
+});
+
+test('three variant roots, ice, wind and thunder: pure single roots with their own kit, book of five, mark and passive', async () => {
+  const [El, R, K] = await load(), S = await import('../cultivation/src/spells.js'), { SchoolFX } = await import('../cultivation/src/schoolfx.js');
+  const vs = R.variantRoots(), seen = new Set();
+  assert.deepEqual(vs, [['ice'], ['wind'], ['thunder']]);
+  for (const r of R.allRoots()) for (const s of [...K.kitFor(r).slots, ...K.kitFor(r).spells]) seen.add(s.name);
+  for (const r of vs) {
+    const el = El.ELEMENTS[r[0]], kit = K.kitFor(r), pas = R.passiveFor(r);
+    assert.ok(el.mark && el.markDesc && El.isVariant(r[0]) && El.CYCLE.includes(el.variant), `${r} is a variant of a phase`);
+    assert.equal(R.tierOf(r).cn, '异灵根');
+    assert.ok(pas.name && pas.desc && pas.potency >= 1.5, `${r} has its passive`);
+    assert.ok(kit.title && kit.motto && kit.slots.length === 3 && kit.spells.length === 5, `${r} has a full kit and a book of five`);
+    assert.equal(new Set(kit.spells.map(s => s.school)).size, 5, `${r}'s book is five different schools`);
+    for (const s of [...kit.slots, ...kit.spells]) {
+      assert.ok(S.SCHOOLS[s.school] && s.form && s.desc.length > 40, `${s.name} has a school, a form and a description`);
+      assert.ok(!seen.has(s.name), `${s.name} is used by another root`); seen.add(s.name);
+      const kinds = [], api = mockApi(); api.vfx = k => kinds.push(k);
+      s.cast(api, {}); assert.ok(api.calls.length > 0, `${s.name} does something`);
+      for (const k of kinds) assert.equal(typeof SchoolFX.prototype[`fx_${k}`], 'function', `no effect '${k}'`);
+      for (const [, o] of api.calls) if (o && o.els) assert.ok(o.els.every(e => e === r[0]), `${s.name} stays pure ${r[0]}`);
+    }
+  }
+  assert.equal(seen.size, 31 * 3 + 30 * 4 + 5 + 3 * 8, 'every one of the 242 skills is its own');
+  // The new realism: lightning, glaciers, gusts, storm clouds and real ice crystals exist as effects.
+  for (const k of ['lightning', 'stormcloud', 'glacier', 'iceblock', 'snow', 'gust', 'cyclones', 'spire', 'frostbreath', 'tornado']) assert.equal(typeof SchoolFX.prototype[`fx_${k}`], 'function', k);
+  for (const m of ['light', 'scar', 'crystals', 'shards']) assert.equal(typeof SchoolFX.prototype[m], 'function', m);
 });

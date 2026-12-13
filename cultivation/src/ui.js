@@ -1,7 +1,7 @@
 // DOM interface: the Spirit Root Awakening screen, the combat HUD, floating numbers and screen flashes.
 import * as THREE from 'three';
-import { ELEMENTS, ORDER, CYCLE, reactionOf, sortRoots } from './elements.js';
-import { TIERS, allRoots, describeRoot, rootKey, pairRelation } from './roots.js';
+import { ELEMENTS, ORDER, CYCLE, reactionOf, sortRoots, VARIANTS, isVariant } from './elements.js';
+import { TIERS, allRoots, variantRoots, describeRoot, rootKey, pairRelation } from './roots.js';
 import { kitFor, CHANNELS, SCHOOLS } from './kits.js';
 import { ARTS, artCd } from './arts.js';
 
@@ -48,10 +48,11 @@ export class UI {
       edges += `<line data-a="${a}" data-b="${b}" class="edge ${rel.kind}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
     }
     const nodes = CYCLE.map(el => { const [x, y] = pt(el); return `<g class="node" data-el="${el}" transform="translate(${x},${y})" style="--c:${ELEMENTS[el].ink}"><circle r="30"/><text class="g" y="4">${ELEMENTS[el].glyph}</text><text class="n" y="47">${ELEMENTS[el].name}</text></g>`; }).join('');
-    const byTier = [1, 2, 3, 4, 5].map(n => `<div class="tier-row"><span class="tier-label">${TIERS[n].cn}</span>${allRoots().filter(r => r.length === n).map(r => `<button class="root-chip" data-key="${rootKey(r)}" title="${describeRoot(r).label}">${r.map(e => `<b style="color:${ELEMENTS[e].ink}">${ELEMENTS[e].glyph}</b>`).join('')}</button>`).join('')}</div>`).join('');
+    const rows = [1, 2, 3, 4, 5].map(n => [TIERS[n], allRoots().filter(r => r.length === n)]).concat([[TIERS.v, variantRoots()]]);
+    const byTier = rows.map(([t, list]) => `<div class="tier-row${t === TIERS.v ? ' variant' : ''}"><span class="tier-label" title="${t.name}">${t.cn}</span>${list.map(r => `<button class="root-chip" data-key="${rootKey(r)}" title="${describeRoot(r).label}">${r.map(e => `<b style="color:${ELEMENTS[e].ink}">${ELEMENTS[e].glyph}</b>`).join('')}</button>`).join('')}</div>`).join('');
     this.selectEl.innerHTML = `
       <div class="sel-wrap">
-        <header><div class="seal">灵根</div><div><h1>Spirit Root Awakening</h1><p>Choose one to five spirit roots. Fewer roots are purer; more roots react with one another, and with the valley: fire spreads through grass, water quenches and frosts it, wood grows it back.</p></div></header>
+        <header><div class="seal">灵根</div><div><h1>Spirit Root Awakening</h1><p>Choose one to five spirit roots, or one of the rare variant roots (ice, wind, thunder). Fewer roots are purer; more roots react with one another, and with the valley: fire spreads through grass, water quenches and frosts it, wood grows it back.</p></div></header>
         <div class="sel-main">
           <section class="sel-left">
             <svg viewBox="0 0 ${S} ${S}" class="wuxing"><defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0,0L10,5L0,10z" fill="currentColor"/></marker></defs>${edges}${nodes}</svg>
@@ -68,7 +69,8 @@ export class UI {
         </footer>
       </div>`;
     this.selectEl.querySelectorAll('.node').forEach(n => n.addEventListener('click', () => {
-      const el = n.dataset.el, s = new Set(this.selected);
+      const el = n.dataset.el, s = new Set(this.selected.filter(e => !isVariant(e)));
+      if (s.size === 0) { this.selected = [el]; this.renderSelect(); return; }
       if (s.has(el)) { if (s.size > 1) s.delete(el); } else s.add(el);
       this.selected = sortRoots([...s]); this.renderSelect();
     }));
@@ -81,6 +83,8 @@ export class UI {
   }
   fateTest() {
     // Most mortals awaken mixed roots; a Heavenly Root is one in twenty.
+    // and one in thirty is born with a variant root instead: ice, wind or thunder.
+    if (Math.random() < 1 / 30) { const v = VARIANTS[Math.floor(Math.random() * 3)], btn = $('#fate'); this.selected = [v]; this.renderSelect(); btn.classList.add('pulse'); setTimeout(() => btn.classList.remove('pulse'), 600); return; }
     const roll = Math.random(), n = roll < 0.05 ? 1 : roll < 0.2 ? 2 : roll < 0.5 ? 3 : roll < 0.8 ? 4 : 5;
     const pool = [...ORDER].sort(() => Math.random() - 0.5);
     const btn = $('#fate'); let k = 0;

@@ -462,6 +462,56 @@ function fiveKit() {
   };
 }
 
+// --- Variant roots (one pure root that left the five phases: ice from water, wind from wood, thunder from fire) ----------
+const VI = 'ice', VW = 'wind', VT = 'thunder';
+const VARIANT_KITS = {
+  ice: {
+    title: 'Winter Immortal', motto: 'Water that has forgotten how to yield.',
+    primary: T('mage', 'Icicle Lance', 0.34, 0, 'A six-sided lance of clear ice that passes through one beast into the next, chilling both, and bursts into crystals where it ends.',
+      a => a.projectile({ dir: a.dir, style: 'icicle', speed: 34, dmg: 13, pierce: 1, slow: 0.35, range: 24, explode: { radius: 1.3, dmg: 5, style: 'shatter' }, els: [VI] })),
+    secondary: T('guild', 'Moulded Ice Barricade', 6, 20, 'Mould the cold into a wall of ice crystals running down your aim. Everything it bursts up under is frozen solid, and it stands for 3s before it shatters.',
+      a => a.line({ dir: a.dir, length: 14, count: 8, interval: 0.04, radius: 1.6, dmg: 16, freeze: 1.2, style: 'crystal', life: 3, els: [VI] })),
+    ultimate: T('rite', 'Eternal Winter Descends', 20, 50, 'The cold of the high places comes down on the target. A glacier grows outward in rings of crystal, snow falls, every beast within ten paces slows to a crawl and then freezes solid, and then the glacier shatters.',
+      a => { const at = a.target; a.vfx('glacier', { pos: at, radius: 9, duration: 4.5 });
+        a.zone({ pos: at, radius: 10, duration: 4.5, tick: 0.4, dmg: 8, slow: 0.65, style: 'array', hidden: true, els: [VI] });
+        [3, 6, 9].forEach((r, j) => a.after(0.3 + j * 0.35, api => api.wave({ from: at, arc: 360, speed: 18, range: r, dmg: 18, freeze: 0.8 + j * 0.4, style: 'wave', color: 0xd8f0ff, els: [VI] })));
+        a.after(4.5, api => { api.explode({ pos: at, radius: 10, dmg: 120, freeze: 2.5, style: 'shatter', els: [VI], shake: 0.5 }); api.flash(0xe0f4ff, 0.1); }); }),
+  },
+  wind: {
+    title: 'Wind Wanderer', motto: 'Nothing holds the wind, and the wind holds nothing back.',
+    primary: T('grimoire', 'Wind Blade', 0.3, 0, 'A crescent of cut air that passes clean through four beasts and throws each one back.',
+      a => { a.projectile({ dir: a.dir, style: 'windBlade', color: 0xc4f2dc, speed: 34, dmg: 11, pierce: 3, kb: 3, range: 22, els: [VW] }); a.vfx('gust', { dir: a.dir, length: 8, width: 1.5 }); }),
+    secondary: T('mage', 'Riding the Gale', 5, 20, 'Ride a gust eleven paces down your aim, cutting through what you pass, while the air you leave behind bursts out to either side and hurls beasts away.',
+      a => { const p = a.pos, d = flat(a.dir); a.vfx('gust', { dir: a.dir, length: 14, width: 4 });
+        a.dash({ dir: a.dir, dist: 11, duration: 0.22, dmg: 18, kb: 6, els: [VW] });
+        for (const s of [-1, 1]) a.wave({ from: add(p, d, 5), dir: { x: -d.z * s, z: d.x * s, y: 0 }, arc: 120, speed: 20, range: 7, dmg: 12, kb: 10, style: 'dust', color: 0xd8f0e4, els: [VW] }); }),
+    ultimate: T('monster', 'Heaven-Scouring Tempest', 20, 50, 'A tornado of dust and torn grass rises at the target and follows your aim for 8s. It strips the roofs, lifts halls whole, drags beasts into it and flings everything it holds when it dies.',
+      a => a.great({ kind: 'spout', look: 'wind', pos: a.target, duration: 8, dmg: 14 })),
+  },
+  thunder: {
+    title: 'Thunder Tribulation Lord', motto: 'Heaven tests the cultivator with lightning. You answer in kind.',
+    primary: T('mage', 'Arc Bolt', 0.3, 0, 'A ball of lightning that leaps from beast to beast, stunning each for a breath and leaving it Charged.',
+      a => a.projectile({ dir: a.dir, style: 'ballLightning', color: 0xb8a8ff, speed: 40, dmg: 11, bounce: 2, stun: 0.12, range: 22, els: [VT] })),
+    secondary: T('guild', "Thunder God's Step", 5, 20, 'Become lightning for an instant: you strike ten paces down your aim, every beast along the path is shocked and stunned, and a bolt falls where you land.',
+      a => { const from = a.pos, d = flat(a.dir), to = add(from, d, 10);
+        a.vfx('lightning', { from: { x: from.x, z: from.z }, to: { x: to.x, y: 1, z: to.z } });
+        a.blink({ to, els: [VT], color: 0xc8b8ff });
+        for (let i = 1; i <= 5; i++) a.explode({ pos: add(from, d, i * 2), radius: 1.6, dmg: 14, stun: 0.6, style: 'quiet', els: [VT] });
+        a.explode({ pos: to, radius: 2.6, dmg: 22, stun: 0.5, style: 'thunder', els: [VT] }); }),
+    ultimate: T('rite', 'Nine Heavens Tribulation', 22, 55, 'Storm clouds mass over the target and the tribulation falls: eight bolts strike among the beasts one after another, and the ninth, the heaviest, comes down on the centre and leaves a crater.',
+      a => { const at = a.target; a.vfx('stormcloud', { pos: at, radius: 12, height: 24, duration: 4.6 });
+        for (let i = 0; i < 8; i++) a.after(0.9 + i * 0.32, api => { const e = api.nearestN(at, 10, 8)[i]; api.explode({ pos: e ? { x: e.pos.x, z: e.pos.z } : around(at, 8), radius: 3, dmg: 48, stun: 0.8, style: 'thunder', els: [VT], shake: 0.25 }); });
+        a.after(3.8, api => { api.explode({ pos: at, radius: 6, dmg: 170, stun: 1.5, style: 'thunder', big: true, els: [VT], shake: 0.6 }); api.flash(0xd8d0ff, 0.12); }); }),
+  },
+};
+const VARIANT_FORMS = {
+  'Icicle Lance': 'Piercing Ray', 'Moulded Ice Barricade': 'Moulding', 'Eternal Winter Descends': 'Super-Tier',
+  'Wind Blade': 'Wind Spirit', 'Riding the Gale': 'Whirlwind', 'Heaven-Scouring Tempest': 'Storm',
+  'Arc Bolt': 'Chain Lightning', "Thunder God's Step": 'Lightning Body', 'Nine Heavens Tribulation': 'Super-Tier',
+};
+for (const kit of Object.values(VARIANT_KITS)) for (const slot of ['primary', 'secondary', 'ultimate']) kit[slot].form = VARIANT_FORMS[kit[slot].name];
+export { VARIANT_KITS };
+
 // How each technique is held. Left click always gathers (tap for a quick shot, hold to grow it, let go to loose it);
 // Q always charges. Right click is read from what the technique does: dashes, shields and guardians go off at once,
 // fields on the ground are steered with the aim while the button is held, everything else gathers like left click.
@@ -486,7 +536,7 @@ export function channelOf(slot, def) {
 export function kitFor(els) {
   const roots = sortRoots(els), key = rootKey(roots);
   let kit;
-  if (roots.length === 1) kit = SINGLE[roots[0]];
+  if (roots.length === 1) kit = VARIANT_KITS[roots[0]] || SINGLE[roots[0]];
   else if (roots.length === 2) kit = DUAL_BY_KEY[key];
   else if (roots.length === 3) kit = tripleKit(roots);
   else if (roots.length === 4) kit = quadKit(roots);
