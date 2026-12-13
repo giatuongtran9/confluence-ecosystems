@@ -1,7 +1,7 @@
 // Combat: the primitives that kits call through `api`, hit resolution, element marks and the ten reactions.
 import * as THREE from 'three';
 import { ELEMENTS, reactionOf } from './elements.js';
-import { GEO, glowMat, solidMat, hdr, projectileMesh, strikeMesh, formationTexture, taijiTexture, softTexture, spiralTexture, groundDecal, spinTexture, KIND } from './vfx.js';
+import { GEO, glowMat, solidMat, hdr, projectileMesh, strikeMesh, formationTexture, taijiTexture, softTexture, spiralTexture, groundDecal, spinTexture, KIND, matterMat, dustOf } from './vfx.js';
 import { markDuration, ARENA_RADIUS } from './actors.js';
 
 const elColor = (els, fallback = 0xffffff) => (els && els.length ? ELEMENTS[els[0]].color : fallback);
@@ -9,6 +9,22 @@ const lerpHex = (a, b, k) => new THREE.Color(a).lerp(new THREE.Color(b), k).getH
 const v2 = (x, z) => ({ x, z });
 const norm = d => { const l = Math.hypot(d.x, d.z) || 1; return { x: d.x / l, z: d.z / l }; };
 const V3 = THREE.Vector3;
+const rnd = (a, b) => a + Math.random() * (b - a);
+const FLAME = () => (Math.random() < 0.4 ? 0xffb040 : Math.random() < 0.6 ? 0xff6a2b : 0xff4a18);
+// Things that fly as themselves (steel, stone, water, ice, wood, paper): they leave no trail of light behind them.
+const PHYSICAL = new Set(['sword', 'iceSword', 'shard', 'leaf', 'leafBlade', 'thorn', 'icicle', 'shuriken', 'giantShuriken', 'kunai', 'clayBird', 'waterShark', 'rock', 'windStar', 'windBlade', 'beastOrb', 'hound']);
+// A field laid on the ground is drawn as the ground it makes: scorched, soaked, churned to mud, mossy, frosted.
+// tex: the mark it leaves; color: what that mark darkens or pales the ground to; peak: how strongly.
+const GROUND = {
+  fire: { tex: 'scorch', color: 0x000000, peak: 0.55 }, lava: { tex: 'scorch', color: 0x000000, peak: 0.8, glow: 0xff5a1a }, steam: { tex: 'soft', color: 0x161210, peak: 0.3 },
+  rain: { tex: 'soft', color: 0x14110e, peak: 0.45 }, swamp: { tex: 'soft', color: 0x2a2014, peak: 0.8 }, mud: { tex: 'soft', color: 0x3a2a18, peak: 0.85 },
+  whirlpool: { tex: 'spiral', color: 0x1e3a48, peak: 0.6 }, leafStorm: { tex: 'spiral', color: 0x4a4a36, peak: 0.25 },
+  vines: { tex: 'soft', color: 0x18240c, peak: 0.6 }, grove: { tex: 'soft', color: 0x18240c, peak: 0.6 },
+  // A plain field of an element: what that element does to the ground.
+  metal: { tex: 'soft', color: 0x24221e, peak: 0.3 }, wood: { tex: 'soft', color: 0x18240c, peak: 0.5 }, water: { tex: 'soft', color: 0x14110e, peak: 0.45 },
+  earth: { tex: 'soft', color: 0x3a2c1e, peak: 0.65 }, ice: { tex: 'frost', color: 0xeef8ff, peak: 0.8 }, thunder: { tex: 'scorch', color: 0x000000, peak: 0.3 }, wind: { tex: 'soft', color: 0x000000, peak: 0 },
+};
+let ACID;
 
 export class Combat {
   constructor(game) {
@@ -225,7 +241,7 @@ export class Combat {
           if (Math.hypot(e.pos.x - rx, e.pos.z - rz) > e.radius + p.radius || p.y < e.pos.y - 0.4 || p.y > e.pos.y + e.height + 0.4) continue;
           p.hitSet.add(e);
           this.hit(e, { ...o, src: { x: rx - p.dir.x, z: rz - p.dir.z } });
-          this.pfx.burst({ x: rx, z: rz }, p.color, 8, 4, { y: p.y, size: 0.5, life: 0.35, abs: true });
+          this.puff(rx, p.y, rz, o.els, p.color, 1);
           if (o.explode) this.explode({ pos: v2(rx, rz), els: o.els, color: p.color, style: o.style === 'fireball' ? 'fire' : 'small', ...o.explode });
           o.onHit?.(this.api, v2(rx, rz), e);
           if (p.bounce > 0) {
@@ -238,7 +254,7 @@ export class Combat {
       }
       if (done) {
         o.onEnd?.(this.api, v2(p.x, p.z));
-        if (p.lob) { this.pfx.burst({ x: p.x, z: p.z }, p.color, 10, 4, { size: 0.6 }); this.W.blast(new V3(p.x, p.y + 0.3, p.z), 1.4, 2.5); }
+        if (p.lob) { this.puff(p.x, this.gy(p.x, p.z) + 0.4, p.z, o.els, p.color, 1.5); this.pfx.dust({ x: p.x, z: p.z }, 0.8, { count: 4, life: 0.8 }); this.W.blast(new V3(p.x, p.y + 0.3, p.z), 1.4, 2.5); }
         this.scene.remove(p.mesh); this.projectiles.splice(i, 1);
       }
     }
@@ -258,7 +274,10 @@ export class Combat {
       else if (s === 'lava') P.emit(x, p.y, z, r(), 0.5, r(), Math.random() < 0.6 ? 0xff7a2a : 0x553322, 0.7, 0.5, -1, 1);
       else if (s === 'chaos') { const c = p.o.colors ? ELEMENTS[p.o.colors[Math.floor(Math.random() * p.o.colors.length)]].color : 0xffffff; P.emit(x + r() * 0.6, p.y + r() * 0.6, z + r() * 0.6, r() * 2, r() * 2, r() * 2, c, 0.9, 0.5, 0, 2); }
       else if (s === 'rock') P.emit(x + r() * 0.4, p.y - 0.2, z + r() * 0.4, 0, 0, 0, 0x8a7050, 0.5, 0.3, -2);
-      else P.emit(x + r() * 0.15, p.y + r() * 0.15, z + r() * 0.15, 0, 0, 0, p.color, s === 'sword' ? 0.45 : 0.5, 0.25, 0, 0);
+      // Steel, stone, ice and wood leave only a faint wake of disturbed air; hot metal smokes; light leaves a fading tail.
+      else if (PHYSICAL.has(s)) { if (P.streaks && Math.random() < 0.15) P.streaks.emit(x, p.y, z, -p.dir.x * 3, 0, -p.dir.z * 3, 0xdfe6ea, 0.03, 0.12, 0, 0); }
+      else if (s === 'moltenSword') { if (Math.random() < 0.2) this.g.smoke.emit(x, p.y, z, 0, 0.6, 0, 0x4a423c, 0.3, 0.9, 0.6, 0.6, 1.5, 1); }
+      else if (Math.random() < 0.6) P.emit(x + r() * 0.1, p.y + r() * 0.1, z + r() * 0.1, 0, 0, 0, p.color, 0.3, 0.22, 0, 0, 0.05, KIND.glow);
     }
   }
   // A projectile meets the ground or a piece: it knocks pieces loose, marks the land and bursts if it explodes.
@@ -266,13 +285,16 @@ export class Combat {
     const o = p.o, at = new V3(p.x, p.y, p.z), els = o.els || [];
     this.W.blast(at, 0.9 + (o.size || 1) * 0.4 + (o.explode ? o.explode.radius * 0.5 : 0), 1.6 + (o.dmg || 0) * 0.14 * this.g.passive.potency + (o.kb || 0) * 0.3, { metal: els.includes('metal') });
     this.W.affect(p.x, p.z, o.explode ? o.explode.radius : 1.1, els);
-    this.pfx.burst({ x: p.x, z: p.z }, piece ? [p.color, 0xd8cbb0] : [p.color, 0x9a8a6a], 10, 4, { y: p.y, size: 0.55, life: 0.4, abs: true });
+    this.puff(p.x, p.y, p.z, els, p.color, 1.2);
+    if (piece && this.pfx.chunks) for (let i = 0; i < 6; i++) this.pfx.chunks.emit(p.x, p.y, p.z, rnd(-3, 3), rnd(1, 4), rnd(-3, 3), Math.random() < 0.5 ? 0xd8cbb0 : 0x8a7a64, 0.1, 0.8, -18, 0.3);
     if (p.y < this.gy(p.x, p.z) + 1.2) this.pfx.dust({ x: p.x, z: p.z }, 0.9 + (o.size || 1) * 0.3, { count: 5, life: 0.9, color: els.includes('water') ? 0xe2e9ee : 0x8f826c });
     if (o.explode) this.explode({ pos: v2(p.x, p.z), els, color: p.color, style: o.style === 'fireball' ? 'fire' : 'small', ...o.explode });
   }
   hostileShot(e, dmg) {
     const p = this.g.player.pos, y = e.pos.y + 0.8, d = new V3(p.x - e.pos.x, p.y + 1 - y, p.z - e.pos.z).normalize();
-    const mesh = new THREE.Mesh(GEO.sphere, glowMat(0x9dff5a, 2)); mesh.scale.setScalar(0.28);
+    // A glob of acid spat at you: wet, green and faintly lit from within, dripping as it flies.
+    ACID ??= new THREE.MeshStandardMaterial({ color: 0x8ab02a, roughness: 0.12, metalness: 0, emissive: 0x4a8a10, emissiveIntensity: 0.8 });
+    const mesh = new THREE.Mesh(GEO.sphere, ACID); mesh.scale.set(0.26, 0.24, 0.32);
     mesh.position.set(e.pos.x, y, e.pos.z); this.scene.add(mesh);
     this.hostile.push({ mesh, x: e.pos.x, y, z: e.pos.z, d, t: 0, dmg });
   }
@@ -281,7 +303,8 @@ export class Combat {
     for (let i = this.hostile.length - 1; i >= 0; i--) {
       const h = this.hostile[i]; h.t += dt; h.x += h.d.x * 11 * dt; h.y += h.d.y * 11 * dt; h.z += h.d.z * 11 * dt;
       h.mesh.position.set(h.x, h.y, h.z);
-      if (Math.random() < 0.5) this.pfx.emit(h.x, h.y, h.z, 0, 0, 0, 0x9dff5a, 0.4, 0.3);
+      if (Math.random() < 0.5) (this.pfx.chunks || this.pfx.streaks)?.emit(h.x, h.y - 0.1, h.z, 0, -1, 0, 0x6a8a20, 0.06, 0.5, -10, 0.2);
+      if (Math.random() < 0.15) this.g.smoke.emit(h.x, h.y, h.z, 0, 0.3, 0, 0x8a9a6a, 0.3, 0.8, 0.6, 0.2, 1.5);
       let gone = h.t > 2.5 || h.y < this.gy(h.x, h.z) || !!this.W.solidAt(h.x, h.y, h.z);
       if (!gone && Math.hypot(pl.pos.x - h.x, pl.pos.z - h.z) < pl.radius + 0.3 && h.y > pl.pos.y - 0.2 && h.y < pl.pos.y + 2) { this.g.hurtPlayer(h.dmg, null); gone = true; }
       if (gone) { this.scene.remove(h.mesh); this.hostile.splice(i, 1); }
@@ -316,7 +339,7 @@ export class Combat {
       P.dust(at, r * 0.8, { color: 0xe6eef4, life: 1.2 }); return; }
     // Wind: a burst of air, dust and grass flung out in a ring.
     if (s === 'gust') { P.dust(at, r, { color: 0x9a8c74, life: 0.9 }); for (let i = 0; i < 8; i++) { const a = i / 8 * 6.28; sfx?.smoke({ x: at.x, y: gyv + 0.3, z: at.z }, { x: Math.cos(a) * r * 3, y: 0.6, z: Math.sin(a) * r * 3 }, 0xa89a80, 1, 0.8, 1.6, 0.1, 2); }
-      P.burst(at, [0x5a7a2a, 0x8a9a3a, 0xc4f2dc], 20 + r * 6, r * 3, { up: 0.6, size: 0.5, life: 0.6 }); return; }
+      this.matter(at, gyv, r, ['wind'], col); return; }
     // Fire and frost light the ground round them and leave their mark on it.
     if (sfx && r >= 1) {
       if (s === 'fire' || s === 'lava' || s === 'eruption') { sfx.light(at, 0xff8a3a, Math.min(220, 30 + r * 20 + dmg * 0.8), r * 7, 0.45, 3); sfx.scar(at, r * 0.85, 'scorch', 12); }
@@ -326,14 +349,19 @@ export class Combat {
     }
     if (s === 'ray') { // a shaft of light straight down from the sky
       this.fx.pillar(at, col, 40, Math.max(0.14, r * 0.16), 0.3, 1.2); this.fx.groundFlash(at, col, r * 1.2, 0.3); this.fx.shockwave(at, col, r * 1.1, 0.3);
-      P.burst(at, [col, 0xffffff], 10 + r * 6, r * 2, { up: 1.2, size: 0.6, life: 0.4 });
+      // Where it strikes the ground glows white-hot and spits molten specks; it leaves the ground burnt.
+      if (P.streaks) for (let i = 0; i < 10 + r * 6; i++) { const a = Math.random() * 6.28, v = rnd(2, 4 + r * 2); P.streaks.emit(at.x, gyv + 0.2, at.z, Math.cos(a) * v, rnd(3, 7), Math.sin(a) * v, Math.random() < 0.5 ? 0xfff0d0 : 0xffc070, 0.09, rnd(0.4, 0.8), -14, 0.4); }
+      if (r >= 1) sfx?.scar(at, r * 0.6, 'scorch', 8);
       return;
     }
     if (s === 'chaos') {
       const cols = (o.colors || []).map(e => ELEMENTS[e].color);
-      cols.forEach((c, i) => this.fx.shockwave(at, c, r * (0.6 + i * 0.1), 0.5 + i * 0.08));
-      P.burst(at, cols.length ? cols : [0xffffff], 160, r * 2.2, { up: 0.8, size: 1.2, life: 1 });
-      this.fx.pillar(at, 0xffffff, 14, Math.min(1.6, r * 0.15), 0.6); this.fx.groundFlash(at, 0xffffff, r, 0.5);
+      // Every phase at once: one blast front, and the stuff of each phase flung out of it together.
+      this.fx.shockwave(at, 0xffffff, r * 1.1, 0.55);
+      this.matter(at, gyv, r, o.colors?.length ? o.colors : els, col);
+      P.burst(at, cols.length ? cols : [0xffffff], 24, r * 1.6, { up: 0.8, size: 0.6, life: 0.6 });
+      this.fx.pillar(at, 0xffffff, 14, Math.min(1.6, r * 0.15), 0.6, 1.6); this.fx.groundFlash(at, 0xffffff, r, 0.5);
+      if (r >= 1.6) P.dust(at, r * 0.8, { life: 1.3 });
       return;
     }
     // A soft ring of disturbed air and a brief glow, not a neon hoop: the dust and the light carry the blast.
@@ -366,17 +394,42 @@ export class Combat {
       P.burst(at, [o.color ?? 0xff6a2b, 0xffc040, 0x553322], 50, r * 2.5, { up: 2, size: 1.1, life: 0.9, grav: -16 });
       for (let i = 0; i < 6; i++) this.fx.spike({ x: at.x + Math.cos(i) * r * 0.5, z: at.z + Math.sin(i) * r * 0.5 }, 0x4a3020, 1.8, 0.5, 1.1);
     } else if (s === 'frost') {
-      P.burst(at, [0xbfe8ff, 0x4fb6ff, 0xffffff], 70, r * 2, { up: 0.6, size: 0.9, life: 0.8 });
+      this.matter(at, gyv, r, ['ice'], col);
       if (sfx) for (let i = 0; i < Math.min(7, 2 + Math.round(r)); i++) { const a = Math.random() * 6.28, d = Math.random() * r * 0.8; sfx.crystals({ x: at.x + Math.cos(a) * d, z: at.z + Math.sin(a) * d }, { n: 3 + Math.floor(Math.random() * 3), size: 1 + Math.random() * 1.4, spread: 0.4, life: 2.2, grow: 0.12 }); }
       else for (let i = 0; i < 14; i++) { const a = Math.random() * 6.28, d = Math.random() * r; this.fx.spike({ x: at.x + Math.cos(a) * d, z: at.z + Math.sin(a) * d }, 0xbfe8ff, 1 + Math.random() * 1.5, 0.3, 2.2, glowMat(0xbfe8ff, 1.2, 0.85)); }
-    } else if (s === 'steam') P.burst(at, [0x9aa8b0, 0x7a98b0], 28, r * 1.6, { up: 1.6, size: 1.1, life: 0.8, grav: 2, drag: 3 });
-    else if (s === 'mud') P.burst(at, [0x7a5a3a, 0x5a4028], 40, r * 2, { up: 1.2, size: 1, life: 0.7, grav: -12 });
-    else if (s === 'orevein') { P.burst(at, [0xf3e2a6, 0xd8a157], 24, 5, { up: 1 }); for (let i = 0; i < 7; i++) this.fx.spike(at, 0xd8c38a, 1.4 + Math.random(), 0.22, 1, glowMat(0xf3e2a6, 1.4)); }
+    } else if (s === 'steam') { for (let i = 0; i < 6 + r * 2; i++) { const a = Math.random() * 6.28, v = rnd(0.5, 1.5) * r; this.g.smoke.emit(at.x, gyv + 0.5, at.z, Math.cos(a) * v, rnd(2, 4), Math.sin(a) * v, 0xeef2f4, 0.8 + r * 0.25, rnd(1.4, 2.2), 1.8 + r * 0.3, 0.7, 1.4); } }
+    else if (s === 'mud') { const Ch = P.chunks || P.streaks; for (let i = 0; i < 16 + r * 8; i++) { const a = Math.random() * 6.28, v = rnd(1, 3) * r; Ch.emit(at.x, gyv + 0.3, at.z, Math.cos(a) * v, rnd(3, 7), Math.sin(a) * v, Math.random() < 0.5 ? 0x3a2a18 : 0x55402a, rnd(0.12, 0.22), rnd(0.6, 1), -18, 0.3); }
+      P.dust(at, r * 0.7, { color: 0x5a4a38, life: 1.2 }); }
+    else if (s === 'orevein') { this.matter(at, gyv, 1.5, ['metal'], col); for (let i = 0; i < 7; i++) this.fx.spike(at, 0xd8c38a, 1.4 + Math.random(), 0.22, 1, matterMat(0xd8b860, 0.35, 0.9)); }
     else this.matter(at, gyv, r, o.colors || els, col);
   }
   // What a blast is made of, thrown about as the stuff itself rather than as coloured light: sparks off metal,
   // splinters and torn leaves off wood, a crown of water and its spray, clods of earth, flames, splinters of ice,
   // torn grass on the wind, sparks of lightning. Unknown or unlisted phases fall back to a small coloured burst.
+  // A small spatter of what a technique is made of where it touches something: sparks off steel, a splash, a lick of
+  // flame and smoke, grit and dust, splinters and a leaf, glints of ice, a breath of dust, a crackle of lightning.
+  puff(x, y, z, els, col, k = 1) {
+    const P = this.pfx, St = P.streaks, Ch = P.chunks || St, S = this.g.smoke, n = m => Math.max(1, Math.round(m * k));
+    const out = sp => { const a = Math.random() * 6.28, e = rnd(-0.3, 1.1); return [Math.cos(a) * Math.cos(e) * sp, Math.sin(e) * sp + 1, Math.sin(a) * Math.cos(e) * sp]; };
+    const el = (els || []).find(e => ELEMENTS[e]);
+    if (!St || !el) { P.burst({ x, z }, col, n(6), 3, { y, abs: true, size: 0.35, life: 0.3 }); return; }
+    switch (el) {
+      case 'metal': for (let i = n(8); i--;) St.emit(x, y, z, ...out(rnd(4, 9)), Math.random() < 0.5 ? 0xffd9a0 : 0xffffff, 0.1, rnd(0.2, 0.45), -14, 0.4); break;
+      case 'water': for (let i = n(10); i--;) St.emit(x, y, z, ...out(rnd(2, 5)), Math.random() < 0.6 ? 0xeaf6ff : 0x9fcde8, 0.1, rnd(0.4, 0.7), -14, 0.3);
+        if (k >= 0.8) S?.emit(x, y, z, 0, 0.5, 0, 0xf2f6f8, 0.3 + k * 0.3, 0.8, 1.2, -0.2, 2); break;
+      case 'fire': for (let i = n(4); i--;) P.emit(x, y, z, ...out(rnd(1, 2.5)), FLAME(), 0.2 + k * 0.2, rnd(0.25, 0.45), 1.5, 2, 0.5, KIND.flame);
+        if (k >= 0.8) S?.emit(x, y + 0.3, z, 0, 1, 0, 0x3a3432, 0.4 + k * 0.2, 1.2, 0.8, 0.6, 1.5, 1); break;
+      case 'earth': for (let i = n(7); i--;) Ch.emit(x, y, z, ...out(rnd(2, 5)), Math.random() < 0.5 ? 0x3a2c20 : 0x55452f, 0.12, rnd(0.5, 0.9), -18, 0.3);
+        if (k >= 0.8) S?.emit(x, y, z, rnd(-0.5, 0.5), 0.6, rnd(-0.5, 0.5), 0x8a7c66, 0.4 + k * 0.3, 1.2, 1, 0.1, 2); break;
+      case 'wood': for (let i = n(5); i--;) Ch.emit(x, y, z, ...out(rnd(2, 4)), Math.random() < 0.6 ? 0x6a5034 : 0x9a8060, 0.1, rnd(0.5, 0.9), -14, 0.6);
+        for (let i = n(2); i--;) Ch.emit(x, y, z, ...out(rnd(1, 3)), Math.random() < 0.5 ? 0x3e6a26 : 0x5a8a30, 0.16, rnd(1, 1.6), -2.5, 2.5); break;
+      case 'ice': for (let i = n(7); i--;) St.emit(x, y, z, ...out(rnd(3, 6)), Math.random() < 0.5 ? 0xe8f6ff : 0xa8d8f0, 0.1, rnd(0.3, 0.6), -16, 0.3);
+        if (k >= 0.8) S?.emit(x, y, z, 0, 0.2, 0, 0xe6eef4, 0.4 + k * 0.3, 1.2, 1.4, -0.1, 2); break;
+      case 'wind': if (S) for (let i = n(3); i--;) { const a = Math.random() * 6.28; S.emit(x, y, z, Math.cos(a) * 3, 0.4, Math.sin(a) * 3, 0xa89a80, 0.4 + k * 0.3, 0.8, 1.2, 0, 2); } break;
+      case 'thunder': for (let i = n(8); i--;) St.emit(x, y, z, ...out(rnd(5, 10)), Math.random() < 0.5 ? 0xd8d0ff : 0xffffff, 0.08, rnd(0.1, 0.3), -6, 0.6); break;
+      default: P.burst({ x, z }, col, n(6), 3, { y, abs: true, size: 0.35, life: 0.3 });
+    }
+  }
   matter(at, gy, r, els, col) {
     const P = this.pfx, St = P.streaks, Ch = P.chunks || P.streaks, S = this.g.smoke, n = k => Math.round(k * (0.6 + r * 0.5)), rnd = (a, b) => a + Math.random() * (b - a);
     const out = (sp, up) => { const a = Math.random() * 6.28, v = sp * rnd(0.35, 1); return [Math.cos(a) * v, up * rnd(0.4, 1), Math.sin(a) * v]; };
@@ -437,18 +490,25 @@ export class Combat {
     const pos = { ...(o.pos || this.api.target) }, col = o.color ?? elColor(o.els);
     const z = { o, pos, t: 0, tickT: o.delay ? -o.delay : 0, n: 0, extra: [] };
     // Formations draw a circle of glyphs; elemental ground effects a soft disc; vortices a spiral.
-    const formation = ['array', 'grove', 'vines'].includes(o.style), spiral = ['whirlpool', 'leafStorm'].includes(o.style);
-    const tex = o.style === 'taiji' ? taijiTexture(ELEMENTS.fire.css, ELEMENTS.water.css) : formation ? formationTexture(o.sides || 0) : spiral ? spiralTexture() : softTexture();
-    z.tint = o.style === 'taiji' ? new THREE.Color(0.55, 0.55, 0.55) : hdr(col, formation ? 1.1 : spiral ? 1 : 0.55);
-    z.peak = formation ? 0.6 : spiral ? 0.7 : o.style === 'taiji' ? 0.7 : 0.8;
+    // A formation is a circle of glyphs written in light; every other field is drawn as what it does to the ground.
+    const formation = o.style === 'array', taiji = o.style === 'taiji';
+    const look = formation || taiji ? null : GROUND[o.style] || GROUND[(o.cycle || o.els || [])[0]] || { tex: 'soft', color: 0x24221e, peak: 0.3 };
+    const sfx = this.g.schoolfx, tex = taiji ? taijiTexture(ELEMENTS.fire.css, ELEMENTS.water.css) : formation ? formationTexture(o.sides || 0)
+      : look.tex === 'spiral' ? spiralTexture() : look.tex !== 'soft' && sfx ? sfx.groundTex(look.tex) : softTexture();
+    z.tint = taiji ? new THREE.Color(0.55, 0.55, 0.55) : formation ? hdr(col, 0.8) : new THREE.Color(look.color);
+    z.peak = formation ? 0.5 : taiji ? 0.7 : look.peak; z.formation = formation;
     const map = spinTexture(tex); map.userData.own = true;
-    const mat = new THREE.MeshBasicMaterial({ map, color: z.tint, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 });
-    z.mesh = groundDecal(mat, o.radius, this.gy, pos.x, pos.z);
+    const mat = new THREE.MeshBasicMaterial({ map, color: z.tint, transparent: true, depthWrite: false, blending: look ? THREE.NormalBlending : THREE.AdditiveBlending, opacity: 0, polygonOffset: true, polygonOffsetFactor: -2 });
+    z.mesh = groundDecal(mat, o.radius, this.gy, pos.x, pos.z); z.ownMat = [mat];
+    // Molten ground glows through its crust; a burning field lights everything round it.
+    if (look?.glow) { const gm = new THREE.MeshBasicMaterial({ map: softTexture(), color: hdr(look.glow, 0.9), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 });
+      z.glow = new THREE.Mesh(z.mesh.geometry, gm); z.glow.position.y = 0.02; z.glow.renderOrder = 3; z.mesh.add(z.glow); z.ownMat.push(gm); }
+    if (!o.hidden && (o.style === 'fire' || o.style === 'lava' || (!o.style && (o.els || [])[0] === 'fire'))) sfx?.follow(z.mesh, 0xff7a30, 8 + o.radius * 3, o.radius * 3 + 4);
     // A hidden field still strikes, but draws nothing of its own: the spell that laid it brings its own look.
-    z.ownMat = mat; this.scene.add(z.mesh); if (o.hidden) z.mesh.visible = false;
+    this.scene.add(z.mesh); if (o.hidden || z.peak <= 0) z.mesh.visible = false;
     // Array pillars, one per phase.
     if (o.style === 'array' && o.cycle) o.cycle.forEach((el, i) => {
-      const a = i / o.cycle.length * Math.PI * 2 - Math.PI / 2, m = new THREE.Mesh(GEO.cyl, solidMat(0x2a2a30, ELEMENTS[el].color, 0.9));
+      const a = i / o.cycle.length * Math.PI * 2 - Math.PI / 2, m = new THREE.Mesh(GEO.cyl, solidMat(0x8a847a, ELEMENTS[el].color, 0.025)); // standing stones, a breath of their phase in them
       const px = pos.x + Math.cos(a) * o.radius * 0.86, pz = pos.z + Math.sin(a) * o.radius * 0.86;
       m.scale.set(0.3, 2.4, 0.3); m.position.set(px, 1.2 + this.gy(px, pz), pz); m.castShadow = true; m.userData.base = this.gy(px, pz); m.userData.off = { x: px - pos.x, z: pz - pos.z };
       this.scene.add(m); z.extra.push(m);
@@ -472,6 +532,7 @@ export class Combat {
       const fade = Math.min(1, z.t * 5, (o.duration - z.t) * 3);
       z.mesh.material.map.rotation += dt * (o.style === 'whirlpool' || o.style === 'taiji' ? 3 : o.style === 'leafStorm' ? 4 : 0.5);
       z.mesh.material.opacity = Math.max(0, fade) * z.peak;
+      if (z.glow) z.glow.material.opacity = Math.max(0, fade) * (0.3 + 0.08 * Math.sin(z.t * 3));
       if (z.extra.length) z.extra.forEach(m => { m.position.y = m.userData.base + 1.2 * Math.max(0, Math.min(1, fade)); });
       this.zoneParticles(z, dt);
       // Continuous effects.
@@ -492,28 +553,46 @@ export class Combat {
         for (const e of this.enemiesIn(z.pos, R)) this.hit(e, { dmg: o.dmg, els, root: o.root, react: o.react, src: z.pos });
         this.W.affect(z.pos.x, z.pos.z, R * 0.85, els);
         if (o.dmg) this.W.blast(new V3(z.pos.x, this.gy(z.pos.x, z.pos.z) + 1, z.pos.z), R, 0.8 + o.dmg * 0.15, { metal: els.includes('metal') });
-        if (o.cycle || o.alternate) { const c = ELEMENTS[els[0]].color; this.fx.shockwave(z.pos, c, R, 0.35); if (o.style !== 'taiji') z.mesh.material.color.copy(hdr(c, 1.1)); }
+        if (o.cycle || o.alternate) { const c = ELEMENTS[els[0]].color; this.fx.shockwave(z.pos, c, R, 0.35); if (z.formation) z.mesh.material.color.copy(hdr(c, 0.8)); }
       }
       if (z.t >= o.duration) { o.onEnd?.(this.api, z.pos); this.dropMesh(z); this.zones.splice(i, 1); }
     }
   }
+  // What a field throws up as it lasts, made of its own stuff: rain falling in streaks and splashing, flames and smoke
+  // over burning ground, mud bubbling, spray whirled round, leaves torn about, steam rising, frost mist creeping.
   zoneParticles(z, dt) {
-    const o = z.o, R = o.radius, s = o.style, col = o.color ?? elColor(o.els), gy = this.gy, pf = this.pfx;
-    const P = { emit: (x, y, zz, ...rest) => pf.emit(x, y + gy(x, zz), zz, ...rest) }, p = z.pos;
-    const n = Math.ceil(dt * R * R * (s === 'rain' ? 9 : s === 'leafStorm' ? 10 : 3));
+    const o = z.o, R = o.radius, P = this.pfx, St = P.streaks, Ch = P.chunks || St, S = this.g.smoke, p = z.pos;
+    const s = o.style && o.style !== 'array' ? o.style : (o.cycle ? o.cycle[(z.n + 1) % o.cycle.length] : (o.els || [])[0]) || 'none';
+    const rate = { rain: 9, leafStorm: 8, fire: 2.2, lava: 2, steam: 0.8, swamp: 1, mud: 1, whirlpool: 3, vines: 0.8, grove: 0.8, taiji: 3 }[s] ?? 1.2;
+    z.acc = (z.acc || 0) + dt * R * R * rate; const n = Math.floor(z.acc); z.acc -= n;
     for (let k = 0; k < n; k++) {
-      const a = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * R, x = p.x + Math.cos(a) * d, zz = p.z + Math.sin(a) * d;
+      const a = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * R, x = p.x + Math.cos(a) * d, zz = p.z + Math.sin(a) * d, g0 = this.gy(x, zz);
+      const tx = -Math.sin(a), tz = Math.cos(a);
       switch (s) {
-        case 'rain': P.emit(x, 7, zz, 0, -22, 0, 0x9fd8ff, 0.35, 0.3); break;
-        case 'fire': P.emit(x, 0.2, zz, 0, 2 + Math.random() * 2, 0, Math.random() < 0.5 ? 0xff6a2b : 0xffb040, 0.8, 0.5, 0, 1); break;
-        case 'lava': P.emit(x, 0.1, zz, 0, 1 + Math.random(), 0, Math.random() < 0.7 ? 0xff5a1a : 0xffc040, 0.6, 0.5, -2); break;
-        case 'swamp': case 'mud': P.emit(x, 0.1, zz, 0, 0.6, 0, 0x6a5030, 0.9, 0.8); break;
-        case 'whirlpool': { const ta = a + 1.4; P.emit(x, 0.3, zz, Math.cos(ta) * 6 - Math.cos(a) * d, 0.3, Math.sin(ta) * 6 - Math.sin(a) * d, 0x4fb6ff, 0.6, 0.5, 0, 0.5); break; }
-        case 'leafStorm': { const ta = a + 1.5, h = Math.random() * 3; P.emit(x, h, zz, Math.cos(ta) * 9, 0.5, Math.sin(ta) * 9, Math.random() < 0.6 ? 0x58e27a : 0xf3e2a6, 0.45, 0.3, 0, 0.5); break; }
-        case 'steam': P.emit(x, 0.3, zz, 0, 2, 0, 0x8a98a0, 0.9, 0.7, 1, 1); break;
-        case 'vines': case 'grove': P.emit(x, 0.1, zz, 0, 1.2, 0, 0x58e27a, 0.5, 0.6); break;
-        case 'taiji': P.emit(x, 0.2, zz, 0, 1.5, 0, Math.random() < 0.5 ? 0xff6a2b : 0x4fb6ff, 0.6, 0.5); break;
-        default: P.emit(x, 0.15, zz, 0, 1.4, 0, (o.cycle ? ELEMENTS[o.cycle[(z.n + 1) % o.cycle.length]].color : col), 0.5, 0.6);
+        case 'rain': if (St) { St.emit(x + 0.2, g0 + 9, zz, -0.6, -26, 0, 0xcfe0ea, 0.035, 0.34, 0, 0); if (Math.random() < 0.5) St.emit(x, g0 + 0.05, zz, rnd(-1, 1), rnd(1.5, 3), rnd(-1, 1), 0xeaf4fa, 0.04, 0.22, -14, 0); }
+          if (Math.random() < 0.02) S?.emit(x, g0 + 0.3, zz, 0, 0.1, 0, 0xdfe6ea, 1.2, 2.5, 1.2, 0, 1); break;
+        case 'fire': case 'lava':
+          P.emit(x, g0 + 0.1, zz, rnd(-0.3, 0.3), rnd(1.2, 2.6), rnd(-0.3, 0.3), FLAME(), s === 'lava' ? rnd(0.3, 0.6) : rnd(0.5, 0.9), rnd(0.4, 0.7), 1, 1.5, 0.2, KIND.flame);
+          if (Math.random() < 0.12) S?.emit(x, g0 + 1, zz, 0, rnd(1, 2), 0, Math.random() < 0.5 ? 0x2e2a28 : 0x4a423c, 0.8, 2.2, 1.2, 0.8, 1.2, 1);
+          if (Math.random() < 0.1 && St) St.emit(x, g0 + 0.4, zz, rnd(-1, 1), rnd(2, 4), rnd(-1, 1), 0xff9a40, 0.06, rnd(1, 2), -1, 1.4);
+          if (s === 'lava' && Math.random() < 0.15) Ch.emit(x, g0 + 0.05, zz, rnd(-1, 1), rnd(2, 4), rnd(-1, 1), Math.random() < 0.5 ? 0xff6a1a : 0x2a1a12, 0.1, 0.5, -16, 0.2); break;
+        case 'swamp': case 'mud': Ch.emit(x, g0 + 0.05, zz, rnd(-0.6, 0.6), rnd(1.5, 3), rnd(-0.6, 0.6), Math.random() < 0.5 ? 0x3a2a18 : 0x4a3824, 0.1, 0.5, -14, 0.2);
+          if (Math.random() < 0.12) S?.emit(x, g0 + 0.2, zz, 0, 0.4, 0, 0x7a7a5c, 0.7, 2, 1, 0.2, 1.5); break;
+        case 'whirlpool': St?.emit(x, g0 + 0.25, zz, tx * 6 - Math.cos(a) * d, rnd(0.5, 2), tz * 6 - Math.sin(a) * d, Math.random() < 0.6 ? 0xeaf6ff : 0x9fcde8, 0.06, 0.4, -8, 0.5);
+          if (Math.random() < 0.15) S?.emit(x, g0 + 0.3, zz, tx * 3, 0.3, tz * 3, 0xe8eef2, 0.8, 1.2, 1.4, 0, 1.5); break;
+        case 'leafStorm': Ch.emit(x, g0 + rnd(0.2, 3), zz, tx * 9, 0.5, tz * 9, Math.random() < 0.6 ? 0x3e6a26 : 0x8a7a40, 0.16, 0.5, -1, 0.5);
+          if (Math.random() < 0.1) S?.emit(x, g0 + 0.3, zz, tx * 4, 0.4, tz * 4, 0x9a8c74, 0.8, 1, 1.4, 0, 1.5); break;
+        case 'steam': S?.emit(x, g0 + 0.2, zz, rnd(-0.2, 0.2), rnd(1, 2), rnd(-0.2, 0.2), 0xe8ecee, rnd(0.6, 1), rnd(1.4, 2), 1.6, 0.6, 1.2); break;
+        case 'vines': case 'grove': case 'wood': Ch.emit(x, g0 + rnd(1.5, 3), zz, rnd(-0.5, 0.5), 0, rnd(-0.5, 0.5), Math.random() < 0.6 ? 0x3e6a26 : 0x6a8a30, 0.14, 1.6, -1.5, 2.5);
+          if (Math.random() < 0.5) P.emit(x, g0 + rnd(0.2, 1.5), zz, rnd(-0.2, 0.2), 0.3, rnd(-0.2, 0.2), 0xf3e2a6, 0.07, 1.4, 0, 0.5, 0, KIND.glow); break;
+        case 'taiji': P.emit(x, g0 + 0.2, zz, 0, 1.5, 0, Math.random() < 0.5 ? 0xff6a2b : 0x4fb6ff, 0.6, 0.5); break;
+        case 'water': St?.emit(x, g0 + 0.1, zz, rnd(-0.5, 0.5), rnd(1.5, 3), rnd(-0.5, 0.5), 0xeaf6ff, 0.05, 0.4, -12, 0.2); if (Math.random() < 0.1) S?.emit(x, g0 + 0.3, zz, 0, 0.2, 0, 0xe8eef2, 0.8, 1.6, 1.2, 0, 1.5); break;
+        case 'earth': Ch.emit(x, g0 + 0.05, zz, rnd(-0.8, 0.8), rnd(1, 2.5), rnd(-0.8, 0.8), Math.random() < 0.5 ? 0x3a2c20 : 0x55452f, 0.09, 0.4, -16, 0.2); if (Math.random() < 0.12) S?.emit(x, g0 + 0.2, zz, 0, 0.5, 0, 0x8a7c66, 0.8, 1.4, 1.2, 0.1, 1.8); break;
+        case 'metal': if (St && Math.random() < 0.5) St.emit(x, g0 + rnd(0.1, 1.2), zz, rnd(-2, 2), rnd(0, 2), rnd(-2, 2), Math.random() < 0.5 ? 0xffffff : 0xffe0b0, 0.05, 0.15, -6, 0.5); break;
+        case 'ice': S?.emit(x, g0 + 0.15, zz, rnd(-0.3, 0.3), 0.05, rnd(-0.3, 0.3), 0xe6eef4, rnd(0.6, 1), 1.8, 1.2, -0.15, 1.5); if (St && Math.random() < 0.3) St.emit(x, g0 + 0.3, zz, 0, 0.4, 0, 0xffffff, 0.04, 0.2, 0, 0); break;
+        case 'wind': S?.emit(x, g0 + 0.2, zz, tx * 5, 0.3, tz * 5, 0xa89a80, 0.7, 0.9, 1.2, 0, 1.5); break;
+        case 'thunder': if (St) St.emit(x, g0 + 0.2, zz, rnd(-6, 6), rnd(1, 4), rnd(-6, 6), Math.random() < 0.5 ? 0xd8d0ff : 0xffffff, 0.05, 0.12, -4, 0.6); break;
+        default: P.emit(x, g0 + 0.15, zz, 0, 1.4, 0, o.color ?? elColor(o.els), 0.35, 0.6);
       }
     }
   }
@@ -524,7 +603,8 @@ export class Combat {
     const col = o.color ?? elColor(o.els), phi = Math.atan2(dir.z, dir.x);
     const geo = arc >= Math.PI * 2 - 1e-3 ? new THREE.RingGeometry(0.86, 1, 96) : new THREE.RingGeometry(0.8, 1, 48, 1, -phi - arc / 2, arc);
     geo.rotateX(-Math.PI / 2);
-    const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: hdr(col, 2), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+    // The front shows as the lifted band of dust (or spray) it drives before it, not as a ring of light.
+    const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: o.style === 'wave' || (o.els || [])[0] === 'water' ? 0xe8f0f4 : dustOf(col, 0.25), transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 }));
     mesh.position.set(from.x, this.gy(from.x, from.z) + 0.3, from.z); this.scene.add(mesh);
     if (o.shake) this.g.shake(o.shake);
     this.waves.push({ o, from, dir, arc, phi, col, mesh, r: 0.5, hitSet: new Set(), spikeAcc: 0, ownGeo: geo, ownMat: mesh.material });
@@ -534,7 +614,7 @@ export class Combat {
       const w = this.waves[i], o = w.o;
       w.r += (o.speed || 14) * dt;
       const full = w.arc >= Math.PI * 2 - 1e-3, width = o.width || 1.3;
-      w.mesh.scale.set(w.r, 1, w.r); w.mesh.material.opacity = Math.max(0, 1 - w.r / o.range) * 0.9 + 0.1;
+      w.mesh.scale.set(w.r, 1, w.r); w.mesh.material.opacity = Math.max(0, 1 - w.r / o.range) * 0.22;
       for (const e of this.g.enemies) {
         if (!e.alive || w.hitSet.has(e)) continue;
         const dx = e.pos.x - w.from.x, dz = e.pos.z - w.from.z, d = Math.hypot(dx, dz);
@@ -542,12 +622,24 @@ export class Combat {
         if (!full) { let da = Math.atan2(dz, dx) - w.phi; da = Math.atan2(Math.sin(da), Math.cos(da)); if (Math.abs(da) > w.arc / 2 + 0.15) continue; }
         w.hitSet.add(e); this.hit(e, { ...o, src: w.from });
       }
-      // Front particles / spikes.
-      const n = Math.ceil(w.r * (full ? 2.2 : 1.2) * w.arc / Math.PI);
+      // The front is made of its own stuff: a wall of water throwing spray, a slop of mud, dust and grit, a line of
+      // flame, ice splinters and frost mist, sparks, torn leaves.
+      const kind = o.style === 'wave' ? 'water' : o.style === 'mud' ? 'mud' : o.style === 'dust' || o.style === 'spikes' ? 'earth' : (o.els || [])[0] || 'earth';
+      const n = Math.ceil(w.r * (full ? 1.6 : 1) * w.arc / Math.PI), P = this.pfx, St = P.streaks, Ch = P.chunks || St, S = this.g.smoke;
       for (let k = 0; k < n; k++) {
-        const a = (full ? Math.random() * Math.PI * 2 : w.phi + (Math.random() - 0.5) * w.arc), x = w.from.x + Math.cos(a) * w.r, z = w.from.z + Math.sin(a) * w.r;
-        const c = o.style === 'wave' ? (Math.random() < 0.4 ? 0xffffff : w.col) : o.style === 'mud' ? 0x7a5a3a : o.style === 'dust' || o.style === 'spikes' ? 0xc8a070 : w.col;
-        this.pfx.emit(x, this.gy(x, z) + 0.3 + Math.random() * (o.style === 'mud' || o.style === 'wave' ? 1.6 : 0.6), z, Math.cos(a) * 3, 1.5, Math.sin(a) * 3, c, o.style === 'mud' ? 1.1 : 0.7, 0.4, -4, 1);
+        const a = (full ? Math.random() * Math.PI * 2 : w.phi + (Math.random() - 0.5) * w.arc), ca = Math.cos(a), sa = Math.sin(a), x = w.from.x + ca * w.r, z = w.from.z + sa * w.r, g0 = this.gy(x, z);
+        const smoke = (c, sz, life) => { if (S && Math.random() < 0.3 && this.fx.take(1)) S.emit(x, g0 + 0.3, z, ca * 3, 0.8, sa * 3, c, sz, life, 1.6, 0.1, 2); };
+        switch (kind) {
+          case 'water': St?.emit(x, g0 + 0.2, z, ca * rnd(2, 5), rnd(3, 7), sa * rnd(2, 5), Math.random() < 0.6 ? 0xeaf6ff : 0x9fcde8, 0.1, rnd(0.5, 0.9), -14, 0.2); smoke(0xf0f4f6, 1, 1); break;
+          case 'mud': Ch.emit(x, g0 + 0.3, z, ca * rnd(2, 4), rnd(3, 6), sa * rnd(2, 4), Math.random() < 0.5 ? 0x3a2a18 : 0x55402a, 0.16, 0.7, -16, 0.3); smoke(0x5a4a38, 0.9, 1); break;
+          case 'fire': P.emit(x, g0 + 0.2, z, ca * 2, rnd(1.5, 3), sa * 2, FLAME(), rnd(0.5, 0.8), rnd(0.35, 0.5), 1, 1.5, 0.3, KIND.flame); smoke(0x3a3432, 0.9, 1.6); break;
+          case 'ice': St?.emit(x, g0 + 0.3, z, ca * rnd(2, 5), rnd(2, 5), sa * rnd(2, 5), Math.random() < 0.5 ? 0xe8f6ff : 0xa8d8f0, 0.1, rnd(0.4, 0.7), -16, 0.3); smoke(0xe6eef4, 1, 1.4); break;
+          case 'metal': St?.emit(x, g0 + 0.4, z, ca * rnd(4, 8), rnd(2, 5), sa * rnd(4, 8), Math.random() < 0.5 ? 0xffd9a0 : 0xffffff, 0.08, rnd(0.2, 0.4), -14, 0.4); smoke(0x9a8c74, 0.9, 1); break;
+          case 'wood': Ch.emit(x, g0 + 0.5, z, ca * rnd(2, 4), rnd(1, 3), sa * rnd(2, 4), Math.random() < 0.6 ? 0x3e6a26 : 0x6a5034, 0.16, rnd(0.8, 1.4), -3, 2); smoke(0x9a8c74, 0.8, 1); break;
+          case 'thunder': St?.emit(x, g0 + 0.3, z, ca * rnd(5, 9), rnd(1, 4), sa * rnd(5, 9), Math.random() < 0.5 ? 0xd8d0ff : 0xffffff, 0.06, rnd(0.1, 0.25), -6, 0.6); smoke(0x8a8478, 0.8, 0.8); break;
+          case 'wind': Ch.emit(x, g0 + 0.3, z, ca * rnd(5, 8), rnd(0.5, 2), sa * rnd(5, 8), Math.random() < 0.5 ? 0x4a6a2a : 0x7a6e56, 0.14, rnd(0.4, 0.7), -3, 1.5); smoke(0xa89a80, 0.9, 0.9); break;
+          default: Ch.emit(x, g0 + 0.2, z, ca * rnd(2, 4), rnd(2, 5), sa * rnd(2, 4), Math.random() < 0.5 ? 0x3a2c20 : 0x6a5a44, 0.12, rnd(0.5, 0.8), -18, 0.3); smoke(0x9a8c74, 1, 1.2);
+        }
       }
       // The front breaks what it passes through and marks the ground.
       w.breakAcc = (w.breakAcc || 0) + dt;
@@ -572,7 +664,7 @@ export class Combat {
   strike(o) {
     const pos = { ...(o.pos || this.api.target) }, col = o.color ?? elColor(o.els), style = o.style || 'orbFall';
     const map = spinTexture(formationTexture(0)); map.userData.own = true;
-    const tele = groundDecal(new THREE.MeshBasicMaterial({ map, color: hdr(col, 1.4), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 }), o.radius, this.gy, pos.x, pos.z);
+    const tele = groundDecal(new THREE.MeshBasicMaterial({ map, color: hdr(col, 0.9), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 }), o.radius, this.gy, pos.x, pos.z);
     this.scene.add(tele);
     const mesh = strikeMesh(style, col); this.scene.add(mesh);
     const big = style === 'meteor' || style === 'iceSword' || style === 'sword';
@@ -618,10 +710,10 @@ export class Combat {
     for (let i = 0; i < o.count; i++) this.timers.push({ t: i * o.interval, fn: () => {
       const at = { x: from.x + dir.x * (1.4 + step * i), z: from.z + dir.z * (1.4 + step * i) };
       this.explode({ ...o, pos: at, radius: o.radius, style: 'quiet' });
-      if (o.style === 'crystal' && this.g.schoolfx) { this.g.schoolfx.crystals(at, { n: 5, size: 2 + Math.random(), spread: 0.6, life: o.life || 3, grow: 0.12 }); this.g.schoolfx.scar(at, 1.4, 'frost', 8); this.pfx.burst(at, [0xffffff, 0xbfe8ff], 8, 3, { up: 1 }); return; }
-      const mat = solidMat(look[0], look[1], 0.5);
+      if (o.style === 'crystal' && this.g.schoolfx) { this.g.schoolfx.crystals(at, { n: 5, size: 2 + Math.random(), spread: 0.6, life: o.life || 3, grow: 0.12 }); this.g.schoolfx.scar(at, 1.4, 'frost', 8); this.matter(at, this.gy(at.x, at.z), 0.8, ['ice'], 0xbfe8ff); return; }
+      const mat = matterMat(look[0], 0.8);
       for (let k = 0; k < 3; k++) this.fx.spike(at, look[0], o.style === 'bamboo' ? 2.4 : 1.6 + Math.random() * 0.6, o.style === 'bamboo' ? 0.16 : 0.28, 0.9, mat, o.style === 'bamboo' ? GEO.cyl : GEO.cone);
-      this.pfx.burst(at, look[1], 8, 3, { up: 1 });
+      this.matter(at, this.gy(at.x, at.z), 0.8, [{ vine: 'wood', bamboo: 'wood', ironSpike: 'metal', spike: 'earth' }[o.style] || (o.els || [])[0] || 'earth'], look[1]);
     } });
   }
 
@@ -638,7 +730,11 @@ export class Combat {
     pl.vel?.set?.(0, 0, 0);
     for (const e of this.enemiesIn(pl.pos, 1.3)) if (!d.hitSet.has(e)) { d.hitSet.add(e); this.hit(e, { ...d.o, kb: 4, src: pl.pos }); }
     this.W.blast(new V3(pl.pos.x, pl.pos.y + 1, pl.pos.z), 1.4, 4.5);
-    for (let k = 0; k < 6; k++) this.pfx.emit(pl.pos.x + (Math.random() - 0.5), pl.pos.y + 0.4 + Math.random() * 1.6, pl.pos.z + (Math.random() - 0.5), 0, 1, 0, Math.random() < 0.5 ? 0xff6a2b : 0xffd070, 1, 0.45, 0, 1);
+    // Dust torn up from under the feet, the air streaming past, and a little of the technique's own stuff shed behind.
+    const g0 = this.gy(pl.pos.x, pl.pos.z), St = this.pfx.streaks;
+    if (this.fx.take(1)) this.g.smoke.emit(pl.pos.x - d.dir.x * 0.6, g0 + 0.2, pl.pos.z - d.dir.z * 0.6, -d.dir.x * 2 + rnd(-1, 1), 0.6, -d.dir.z * 2 + rnd(-1, 1), 0x9a8c74, 0.8, 1.1, 1.3, 0.1, 2);
+    if (St) for (let k = 0; k < 3; k++) St.emit(pl.pos.x + rnd(-0.6, 0.6), pl.pos.y + rnd(0.2, 1.9), pl.pos.z + rnd(-0.6, 0.6), -d.dir.x * 16, 0, -d.dir.z * 16, 0xe8eef2, 0.03, 0.1, 0, 0);
+    this.puff(pl.pos.x, pl.pos.y + rnd(0.4, 1.6), pl.pos.z, d.o.els, d.o.color ?? elColor(d.o.els), 0.35);
     if (d.o.trail && d.trailAcc > 0.06) { d.trailAcc = 0; this.zone({ ...d.o.trail, pos: v2(pl.pos.x, pl.pos.z) }); }
     if (d.t <= 0) pl.dash = null;
   }
@@ -649,7 +745,8 @@ export class Combat {
     let to = { x: o.to.x, z: o.to.z }; const d = Math.hypot(to.x, to.z), max = ARENA_RADIUS - 2;
     if (d > max) to = { x: to.x * max / d, z: to.z * max / d };
     const col = o.color ?? elColor(o.els);
-    for (const p of [from, to]) { this.fx.shockwave(p, col, 2.2, 0.35); this.pfx.burst(p, [col, 0x101018], 26, 4, { y: this.gy(p.x, p.z) + 1, abs: true, up: 0.8, size: 0.7 }); }
+    // Gone in a rush of displaced air: dust blown out along the ground where you were and where you land.
+    for (const p of [from, to]) { this.fx.shockwave(p, col, 2.2, 0.35); this.pfx.dust(p, 1.1, { count: 8, life: 1 }); this.puff(p.x, this.gy(p.x, p.z) + 1, p.z, o.els, col, 0.8); }
     pl.pos.x = to.x; pl.pos.z = to.z; pl.pos.y = this.gy(to.x, to.z) + 0.05; pl.vel?.set?.(0, 0, 0); pl.dash = null;
     pl.invuln = Math.max(pl.invuln, o.invuln ?? 0.3);
     return from;
@@ -658,11 +755,22 @@ export class Combat {
     const pl = this.g.player;
     if (pl.shieldEnd) { const f = pl.shieldEnd; pl.shieldEnd = null; f(this.api); }
     pl.shield = o.amount * this.g.passive.potency; pl.shieldT = o.duration; pl.shieldEnd = o.onEnd || null;
-    pl.shieldMesh.material.color.copy(hdr(ELEMENTS[o.el]?.color ?? 0xffffff, 1.2));
-    this.fx.shockwave(pl.pos, ELEMENTS[o.el]?.color ?? 0xffffff, 2.5, 0.4, 1);
+    // The ward is a clear shell lit only at its rim, with a breath of its element's colour; its own stuff plays over it.
+    const c = new THREE.Color(ELEMENTS[o.el]?.color ?? 0xffffff); c.lerp(new THREE.Color(0xffffff), 0.45);
+    pl.shieldMesh.material.uniforms.uColor.value.copy(c.multiplyScalar(0.55)); pl.shieldEl = o.el;
+    this.fx.shockwave(pl.pos, ELEMENTS[o.el]?.color ?? 0xffffff, 2.5, 0.4);
   }
   updateShield(dt) {
     const pl = this.g.player;
+    if (pl.shield > 0 && Math.random() < 0.5) {
+      const a = Math.random() * 6.28, e = rnd(-0.2, 1.2), R = 1.3, x = pl.pos.x + Math.cos(a) * Math.cos(e) * R, y = pl.pos.y + 1.1 + Math.sin(e) * R, z = pl.pos.z + Math.sin(a) * Math.cos(e) * R;
+      const P = this.pfx, Ch = P.chunks || P.streaks;
+      // Earth wards carry grit round with them, water wards run with water, fire wards burn at the foot; others shed their stuff.
+      if (pl.shieldEl === 'earth') Ch.emit(x, y, z, -Math.sin(a) * 3, 0.2, Math.cos(a) * 3, Math.random() < 0.5 ? 0x5a4a36 : 0x3a2c20, 0.1, 0.5, -3, 0.5);
+      else if (pl.shieldEl === 'water') P.streaks?.emit(x, y, z, 0, -2, 0, 0xeaf6ff, 0.05, 0.5, -6, 0.5);
+      else if (pl.shieldEl === 'fire') P.emit(pl.pos.x + Math.cos(a) * R, this.gy(x, z) + 0.15, pl.pos.z + Math.sin(a) * R, 0, 1.8, 0, FLAME(), 0.4, 0.4, 1, 1.5, 0.2, KIND.flame);
+      else this.puff(x, y, z, [pl.shieldEl], ELEMENTS[pl.shieldEl]?.color ?? 0xffffff, 0.3);
+    }
     if (pl.shieldT > 0) { pl.shieldT -= dt; if (pl.shieldT <= 0 || pl.shield <= 0) { pl.shield = 0; pl.shieldT = 0; const f = pl.shieldEnd; pl.shieldEnd = null; f?.(this.api); } }
   }
 
@@ -693,7 +801,7 @@ export class Combat {
             if (tgt) { it.cd = o.interval || 0.8; this.projectile({ ...o.shotFor(it.el), from: { x, z }, y: it.mesh.position.y, toward: tgt.pos }); }
           }
         }
-        if (Math.random() < 0.3) this.pfx.emit(x, it.mesh.position.y, z, 0, 0.5, 0, ELEMENTS[it.el].color, 0.4, 0.3);
+        if (!PHYSICAL.has(o.style) && Math.random() < 0.3) this.pfx.emit(x, it.mesh.position.y, z, 0, 0.5, 0, ELEMENTS[it.el].color, 0.25, 0.3, 0, 0, 0.05, KIND.glow);
       }
       if (o.mode === 'launch' && grp.t >= grp.nextLaunch && grp.launched < grp.items.length) {
         grp.nextLaunch += o.interval || 0.07;

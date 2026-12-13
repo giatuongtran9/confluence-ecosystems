@@ -380,6 +380,8 @@ export class SchoolFX {
     L.position.set(p.x, (p.abs ? p.y : this.gy(p.x, p.z)) + y, p.z); L.color.set(col); L.distance = range; L.intensity = power;
     this.fx.add(new THREE.Group(), life, k => { if (L.userData.id === id) L.intensity = power * (1 - k) * (1 - k); }, { end: () => { if (L.userData.id === id) L.intensity = 0; } });
   }
+  // The drawn ground marks, for fields that lie on the ground as long as they last.
+  groundTex(kind) { return kind === 'frost' ? frostTex() : scorchTex(); }
   // A mark left on the ground: scorched earth, hoar frost or wet mud, fading over some seconds.
   scar(p, r, kind = 'scorch', life = 10) {
     if (this.scarCount > 36 || r < 0.6) return;

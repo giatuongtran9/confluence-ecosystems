@@ -71,6 +71,8 @@ class Game {
     this.ui = new UI(this);
     this.aim3 = { x: 0, y: 0, z: -1 };
     this.combat = new Combat(this); this.schoolfx = new SchoolFX(this); this.great = new Great(this); this.arts = new Arts(this);
+    // Blast fronts roll dust, spikes throw dirt, and flashes and beams light the ground through the effect lamps.
+    this.transients.smoke = this.smoke; this.transients.chunks = this.particles.chunks; this.transients.light = (...a) => this.schoolfx.light(...a);
     // Techniques that darken the sky ask for it here; the darkest wish wins, and it lifts when they let go.
     this.sunBase = this.sun.intensity; this.envBase = scene.environmentIntensity; this.dims = new Map();
     this.target = { x: 0, z: -8 }; this.targetClamped = { x: 0, z: -8 };

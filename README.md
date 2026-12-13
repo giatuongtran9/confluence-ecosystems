@@ -115,6 +115,18 @@ A second, separate game lives in `cultivation/`: a third-person cultivation sand
   - **Blasts are made of matter, not coloured light.** A blast throws what its phases are: sparks off metal, splinters and torn leaves off wood, a crown of water drops with a column of spray and rolling mist, dark clods of earth, flames and embers, splinters of ice, torn grass on the wind, sparks of lightning. Solid bits are drawn with ordinary blending so a dark clod is dark. Fire leaves embers drifting up and settling as they cool, and the biggest blasts raise a column of smoke that spreads into a rolling cap, lit from below while it burns.
   - **Heat haze is held in check**: a frame takes only so many new hot spots, and the bend is soft-limited, so a field of burning beasts shimmers instead of tearing the picture.
   - **Heavy dry blasts throw debris** (twelve stones of uneven shape that tumble, trail dust, kick up a puff where they land, skip and sink) as well as dust; the strike swords are steel great swords with a gold guard and only a thin glow at the edge, and the meteor's flame shell is thin enough to see the rock inside it.
+  - **Ability effects are matter and light, not neon.**
+    - **Blast fronts** are no longer glowing hoops. Each one bends the air and rolls a ring of dust out along the ground, and its leading edge shows only as a faint pale band.
+    - **Impact flashes** are a lamp lit for an instant, so the ground and the beasts round the hit are lit by it.
+    - **Beams** have a thin white-hot core in a soft column that thins with height and shimmers. They bend the air with heat, light the ground and spit molten specks where they strike.
+    - **Fields are drawn as the ground they make**: scorched (and lit by their own flames) under fire, a crust glowing through under lava, dark wet ground under rain and mud, frost under ice, moss under vines. Only formation arrays are still circles of glyphs, and their standing stones are stone.
+    - **Each field throws up its own stuff.** Rain falls in streaks and splashes, mud bubbles and spatters, whirlpools fling spray, leaf storms tear real leaves about, steam rises, and frost mist creeps.
+    - **Waves** push a front of water spray, mud, flame, dust and grit, ice splinters or sparks.
+    - **Hits spatter** what the technique is made of (sparks, a splash, a lick of flame, grit, splinters, ice glints) instead of a coloured burst.
+    - **Steel, stone, ice, wood and paper fly without a trail of light**, and energy orbs are soft volumetric glows with a white heart instead of flat coloured balls.
+    - **Dashes** tear up dust and stream air past you, and **blinks** go in a rush of displaced dust.
+    - **Wards** are a clear shell lit only at the rim, with their element playing over them (grit carried round, water running down, flames at the foot).
+    - **Beasts spit globs** of wet, dripping acid.
 - Two modes: **Wander the Valley** (a sandbox with practice dummies) and **Beast Tide** (endless waves).
 
 ![The sect valley: gate, main hall, pagoda and the ranges beyond](cultivation/screenshots/valley.png)
@@ -172,7 +184,7 @@ A second, separate game lives in `cultivation/`: a third-person cultivation sand
 | `cultivation/src/channel.js` | The look of held techniques: the gathering orb, the thread to a steered field, the release |
 | `cultivation/src/textures.js`, `shapes.js` | Procedural surface textures, foliage atlas and creature skins; roof, tree, trunk, boulder and grass-blade geometry |
 | `cultivation/src/combat.js` | Projectiles, explosions, zones, waves, strikes, dashes, shields, orbiters, summons; hits and reactions |
-| `cultivation/src/actors.js`, `vfx.js`, `ui.js`, `main.js` | Player and beasts; the particle atlas, smoke, flame shader, projectile meshes and effect meshes; the DOM interface; the renderer and game loop |
+| `cultivation/src/actors.js`, `vfx.js`, `ui.js`, `main.js` | Player and beasts; the particle atlas, smoke, flame shader, soft aura and shell shaders, projectile meshes and effect meshes (dust fronts, lit flashes, beams); the DOM interface; the renderer and game loop |
 
 ## Repository layout
 

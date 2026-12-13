@@ -359,6 +359,18 @@ export function softTexture() {
   for (let i = 0; i < 60; i++) { const a = Math.random() * 6.28, d = Math.random() * R * 0.8; g.fillStyle = `rgba(0,0,0,${0.15 + Math.random() * 0.3})`; g.beginPath(); g.arc(R + Math.cos(a) * d, R + Math.sin(a) * d, 6 + Math.random() * 18, 0, 6.28); g.fill(); }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; texCache.set('soft', t); return t;
 }
+// The front of a blast seen on the ground: a soft, broken band of lifted dust, thickest at its leading edge.
+export function ringTexture() {
+  if (texCache.has('ring')) return texCache.get('ring');
+  const S = 256, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d'), R = S / 2;
+  const grad = g.createRadialGradient(R, R, 0, R, R, R);
+  grad.addColorStop(0, 'rgba(255,255,255,0)'); grad.addColorStop(0.55, 'rgba(255,255,255,0.05)'); grad.addColorStop(0.84, 'rgba(255,255,255,0.55)');
+  grad.addColorStop(0.93, 'rgba(255,255,255,0.8)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = grad; g.fillRect(0, 0, S, S);
+  g.globalCompositeOperation = 'destination-out';
+  for (let i = 0; i < 140; i++) { const a = Math.random() * 6.28, d = R * (0.6 + Math.random() * 0.4); g.fillStyle = `rgba(0,0,0,${0.2 + Math.random() * 0.5})`; g.beginPath(); g.arc(R + Math.cos(a) * d, R + Math.sin(a) * d, 3 + Math.random() * 10, 0, 6.28); g.fill(); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; texCache.set('ring', t); return t;
+}
 // Spiral arms for whirlpools and storms.
 export function spiralTexture() {
   if (texCache.has('spiral')) return texCache.get('spiral');
@@ -410,6 +422,44 @@ export function solidMat(hex, emissive = 0, ek = 0.6) {
   if (!matCache.has(key)) matCache.set(key, new THREE.MeshStandardMaterial({ color: hex, roughness: 0.75, metalness: 0.1, emissive: emissive || 0x000000, emissiveIntensity: ek }));
   return matCache.get(key);
 }
+// Light in air has no hard edge. An aura is brightest where you look through the most of it and fades to nothing at its
+// rim, its heart running toward white; a shell (rim) is the other way round, clear in the middle and lit at the edge,
+// as a bubble or a sheet of force is. A beam is an aura that also thins out along its length and shimmers.
+const AURA_VS = `varying vec3 vN; varying vec3 vV; varying vec2 vUv;
+  void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vN = normalize(mat3(modelMatrix) * normal); vV = normalize(cameraPosition - w.xyz); vUv = uv;
+    gl_Position = projectionMatrix * viewMatrix * w; }`;
+const AURA_FS = `uniform vec3 uColor; uniform float uOpacity; uniform float uTime; varying vec3 vN; varying vec3 vV; varying vec2 vUv;
+  void main(){ float f = abs(dot(normalize(vN), normalize(vV)));
+  #ifdef RIM
+    float a = pow(1.0 - f, 3.0) * 0.85 + 0.03; vec3 c = uColor;
+  #else
+    float a = pow(f, POW); vec3 c = mix(uColor, vec3(max(uColor.r, max(uColor.g, uColor.b))) * 1.15, smoothstep(0.7, 1.0, f) * 0.7);
+  #endif
+  #ifdef BEAM
+    a *= smoothstep(0.0, 0.03, vUv.y) * (1.0 - smoothstep(0.35, 1.0, vUv.y)) * (0.82 + 0.18 * sin(vUv.y * 90.0 - uTime * 40.0 + vUv.x * 6.28));
+  #endif
+    gl_FragColor = vec4(c, a * uOpacity); }`;
+function auraMaterial(hex, k, opacity, { rim = false, beam = false, pow = 1.6 } = {}) {
+  const defines = { POW: pow.toFixed(2) }; if (rim) defines.RIM = 1; if (beam) defines.BEAM = 1;
+  return new THREE.ShaderMaterial({ uniforms: { uColor: { value: hdr(hex, k) }, uOpacity: { value: opacity }, uTime: { value: 0 } }, defines, vertexShader: AURA_VS, fragmentShader: AURA_FS,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: rim ? THREE.DoubleSide : THREE.FrontSide });
+}
+export function auraMat(hex, k = 1.6, opacity = 1, o = {}) {
+  const key = `a${hex}|${k}|${opacity}|${o.rim ? 1 : 0}|${o.pow || 1.6}`;
+  if (!matCache.has(key)) matCache.set(key, auraMaterial(hex, k, opacity, o));
+  return matCache.get(key);
+}
+// A shell whose colour and strength are set every frame (the player's ward), so not shared.
+export function shellMat(hex, k = 0.8) { return auraMaterial(hex, k, 1, { rim: true }); }
+// Stuff of the world, not light: a dull stone or wood colour that takes the sun and casts no glow of its own.
+export function matterMat(hex, rough = 0.85, metal = 0.05) {
+  const key = `m${hex}|${rough}|${metal}`;
+  if (!matCache.has(key)) matCache.set(key, new THREE.MeshStandardMaterial({ color: hex, roughness: rough, metalness: metal }));
+  return matCache.get(key);
+}
+// The colour of the dust a blast of some element raises: mostly the dust of the valley, a little of the element in it.
+const DUST = new THREE.Color(0xb3a892), tmpDust = new THREE.Color();
+export function dustOf(hex, k = 0.18) { tmpDust.set(hex); const l = (tmpDust.r + tmpDust.g + tmpDust.b) / 3; tmpDust.lerp(new THREE.Color(l, l, l), 0.5); return DUST.clone().lerp(tmpDust, k).getHex(); }
 
 // Fire: a shell of turbulent flame. Noise rolls through it and back along the way it flies; it is white-yellow where
 // you look into it, and orange to red at its ragged rim. One material per palette, its clock kept by the renderer.
@@ -518,46 +568,68 @@ const G = {
   plane: new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), fsphere: new THREE.SphereGeometry(1, 28, 20),
   hexLance: new THREE.LatheGeometry([new THREE.Vector2(0, -0.5), new THREE.Vector2(0.5, -0.38), new THREE.Vector2(0.45, 0.2), new THREE.Vector2(0, 0.5)], 6),
   crescent: new THREE.RingGeometry(0.62, 0.7, 40, 1, Math.PI * 0.15, Math.PI * 0.7), arcRing: new THREE.TorusGeometry(1, 0.02, 3, 12, Math.PI * 1.2),
+  beam: new THREE.CylinderGeometry(1, 1, 1, 24, 1, true),
 };
 export { G as GEO };
 
 export class Transients {
-  constructor(scene) { this.scene = scene; this.list = []; this.ground = () => 0; }
+  constructor(scene) { this.scene = scene; this.list = []; this.ground = () => 0; this.budget = 90; }
   add(obj, life, update, { dispose = false, geo = false, end = null } = {}) { this.scene.add(obj); this.list.push({ obj, life, t: 0, update, dispose, geo, end }); return obj; }
   update(dt) {
+    this.budget = 90; this.dt = dt;
     for (let i = this.list.length - 1; i >= 0; i--) {
       const it = this.list[i]; it.t += dt; const k = Math.min(1, it.t / it.life);
       it.update?.(k, it.obj, dt);
       if (k >= 1) { this.scene.remove(it.obj); if (it.dispose) it.obj.traverse(o => o.material?.dispose?.()); if (it.geo) it.obj.geometry.dispose(); it.end?.(it.obj); this.list.splice(i, 1); }
     }
   }
-  // Expanding ring on the ground.
+  // Puffs of smoke or dust, shared out so that a frame full of blasts does not bury the valley. Returns how many it may make.
+  take(n) { const k = Math.max(0, Math.min(n, this.budget)); this.budget -= k; return k; }
+  // The front of a blast. Not a hoop of light: the air it shoves out bends the light behind it, and along the ground it
+  // rolls a ring of dust outward, its leading edge the faint pale band you see.
   shockwave(p, color, radius, life = 0.45, y = 0.08, peak = 1) {
-    const m = new THREE.Mesh(G.ring, new THREE.MeshBasicMaterial({ color: hdr(color, 2.5), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
-    m.position.set(p.x, y + this.ground(p.x, p.z), p.z);
-    // A blast of any size also pushes a ring of bent air out ahead of it.
-    if (this.haze && radius >= 1.8) this.haze.shock({ x: p.x, y: m.position.y, z: p.z }, radius * 1.1, Math.min(0.7, life * 1.2), Math.min(1.4, 0.5 + radius * 0.12), 1.2);
-    return this.add(m, life, (k, o) => { const s = 0.3 + radius * (1 - (1 - k) ** 3); o.scale.set(s, 1, s); o.material.opacity = (1 - k) * peak; }, { dispose: true });
+    const gy = this.ground(p.x, p.z), dust = dustOf(color);
+    const m = new THREE.Mesh(G.plane, new THREE.MeshBasicMaterial({ map: ringTexture(), color: dust, transparent: true, depthWrite: false, opacity: 0, polygonOffset: true, polygonOffsetFactor: -2 }));
+    m.position.set(p.x, y + gy, p.z); m.renderOrder = 2;
+    if (this.haze && radius >= 1.2) this.haze.shock({ x: p.x, y: m.position.y, z: p.z }, radius * 1.1, Math.min(0.7, life * 1.2), Math.min(1.4, 0.5 + radius * 0.12), 1.2);
+    if (this.smoke && y < 0.6) {
+      const n = this.take(Math.round(5 + radius * 2.2)), sp = radius / Math.max(0.25, life) * 0.9;
+      for (let i = 0; i < n; i++) { const a = (i + Math.random() * 0.6) / n * 6.28, v = sp * (0.7 + Math.random() * 0.4);
+        this.smoke.emit(p.x + Math.cos(a) * 0.5, gy + 0.25 + Math.random() * 0.3, p.z + Math.sin(a) * 0.5, Math.cos(a) * v, 0.3 + Math.random() * 0.7, Math.sin(a) * v,
+          dust, 0.55 + radius * 0.12, 0.9 + radius * 0.08 + Math.random() * 0.4, 0.5 + radius * 0.15, 0.15, 2.6); }
+    }
+    const top = (y < 0.6 ? 0.5 : 0.2) * peak;
+    return this.add(m, life, (k, o) => { const s = 0.3 + radius * (1 - (1 - k) ** 3); o.scale.set(s, 1, s); o.material.opacity = (1 - k) * (1 - k) * top; }, { dispose: true });
   }
-  // Flat disc flash (an impact glow on the ground).
+  // The flash of an impact is the light it throws on the ground round it: a lamp lit for an instant, with only a faint
+  // warm bloom where it touched.
   groundFlash(p, color, radius, life = 0.35) {
-    const m = new THREE.Mesh(G.plane, new THREE.MeshBasicMaterial({ map: softTexture(), color: hdr(color, 1.2), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-    const d = groundDecal(m.material, radius, this.ground, p.x, p.z);
-    return this.add(d, life, (k, o) => { o.material.opacity = (1 - k) * 0.6; }, { dispose: true, geo: true });
+    this.light?.(p, color, 25 + radius * 22, radius * 5 + 3, life * 1.2, 1.2);
+    const m = new THREE.Mesh(G.plane, new THREE.MeshBasicMaterial({ map: softTexture(), color: hdr(color, 0.7), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    const d = groundDecal(m.material, radius * 0.8, this.ground, p.x, p.z);
+    return this.add(d, life, (k, o) => { o.material.opacity = (1 - k) * (1 - k) * 0.22; }, { dispose: true, geo: true });
   }
-  // A spike (cone) that bursts out of the ground and sinks back.
+  // Rock (or wood, or ice) that bursts out of the ground and sinks back, throwing up a little dirt as it breaks through.
   spike(p, color, h = 1.8, w = 0.35, life = 0.8, mat = null, geo = G.cone) {
-    const m = new THREE.Mesh(geo, mat || solidMat(color, color, 0.35));
+    const m = new THREE.Mesh(geo, mat || matterMat(color));
     m.position.set(p.x + (Math.random() - 0.5) * 0.6, 0, p.z + (Math.random() - 0.5) * 0.6);
     const gy = this.ground(m.position.x, m.position.z);
     m.rotation.set((Math.random() - 0.5) * 0.5, Math.random() * 6, (Math.random() - 0.5) * 0.5); m.castShadow = true;
+    if (this.smoke && Math.random() < 0.5 && this.take(1)) this.smoke.emit(m.position.x, gy + 0.2, m.position.z, (Math.random() - 0.5) * 1.5, 0.6, (Math.random() - 0.5) * 1.5, 0x8a7c66, 0.5 + w, 1.1, 0.6, 0.1, 2);
+    if (this.chunks) for (let i = 0; i < 2; i++) { const a = Math.random() * 6.28; this.chunks.emit(m.position.x, gy + 0.2, m.position.z, Math.cos(a) * 2, 3 + Math.random() * 3, Math.sin(a) * 2, Math.random() < 0.5 ? 0x3a2c20 : 0x5a4a36, 0.12, 0.7, -18, 0.3); }
     return this.add(m, life, k => { const up = k < 0.15 ? k / 0.15 : k > 0.7 ? 1 - (k - 0.7) / 0.3 : 1; const e = 1 - (1 - up) ** 3; m.scale.set(w, h * e, w); m.position.y = gy + h * e / 2 - 0.05; });
   }
-  // Vertical beam of light.
+  // A shaft of light: a thin white-hot core in a soft column that thins out with height and shimmers, the air bent round
+  // it by its heat, and the ground under it lit.
   pillar(p, color, h = 8, r = 0.6, life = 0.5, k = 2.5) {
-    const m = new THREE.Mesh(G.cyl, new THREE.MeshBasicMaterial({ color: hdr(color, k), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-    m.position.set(p.x, h / 2 + this.ground(p.x, p.z), p.z);
-    return this.add(m, life, (k, o) => { const s = r * (1 - k * 0.7); o.scale.set(s, h, s); o.material.opacity = 1 - k; }, { dispose: true });
+    const gy = this.ground(p.x, p.z), g = new THREE.Group(), outer = auraMaterial(color, k * 0.9, 1, { beam: true, pow: 2.2 }), inner = auraMaterial(0xffffff, k * 1.3, 1, { beam: true, pow: 1.2 });
+    const mo = new THREE.Mesh(G.beam, outer), mi = new THREE.Mesh(G.beam, inner); g.add(mo, mi);
+    g.position.set(p.x, gy + h / 2 - 0.1, p.z);
+    if (this.haze) for (let i = 0; i < 3; i++) this.haze.heat(p.x, gy + 0.6 + i * Math.min(h, 6) / 3, p.z, r * 3 + 0.8, life * 1.8, 1);
+    this.light?.(p, color, 40 + r * 70, 8 + r * 8, life * 1.1, 1.5);
+    return this.add(g, life, (q, o, dt) => { const s = r * (1 - q * 0.7), f = (1 - q) ** 1.5;
+      mo.scale.set(s, h, s); mi.scale.set(s * 0.22, h, s * 0.22);
+      outer.uniforms.uOpacity.value = f; inner.uniforms.uOpacity.value = f; outer.uniforms.uTime.value += dt || 0.016; inner.uniforms.uTime.value = outer.uniforms.uTime.value; }, { dispose: true });
   }
 }
 
@@ -571,7 +643,7 @@ export function projectileMesh(style, color, size = 1) {
       const R = realMats();
       core = add(G.box, R.steel, 0.1, 0.028, 1.15, 0.15); core.castShadow = true;
       add(G.oct, R.steel, 0.05, 0.016, 0.22, 0.78);
-      add(G.box, glowMat(color, 1.8, 0.35), 0.15, 0.012, 1.3, 0.2);
+      add(G.box, glowMat(color, 0.9, 0.16), 0.14, 0.01, 1.26, 0.2);
       add(G.box, R.gold, 0.42, 0.06, 0.07, -0.45);
       add(G.cyl, R.grip, 0.035, 0.3, 0.035, -0.64).rotation.x = Math.PI / 2;
       add(G.sphere, R.gold, 0.045, 0.045, 0.045, -0.81);
@@ -582,7 +654,7 @@ export function projectileMesh(style, color, size = 1) {
       const ice = realMats().ice;
       core = add(G.box, ice, 0.12, 0.04, 1.2, 0.15); core.castShadow = true;
       add(G.oct, ice, 0.06, 0.02, 0.24, 0.8);
-      add(G.box, glowMat(color, 1.2, 0.25), 0.17, 0.02, 1.32, 0.2);
+      
       add(G.oct, ice, 0.28, 0.07, 0.1, -0.45); add(G.cyl, ice, 0.035, 0.3, 0.035, -0.64).rotation.x = Math.PI / 2;
       break;
     }
@@ -590,13 +662,13 @@ export function projectileMesh(style, color, size = 1) {
       core = add(G.box, glowMat(color, 2.6), 0.11, 0.035, 1.15, 0.15);
       add(G.oct, glowMat(color, 2.6), 0.055, 0.02, 0.22, 0.78);
       add(G.box, glowMat(color, 1.4), 0.46, 0.06, 0.08, -0.45);
-      add(G.box, glowMat(0x553322, 1), 0.06, 0.06, 0.32, -0.65);
+      add(G.box, realMats().grip, 0.06, 0.06, 0.32, -0.65);
       break;
     }
-    case 'leaf': case 'leafBlade': core = add(G.sphere, realMats().leaf, 0.24, 0.035, 0.48); add(G.sphere, glowMat(color, 1.6, 0.3), 0.29, 0.05, 0.56); if (style === 'leafBlade') add(G.box, glowMat(0xf3e2a6, 2.6), 0.03, 0.03, 0.9); break;
-    case 'thorn': core = add(G.cone, glowMat(color, 2.2), 0.12, 0.7, 0.12); core.rotation.x = Math.PI / 2; break;
-    case 'droplet': core = add(G.sphere, realMats().water, 0.26, 0.26, 0.38); add(G.sphere, glowMat(color, 1.2, 0.22), 0.32, 0.32, 0.46); break;
-    case 'orb': core = add(G.sphere, glowMat(color, 1.9), 0.3, 0.3, 0.3); break;
+    case 'leaf': case 'leafBlade': core = add(G.sphere, realMats().leaf, 0.24, 0.035, 0.48); core.castShadow = true; if (style === 'leafBlade') add(G.box, realMats().steel, 0.025, 0.02, 0.9); break;
+    case 'thorn': core = add(G.cone, matterMat(0x5a4a2a, 0.7), 0.1, 0.7, 0.1); core.rotation.x = Math.PI / 2; core.castShadow = true; break;
+    case 'droplet': core = add(G.sphere, realMats().water, 0.26, 0.26, 0.38); break;
+    case 'orb': core = add(G.sphere, auraMat(0xffffff, 2.2, 1, { pow: 2.5 }), 0.12, 0.12, 0.12); add(G.sphere, auraMat(color, 1.8, 1, { pow: 1.3 }), 0.38, 0.38, 0.38); break;
     case 'fireball': {
       // A white-hot heart inside rolling flame that streams back along its flight.
       core = add(G.sphere, glowMat(0xffe0a0, 2.2), 0.16, 0.16, 0.16);
@@ -604,7 +676,7 @@ export function projectileMesh(style, color, size = 1) {
       const f2 = flameMesh(G.fsphere, flameMaterial(0xffc070, 0xff5a14, 0x601004, { opacity: 0.55, speed: 5, scale: 3.4 })); f2.scale.set(0.6, 0.6, 0.95); f2.position.z = -0.2; grp.add(f2);
       break;
     }
-    case 'ember': core = add(G.sphere, glowMat(color, 3), 0.13, 0.13, 0.13); break;
+    case 'ember': core = add(G.sphere, glowMat(0xffd8a0, 2.4), 0.08, 0.08, 0.08); add(G.sphere, auraMat(color, 1.8, 1, { pow: 1.4 }), 0.24, 0.24, 0.24); break;
     case 'rock': core = add(rockMats().geo, rockMats().stone, 0.9, 0.75, 0.85); core.castShadow = true; break;
     case 'lava': { core = add(rockMats().geo, rockMats().magma, 0.8, 0.7, 0.8); const f = flameMesh(G.fsphere, flameMaterial(0xffd080, 0xff6a1a, 0x501004, { opacity: 0.6, speed: 3.5 })); f.scale.set(0.62, 0.62, 0.8); f.position.z = -0.1; grp.add(f); break; }
     // --- ninja tools and arts ---
@@ -647,7 +719,6 @@ export function projectileMesh(style, color, size = 1) {
       core = add(G.sphere, W, 0.42, 0.4, 1.2); core.castShadow = true;
       add(G.oct, W, 0.05, 0.42, 0.3, -0.1, 0.42); add(G.oct, W, 0.05, 0.5, 0.3, -1.1, 0.1).rotation.x = -0.4;
       for (const sd of [-1, 1]) add(G.oct, W, 0.4, 0.04, 0.22, 0.1, -0.15).position.x = sd * 0.4;
-      add(G.sphere, glowMat(color, 1.2, 0.25), 0.5, 0.48, 1.35);
       break;
     }
     case 'beastOrb': {
@@ -658,38 +729,37 @@ export function projectileMesh(style, color, size = 1) {
       add(G.sphere, glowMat(0x7a4aff, 0.8, 0.1, THREE.BackSide), 1.35, 1.35, 1.35);
       break;
     }
-    case 'shard': core = add(G.oct, color === 0xf3e2a6 ? realMats().steel : realMats().ice, 0.12, 0.12, 0.5); add(G.oct, glowMat(color, 1.6, 0.3), 0.16, 0.16, 0.58); break;
-    case 'seed': core = add(G.sphere, glowMat(color, 1.8), 0.22, 0.2, 0.28); break;
+    case 'shard': core = add(G.oct, color === 0xf3e2a6 ? realMats().steel : realMats().ice, 0.12, 0.12, 0.5); core.castShadow = true; break;
+    case 'seed': core = add(G.sphere, matterMat(0x6a5232, 0.6), 0.16, 0.14, 0.22); add(G.sphere, auraMat(color, 0.9, 1, { pow: 1.4 }), 0.3, 0.3, 0.36); break;
     case 'hound': {
       // A hound of shadow: a dark lean body, pricked ears and two lit eyes, running nose first.
       const dark = solidMat(0x0c0812, 0x1a1030, 0.5);
       core = add(G.sphere, dark, 0.32, 0.3, 0.7); add(G.sphere, dark, 0.2, 0.2, 0.28, 0.55, 0.12); add(G.cone, dark, 0.07, 0.2, 0.07, 0.45, 0.32).rotation.x = -0.3;
       add(G.cone, dark, 0.07, 0.2, 0.07, 0.45, 0.32).position.x = 0.1; grp.children[grp.children.length - 2].position.x = -0.1;
       for (const s of [-1, 1]) add(G.sphere, glowMat(color, 3), 0.045, 0.035, 0.03, 0.72, 0.16).position.x = s * 0.08;
-      add(G.sphere, glowMat(color, 1, 0.3), 0.45, 0.4, 0.95, -0.1);
+      add(G.sphere, auraMat(color, 0.8, 1, { pow: 1.2 }), 0.5, 0.45, 1.0, -0.1);
       break;
     }
     case 'icicle': {
       // A lance of clear ice, six-sided and needle-tipped, frost smoking off it.
       core = add(G.hexLance, realMats().ice, 0.16, 0.16, 1.1); core.rotation.x = Math.PI / 2; core.castShadow = true;
-      add(G.sphere, glowMat(color, 0.9, 0.18), 0.22, 0.22, 0.8, -0.05);
       break;
     }
     case 'windBlade': {
       // A crescent of moving air, barely there: a pale edge and a faint shimmer behind it.
-      core = add(G.crescent, glowMat(0xeafff4, 1.4, 0.55), 1.1, 1.1, 1.1); core.rotation.x = -Math.PI / 2;
-      add(G.crescent, glowMat(color, 0.8, 0.18), 1.35, 1.35, 1.6, -0.15).rotation.x = -Math.PI / 2;
+      core = add(G.crescent, glowMat(0xeafff4, 0.9, 0.3), 1.1, 1.1, 1.1); core.rotation.x = -Math.PI / 2;
+      add(G.crescent, glowMat(color, 0.5, 0.1), 1.35, 1.35, 1.6, -0.15).rotation.x = -Math.PI / 2;
       break;
     }
     case 'ballLightning': {
       // A ball of lightning: a white-hot heart in a violet glow, crawling with arcs.
       core = add(G.sphere, glowMat(0xffffff, 3.2), 0.14, 0.14, 0.14);
-      add(G.sphere, glowMat(color, 1.6, 0.4), 0.32, 0.32, 0.32);
+      add(G.sphere, auraMat(color, 2, 1, { pow: 1.3 }), 0.4, 0.4, 0.4);
       for (let i = 0; i < 3; i++) { const t = add(G.arcRing, glowMat(0xe8e0ff, 2.6, 0.8), 0.36, 0.36, 0.36); t.rotation.set(Math.random() * 3, Math.random() * 3, 0); }
       break;
     }
-    case 'chaos': core = add(G.sphere, glowMat(0xffffff, 3), 0.32, 0.32, 0.32); add(G.ico, glowMat(0x9a7aff, 2, 0.5), 0.55, 0.55, 0.55); break;
-    default: core = add(G.sphere, glowMat(color, 2), 0.3, 0.3, 0.3);
+    case 'chaos': core = add(G.sphere, auraMat(0xffffff, 2.6, 1, { pow: 2.2 }), 0.22, 0.22, 0.22); add(G.sphere, auraMat(0x9a7aff, 1.6, 1, { pow: 1.2 }), 0.62, 0.62, 0.62); break;
+    default: core = add(G.sphere, auraMat(0xffffff, 2, 1, { pow: 2.5 }), 0.12, 0.12, 0.12); add(G.sphere, auraMat(color, 1.8, 1, { pow: 1.3 }), 0.38, 0.38, 0.38);
   }
   grp.scale.setScalar(size); grp.userData.core = core;
   return grp;
@@ -704,15 +774,15 @@ export function strikeMesh(style, color) {
       // A great sword of real steel (or clear ice), point down; only a thin line of qi runs along its edges.
       const R = realMats(), blade = style === 'iceSword' ? R.ice : R.steel;
       const b = add(G.box, blade, 0.7, 7, 0.12, 3.5); b.castShadow = true; add(G.oct, blade, 0.35, 1.2, 0.06, -0.4);
-      add(G.box, glowMat(color, 1.4, 0.35), 0.78, 7.1, 0.04, 3.5);
+      add(G.box, glowMat(color, 0.8, 0.15), 0.76, 7.05, 0.03, 3.5);
       add(G.box, style === 'iceSword' ? R.ice : R.gold, 2.6, 0.35, 0.4, 7.2).castShadow = true; add(G.box, style === 'iceSword' ? R.ice : R.grip, 0.3, 1.6, 0.3, 8.2);
       if (style === 'sword') add(G.sphere, R.gold, 0.32, 0.32, 0.32, 9.1);
       break; }
     case 'moltenSword': add(G.box, glowMat(color, 2.4), 0.18, 1.9, 0.05, 0.95); add(G.box, glowMat(color, 1.2), 0.6, 0.09, 0.1, 1.95); break;
     case 'meteor': { add(rockMats().geo, rockMats().magma, 3.6, 3.2, 3.4); const f = flameMesh(G.fsphere, flameMaterial(0xffe0a0, 0xff6a1a, 0x701808, { opacity: 0.35, speed: 3, scale: 1.4 })); f.scale.set(1.6, 2.6, 1.6); f.position.y = 1.2; grp.add(f); break; } // the rock leads, burning glowing-cracked; the flame streams back above it
-    case 'pillar': add(rockMats().column, rockMats().stone, 0.75, 5, 0.75, 2.5); add(rockMats().geo, rockMats().stone, 1.7, 0.9, 1.6, 5.0); add(G.cyl, glowMat(color, 1.6, 0.6), 0.8, 0.12, 0.8, 1.6); break;
-    case 'orbFall': add(G.sphere, glowMat(color, 2.6), 0.8, 0.8, 0.8); break;
-    default: add(G.sphere, glowMat(color, 2), 1, 1, 1);
+    case 'pillar': add(rockMats().column, rockMats().stone, 0.75, 5, 0.75, 2.5); add(rockMats().geo, rockMats().stone, 1.7, 0.9, 1.6, 5.0); break;
+    case 'orbFall': add(G.sphere, auraMat(0xffffff, 2.4, 1, { pow: 2.4 }), 0.35, 0.35, 0.35); add(G.sphere, auraMat(color, 2, 1, { pow: 1.3 }), 1.1, 1.1, 1.1); break;
+    default: add(G.sphere, auraMat(0xffffff, 2.2, 1, { pow: 2.4 }), 0.4, 0.4, 0.4); add(G.sphere, auraMat(color, 1.8, 1, { pow: 1.3 }), 1.2, 1.2, 1.2);
   }
   return grp;
 }

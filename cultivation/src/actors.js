@@ -1,7 +1,7 @@
 // The cultivator and the demonic beasts: meshes, movement, status marks and enemy behaviour.
 import * as THREE from 'three';
 import { ELEMENTS, ORDER, ALL } from './elements.js';
-import { GEO, glowMat, formationTexture, hdr, KIND } from './vfx.js';
+import { GEO, glowMat, formationTexture, hdr, KIND, shellMat } from './vfx.js';
 import { creatureTexture, clothTexture } from './textures.js';
 
 export const ARENA_RADIUS = 80; // the walkable valley (see world.js LIMIT)
@@ -96,7 +96,8 @@ export function createPlayer(scene) {
   // Root aura: a formation circle under the feet and one mote per spirit root.
   const aura = new THREE.Mesh(GEO.plane, new THREE.MeshBasicMaterial({ map: formationTexture(0), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.45 }));
   aura.scale.setScalar(1.25); aura.position.y = 0.04; g.add(aura);
-  const shieldMesh = new THREE.Mesh(GEO.sphere, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.18, depthWrite: false, blending: THREE.AdditiveBlending }));
+  // A ward: clear where you look straight through it, faintly lit only at its rim, as a bubble is.
+  const shieldMesh = new THREE.Mesh(GEO.fsphere, shellMat(0xffffff, 0.5));
   shieldMesh.scale.setScalar(1.3); shieldMesh.position.y = 1.1; shieldMesh.visible = false; g.add(shieldMesh);
   scene.add(g);
   return {
@@ -153,7 +154,7 @@ export function updatePlayerVisuals(player, t, dt = 0.016) {
   aura.rotation.y = t * (0.6 + 3 * (player.chW || 0) * ((player.chLast?.k) || 0)); aura.scale.setScalar(1.25 + 0.4 * (player.chW || 0) * ((player.chLast?.k) || 0));
   motes.forEach((m, i) => { const a = t * 1.8 + i / motes.length * Math.PI * 2; m.position.set(Math.cos(a) * 0.95, 1.2 + Math.sin(t * 3 + i) * 0.15, Math.sin(a) * 0.95); });
   player.shieldMesh.visible = player.shield > 0;
-  if (player.shield > 0) { player.shieldMesh.rotation.y = t; player.shieldMesh.material.opacity = 0.14 + Math.sin(t * 6) * 0.04; }
+  if (player.shield > 0) { player.shieldMesh.rotation.y = t; player.shieldMesh.material.uniforms.uOpacity.value = 0.85 + Math.sin(t * 3) * 0.12; }
   body.visible = !player.firstPerson && !(player.invuln > 0 && player.dash == null && !player.moveDash && Math.floor(t * 20) % 2 === 0);
 }
 
