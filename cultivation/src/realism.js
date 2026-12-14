@@ -8,7 +8,7 @@ const MAX = 700;
 export class HazePass extends Pass {
   constructor(camera) {
     super();
-    this.camera = camera; this.scene = new THREE.Scene(); this.scale = 0.5; this.time = 0; this.live = 0; this.budget = 18;
+    this.camera = camera; this.scene = new THREE.Scene(); this.scale = 0.5; this.time = 0; this.live = 0; this.budget = 36;
     this.rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
     // Shimmer: soft blobs rising off hot things, each bending the picture in a moving ripple.
     const g = new THREE.BufferGeometry();
@@ -71,7 +71,7 @@ export class HazePass extends Pass {
     this.scene.add(m); this.rings.push({ m, t: 0, life });
   }
   update(dt) {
-    this.budget = 18; this.time += dt; this.mat.uniforms.uTime.value = this.time; this.live = Math.max(0, this.live - dt);
+    this.budget = 36; this.time += dt; this.mat.uniforms.uTime.value = this.time; this.live = Math.max(0, this.live - dt);
     const { pos, size, alpha, life, max0, k } = this;
     for (let i = 0; i < MAX; i++) {
       if (life[i] <= 0) { alpha[i] = 0; continue; }
@@ -202,12 +202,12 @@ export class LensPass extends Pass {
 export class CameraPass extends Pass {
   constructor(camera) {
     super();
-    this.camera = camera; this.prev = new THREE.Matrix4(); this.first = true; this.dt = 1 / 60; this.blur = 1; this.dof = 1;
+    this.camera = camera; this.prev = new THREE.Matrix4(); this.cur = new THREE.Matrix4(); this.hasSteady = false; this.first = true; this.dt = 1 / 60; this.blur = 1; this.dof = 1;
     this.quad = new FullScreenQuad(new THREE.ShaderMaterial({
       uniforms: { tDiffuse: { value: null }, tDepth: { value: null }, uInvProj: { value: new THREE.Matrix4() }, uCamWorld: { value: new THREE.Matrix4() },
-        uPrev: { value: new THREE.Matrix4() }, uNear: { value: 0.1 }, uFar: { value: 3000 }, uRes: { value: new THREE.Vector2(1, 1) }, uShutter: { value: 0.5 }, uBlur: { value: 1 }, uDof: { value: 1 }, uFocus: { value: 9 } },
+        uPrev: { value: new THREE.Matrix4() }, uCur: { value: new THREE.Matrix4() }, uNear: { value: 0.1 }, uFar: { value: 3000 }, uRes: { value: new THREE.Vector2(1, 1) }, uShutter: { value: 0.5 }, uBlur: { value: 1 }, uDof: { value: 1 }, uFocus: { value: 9 } },
       vertexShader: VS,
-      fragmentShader: `uniform sampler2D tDiffuse, tDepth; uniform mat4 uInvProj, uCamWorld, uPrev; uniform float uNear, uFar, uShutter, uBlur, uDof, uFocus; uniform vec2 uRes; varying vec2 vUv;
+      fragmentShader: `uniform sampler2D tDiffuse, tDepth; uniform mat4 uInvProj, uCamWorld, uPrev, uCur; uniform float uNear, uFar, uShutter, uBlur, uDof, uFocus; uniform vec2 uRes; varying vec2 vUv;
         float lin(float d){ float z = d * 2.0 - 1.0; return 2.0 * uNear * uFar / (uFar + uNear - z * (uFar - uNear)); }
         // Circle of confusion in pixels: sharp across the fighting ground, soft far off, very soft right at the lens.
         float coc(float z){ float far = smoothstep(uFocus * 3.5, uFocus * 14.0, z) * 5.0, near = (1.0 - smoothstep(0.6, 1.8, z)) * 7.0; return (far + near) * uDof * uRes.y / 1080.0; }
@@ -226,8 +226,8 @@ export class CameraPass extends Pass {
           float far = smoothstep(6.0, 14.0, z) * uBlur;
           if (far > 0.0) {
             vec4 vp = uInvProj * vec4(vUv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0); vp /= vp.w;
-            vec4 wp = uCamWorld * vp; vec4 pp = uPrev * wp; vec2 puv = pp.xy / pp.w * 0.5 + 0.5;
-            vec2 v = (vUv - puv) * uShutter * far; float len = length(v * uRes), mx = 28.0 * uRes.y / 1080.0;
+            vec4 wp = uCamWorld * vp; vec4 pp = uPrev * wp, cp = uCur * wp; vec2 puv = pp.xy / pp.w * 0.5 + 0.5, cuv = cp.xy / cp.w * 0.5 + 0.5;
+            vec2 v = (cuv - puv) * uShutter * far; float len = length(v * uRes), mx = 28.0 * uRes.y / 1080.0;
             if (len > mx) v *= mx / len;
             if (len > 0.6) { vec3 acc = vec3(0.0); for (int i = 0; i < 8; i++) acc += texture2D(tDiffuse, vUv - v * (float(i) / 7.0 - 0.5)).rgb; col = mix(col, acc / 8.0, far); }
           }
@@ -236,12 +236,14 @@ export class CameraPass extends Pass {
     }));
   }
   setSize(w, h) { this.quad.material.uniforms.uRes.value.set(w, h); }
+  // Where the camera is on its steady path this frame, before any shake is added.
+  steady(cam) { cam.updateMatrixWorld(); this.cur.multiplyMatrices(cam.projectionMatrix, cam.matrixWorld.clone().invert()); this.hasSteady = true; }
   render(renderer, writeBuffer, readBuffer) {
     const u = this.quad.material.uniforms, cam = this.camera;
-    const vp = new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+    const vp = this.hasSteady ? this.cur.clone() : new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
     if (this.first) { this.prev.copy(vp); this.first = false; }
     u.tDiffuse.value = readBuffer.texture; u.tDepth.value = readBuffer.depthTexture; u.uInvProj.value.copy(cam.projectionMatrixInverse); u.uCamWorld.value.copy(cam.matrixWorld);
-    u.uPrev.value.copy(this.prev); u.uNear.value = cam.near; u.uFar.value = cam.far; u.uBlur.value = this.blur; u.uDof.value = this.dof;
+    u.uPrev.value.copy(this.prev); u.uCur.value.copy(vp); u.uNear.value = cam.near; u.uFar.value = cam.far; u.uBlur.value = this.blur; u.uDof.value = this.dof;
     // The shutter is open half of each frame, but no longer than a 1/30 s frame would hold it.
     u.uShutter.value = 0.5 * Math.min(1, (1 / 30) / Math.max(1e-3, this.dt));
     renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer); this.quad.render(renderer);

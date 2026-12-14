@@ -284,7 +284,8 @@ export class Combat {
       // Steel, stone, ice and wood leave only a faint wake of disturbed air; hot metal smokes; light leaves a fading tail.
       else if (PHYSICAL.has(s)) { if (P.streaks && Math.random() < 0.15) P.streaks.emit(x, p.y, z, -p.dir.x * 3, 0, -p.dir.z * 3, 0xdfe6ea, 0.03, 0.12, 0, 0); }
       else if (s === 'moltenSword') { if (Math.random() < 0.2) this.g.smoke.emit(x, p.y, z, 0, 0.6, 0, 0x4a423c, 0.3, 0.9, 0.6, 0.6, 1.5, 1); }
-      else if (Math.random() < 0.6) P.emit(x + r() * 0.1, p.y + r() * 0.1, z + r() * 0.1, 0, 0, 0, p.color, 0.3, 0.22, 0, 0, 0.05, KIND.glow);
+      // Anything else tears through the air: a thin wake of bent light behind it, no trail of coloured glow.
+      else if (Math.random() < 0.35) this.g.haze?.heat(x, p.y, z, 0.5 * (p.o.size || 1), 0.18, 1.5);
     }
   }
   // A projectile meets the ground or a piece: it knocks pieces loose, marks the land and bursts if it explodes.

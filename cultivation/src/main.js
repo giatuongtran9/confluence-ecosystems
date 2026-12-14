@@ -857,6 +857,8 @@ class Game {
       this.camera.updateProjectionMatrix();
     }
     const sh = this.shakeAmt * this.shakeAmt * 0.5;
+    // The camera's steady path (before shake) is what motion blur follows: a shake is a jolt, not a sweep.
+    this.camera.position.copy(this.camPos); this.camera.lookAt(this.camPos.clone().add(this.camFwd)); this.camera.updateMatrixWorld(); this.cameraPass.steady(this.camera);
     this.camera.position.copy(this.camPos).add(V.set((Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh));
     this.camera.lookAt(this.camPos.clone().add(this.camFwd));
     const p = this.player.pos;

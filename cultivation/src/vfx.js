@@ -155,6 +155,14 @@ export class Particles {
       const fiery = (HSL.h < 0.14 || HSL.h > 0.96) && HSL.s > 0.9 && HSL.l > 0.3 && HSL.l < 0.75;
       kind = size < 0.22 ? KIND.spark : fiery ? KIND.flame : KIND.glow;
     }
+    // Nothing in the valley is a floating ball of coloured light. A big soft ball of colour is a breath of vapour or dust
+    // with a little of that colour in it; a small one is a speck of real stuff (a petal, pollen, a snowflake, a grain)
+    // that takes the light instead of giving it.
+    if (kind === KIND.glow) {
+      tmpColor.getHSL(HSL);
+      if (size >= 0.35 && this.smoke) { tmpColor.setHSL(HSL.h, HSL.s * 0.3, Math.min(0.86, 0.5 + HSL.l * 0.35)); this.smoke.emit(x, y, z, vx, vy, vz, tmpColor.getHex(), size * 1.2, life * 1.5, size * 1.3, 0.3, Math.max(1.2, drag)); return; }
+      if (this.chunks) { this.chunks.emit(x, y, z, vx, vy, vz, tmpColor.getHex(), Math.min(size, 0.3), life * 1.2, grav, drag); return; }
+    }
     // Sparks are drawn as streaks along their flight, and bounce where they land.
     if (kind === KIND.spark && this.streaks) { this.streaks.emit(x, y, z, vx, vy, vz, color, size, life, grav, drag); return; }
     // Flames make the air above them shimmer.
@@ -337,7 +345,11 @@ export class Streaks {
   emit(x, y, z, vx, vy, vz, color, size = 0.15, life = 0.6, grav = 0, drag = 0) {
     const i = this.i, i3 = i * 3; this.i = (this.i + 1) % this.max;
     this.pos[i3] = x; this.pos[i3 + 1] = y; this.pos[i3 + 2] = z; this.vel[i3] = vx; this.vel[i3 + 1] = vy; this.vel[i3 + 2] = vz;
-    tmpColor.set(color); this.col[i3] = tmpColor.r; this.col[i3 + 1] = tmpColor.g; this.col[i3 + 2] = tmpColor.b;
+    tmpColor.set(color);
+    // A spark is hot metal, grit or a drop of water: it burns white, yellow or orange, or shines pale. A strongly coloured
+    // spark of violet, green or blue light does not exist, so such colours fade toward a pale, white-hot tint.
+    if (!this.solid) { tmpColor.getHSL(HSL); if (HSL.s > 0.45 && HSL.l > 0.3 && HSL.l < 0.8 && HSL.h > 0.17 && HSL.h < 0.95) tmpColor.setHSL(HSL.h, HSL.s * 0.25, Math.max(0.82, HSL.l)); }
+    this.col[i3] = tmpColor.r; this.col[i3 + 1] = tmpColor.g; this.col[i3 + 2] = tmpColor.b;
     this.w[i] = Math.min(this.solid ? 0.14 : 0.09, Math.max(0.025, size * (this.solid ? 0.4 : 0.28))); this.life[i] = this.max0[i] = life * 1.25; this.alpha[i] = 1;
     this.grav[i] = grav; this.drag[i] = Math.min(drag, 2.5); this.gy[i] = this.ground ? this.ground(x, z) : -1e4;
   }
