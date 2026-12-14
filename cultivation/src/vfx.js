@@ -125,7 +125,7 @@ export class Particles {
             vec2 pc = gl_PointCoord; if (fract(seed * 0.37) > 0.5) pc.x = 1.0 - pc.x;
             vec4 f = flip(uFire, pc, uTime * 30.0 + fract(seed * 0.173) * 64.0, true);
             float temp = clamp(f.r * (0.86 - vAge * 0.45), 0.0, 1.0);
-            a = f.a * vAlpha * smoothstep(0.04, 0.3, temp) * 0.9;
+            a = f.a * vAlpha * smoothstep(0.04, 0.3, temp) * 0.9 * smoothstep(0.5, 0.3, length(gl_PointCoord - 0.5));
             vec3 bb = blackbody(temp);
             float warmFire = step(vColor.g, vColor.r * 1.05) * step(vColor.b, vColor.r * 0.65);
             c = mix(vColor * (0.45 + temp * 2.4) + vec3(1.0) * smoothstep(0.75, 1.0, temp) * 1.6, bb, warmFire);
@@ -241,10 +241,94 @@ export class Particles {
       size[i] = s1[i] + (s0[i] - s1[i]) * t; alpha[i] = Math.min(1, t * 2.2); age[i] = 1 - t;
     }
     for (const n of ['position', 'color', 'size', 'alpha', 'kind', 'rot', 'age', 'gy']) this.geo.attributes[n].needsUpdate = true;
-    this.smoke?.update(dt); this.streaks?.update(dt); this.chunks?.update(dt);
+    this.smoke?.update(dt); this.streaks?.update(dt); this.chunks?.update(dt); this.ribbons?.update(dt);
   }
 }
 const HSL = {};
+
+// Trails. A thing that flies fast is seen as a streak: the eye keeps where it was a moment ago. A ribbon follows the
+// thing through the air, turned to face the camera, widest and densest at the head and thinning and fading toward
+// its tail, and when the thing is gone what is left of the streak fades out where it lies.
+//   glow: light (fire, lightning, qi), added to what is behind it; otherwise matter (spray, dust, air), laid over it.
+const RIB_N = 28;
+export class Ribbons {
+  constructor(scene) {
+    this.scene = scene; this.list = []; this.camera = null;
+    const mk = add => new THREE.ShaderMaterial({
+      vertexShader: `attribute vec4 rc; attribute vec2 ruv; varying vec4 vC; varying vec2 vUv;
+        void main(){ vC = rc; vUv = ruv; vec4 mv = viewMatrix * vec4(position, 1.0); vC.a *= smoothstep(1.2, 4.0, -mv.z); gl_Position = projectionMatrix * mv; }`,
+      fragmentShader: `varying vec4 vC; varying vec2 vUv; uniform float uTime;
+        float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
+        void main(){
+          // Soft across its width; broken up along its length, the broken parts sliding back as the streak is drawn.
+          float across = 1.0 - abs(vUv.y * 2.0 - 1.0);
+          float body = pow(max(across, 0.0), 1.6);
+          float grain = 0.55 + 0.45 * n(vec2(vUv.x * 9.0 - uTime * 6.0, vUv.y * 3.0)) * n(vec2(vUv.x * 23.0 + uTime * 3.0, vUv.y * 5.0 + 3.0));
+          float a = vC.a * body * mix(1.0, grain, smoothstep(0.08, 0.6, vUv.x));
+          if (!(a >= 0.004)) discard;
+          // The heart of a light streak runs hotter than its edges.
+          vec3 c = vC.rgb * (1.0 + ${add ? '0.9' : '0.15'} * pow(across, 6.0));
+          gl_FragColor = vec4(c, a);
+        }`,
+      uniforms: { uTime: { value: 0 } }, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      blending: add ? THREE.AdditiveBlending : THREE.NormalBlending,
+    });
+    this.mats = { glow: mk(true), matter: mk(false) };
+    const idx = []; for (let i = 0; i < RIB_N - 1; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } this.index = idx;
+  }
+  // o: { color, width, length (metres of streak), glow, k (brightness), opacity, fade (s after the thing is gone), taper }
+  follow(obj, o = {}) {
+    const g = new THREE.BufferGeometry(), N = RIB_N;
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 6), 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('rc', new THREE.BufferAttribute(new Float32Array(N * 8), 4).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('ruv', new THREE.BufferAttribute(new Float32Array(N * 4), 2).setUsage(THREE.DynamicDrawUsage));
+    g.setIndex(this.index);
+    const m = new THREE.Mesh(g, o.glow ? this.mats.glow : this.mats.matter); m.frustumCulled = false; m.renderOrder = o.glow ? 5 : 3;
+    const c = new THREE.Color(o.color ?? 0xffffff).multiplyScalar(o.k ?? 1);
+    const r = { obj, mesh: m, pts: [], col: c, w: o.width ?? 0.3, len: o.length ?? 4, op: o.opacity ?? 0.8, fade: o.fade ?? 0.35, taper: o.taper ?? 1, gone: 0, wob: o.wobble || 0, t: Math.random() * 10, rise: o.rise || 0 };
+    this.scene.add(m); this.list.push(r); return r;
+  }
+  update(dt) {
+    this.mats.glow.uniforms.uTime.value += dt; this.mats.matter.uniforms.uTime.value += dt;
+    const cam = this.camera?.position; if (!cam) return;
+    const P = new THREE.Vector3(), T = new THREE.Vector3(), V = new THREE.Vector3(), S = new THREE.Vector3();
+    for (let i = this.list.length - 1; i >= 0; i--) {
+      const r = this.list[i]; r.t += dt;
+      if (r.obj?.parent && r.obj.visible === false && !r.pts.length) continue; // not let loose yet
+      const alive = r.obj && r.obj.parent && r.obj.visible !== false && !r.stop;
+      if (alive) {
+        r.obj.getWorldPosition(P);
+        const last = r.pts[0];
+        if (!last || last.p.distanceToSquared(P) > 0.0004) r.pts.unshift({ p: P.clone(), age: 0 });
+        else last.p.copy(P);
+      } else r.gone += dt;
+      // Drop the tail past the streak's length; let the old points drift up a little (hot air, spray settling).
+      let d = 0;
+      for (let k = 0; k < r.pts.length; k++) { const q = r.pts[k]; q.age += dt; if (r.rise) q.p.y += r.rise * dt; if (k > 0) d += q.p.distanceTo(r.pts[k - 1].p); if (d > r.len || k >= RIB_N - 1) { r.pts.length = k + 1; break; } }
+      const life = alive ? 1 : Math.max(0, 1 - r.gone / r.fade);
+      if (life <= 0 || (!alive && r.pts.length < 2)) { this.scene.remove(r.mesh); r.mesh.geometry.dispose(); this.list.splice(i, 1); continue; }
+      const pa = r.mesh.geometry.attributes.position.array, ca = r.mesh.geometry.attributes.rc.array, ua = r.mesh.geometry.attributes.ruv.array, n = r.pts.length;
+      let run = 0;
+      for (let k = 0; k < RIB_N; k++) {
+        const q = r.pts[Math.min(k, n - 1)], prev = r.pts[Math.max(0, Math.min(k, n - 1) - 1)], next = r.pts[Math.min(n - 1, k + 1)];
+        if (k > 0 && k < n) run += q.p.distanceTo(r.pts[k - 1].p);
+        const u = Math.min(1, run / r.len);
+        T.subVectors(prev.p, next.p); if (T.lengthSq() < 1e-8) T.set(0, 0, 1); T.normalize();
+        V.subVectors(cam, q.p).normalize(); S.crossVectors(T, V); if (S.lengthSq() < 1e-8) S.set(0, 1, 0); S.normalize();
+        const wob = r.wob ? Math.sin(r.t * 9 - run * 3) * r.wob * u : 0;
+        const w = r.w * (1 - u * r.taper * 0.85) * (k >= n ? 0 : 1) * (0.6 + 0.4 * life);
+        const j = k * 6;
+        pa[j] = q.p.x + S.x * (w + wob); pa[j + 1] = q.p.y + S.y * (w + wob); pa[j + 2] = q.p.z + S.z * (w + wob);
+        pa[j + 3] = q.p.x - S.x * (w - wob); pa[j + 4] = q.p.y - S.y * (w - wob); pa[j + 5] = q.p.z - S.z * (w - wob);
+        const a = r.op * life * (1 - u) ** 1.3 * Math.min(1, run / (r.w * 2 + 0.05) + 0.25) * (k >= n ? 0 : 1);
+        for (const s of [0, 4]) { ca[k * 8 + s] = r.col.r; ca[k * 8 + s + 1] = r.col.g; ca[k * 8 + s + 2] = r.col.b; ca[k * 8 + s + 3] = a; }
+        ua[k * 4] = u; ua[k * 4 + 1] = 0; ua[k * 4 + 2] = u; ua[k * 4 + 3] = 1;
+      }
+      const at = r.mesh.geometry.attributes; at.position.needsUpdate = at.rc.needsUpdate = at.ruv.needsUpdate = true;
+    }
+  }
+}
 
 // Dust and smoke: soft billows with ordinary blending, so they darken what is behind them, lit from above and
 // turning slowly as they rise, spread and thin.
@@ -270,6 +354,7 @@ export class Smoke {
         varying vec3 vC; varying float vA; varying float vRot; varying float vWarm; varying float vY; varying float vGy; varying float vSize; varying vec2 vSun; varying float vAge; uniform float uScale; uniform vec3 uSun;
         void main(){ vAge = age; vC = color; vA = alpha; vRot = rot; vWarm = warm; vY = position.y; vGy = gy; vSize = size; vec4 mv = modelViewMatrix * vec4(position, 1.0);
           vec3 s = mat3(viewMatrix) * uSun; vSun = normalize(vec2(s.x, -s.y) + 1e-4);
+          vA *= smoothstep(0.8, 3.5, -mv.z - size * 0.5);
           gl_PointSize = (alpha > 0.0 && mv.z < -0.2) ? clamp(size * uScale / -mv.z, 0.0, 512.0) : 0.0; gl_Position = projectionMatrix * mv; }`,
       fragmentShader: `varying vec3 vC; varying float vA; varying float vRot; varying float vWarm; varying float vY; varying float vGy; varying float vSize; varying vec2 vSun; varying float vAge; uniform sampler2D uMap; uniform float uTime; uniform sampler2D uSmoke; uniform float uFB;
         ${ATLAS_UV}
@@ -281,15 +366,16 @@ export class Smoke {
             vec2 pc = gl_PointCoord; if (fract(vRot * 1.37) > 0.5) pc.x = 1.0 - pc.x;
             float seed = fract(vRot * 0.61);
             vec4 f = flip(uSmoke, pc, 4.0 + (vAge * 0.85 + seed * 0.15) * 58.0, false);
-            float a = f.a * vA * 1.15;
+            float edge = smoothstep(0.5, 0.26, length(gl_PointCoord - 0.5));
+            float a = pow(f.a, 1.25) * vA * 1.1 * edge;
             float fy = vY + (0.5 - gl_PointCoord.y) * vSize * 1.1;
             a *= smoothstep(vGy - 0.05, vGy + 0.2 + vSize * 0.3, fy);
             if (!(a >= 0.005)) discard;
             vec2 q = gl_PointCoord - 0.5;
             float sun = clamp(0.45 + dot(q, vSun) * 1.4, 0.0, 1.0);
-            float lit = 0.2 + 0.62 * f.r * (0.6 + 0.4 * sun) + 0.3 * f.g * sun;
+            float lit = 0.3 + 0.55 * f.r * (0.6 + 0.4 * sun) + 0.22 * f.g * sun;
             vec3 c = vC * lit * mix(vec3(0.86, 0.90, 0.96), vec3(1.08, 1.03, 0.96), f.r);
-            c += blackbody(0.35 + 0.48 * f.g) * vWarm * (0.35 + 1.2 * f.g * (1.0 - f.r * 0.5));
+            c += blackbody(0.35 + 0.4 * f.g) * vWarm * (0.2 + 0.7 * f.g * (1.0 - f.r * 0.5)) * smoothstep(0.25, 0.75, f.a);
             gl_FragColor = vec4(c, a); return;
           }
           vec2 q = gl_PointCoord - 0.5;
@@ -696,7 +782,7 @@ export function pyroMaterial({ mode = 0, scale = 2.4, seed = 0, roll = 0, opacit
         float fissure = pow(max(0.0, valley), 1.45);
         float coolCurve = smoothstep(0.08, 0.85, uProg);
         float flash = 1.0 - smoothstep(0.0, 0.14, uProg);
-        float heat = clamp(fissure * (1.52 - coolCurve * 1.08) + flash * 0.65 + (fine - 0.52) * 0.34, 0.0, 1.0);
+        float heat = clamp(fissure * (1.52 - coolCurve * 1.08) + flash * 0.4 + (fine - 0.52) * 0.34, 0.0, 1.0);
         // Underside of mushroom/fireball stays hotter from rising stem convection.
         heat = clamp(heat + smoothstep(0.2, -0.85, vObj.y) * 0.18 * (1.0 - uProg * 0.65), 0.0, 1.0);
         // High-contrast sunlit dark charcoal/obsidian soot shading.
@@ -1109,7 +1195,7 @@ export function projectileMesh(style, color, size = 1) {
       add(G.box, realMats().grip, 0.06, 0.06, 0.32, -0.65);
       break;
     }
-    case 'leaf': case 'leafBlade': core = add(G.sphere, realMats().leaf, 0.24, 0.035, 0.48); core.castShadow = true; if (style === 'leafBlade') add(G.box, realMats().steel, 0.025, 0.02, 0.9); break;
+    case 'leaf': case 'leafBlade': core = add(G.sphere, realMats().leaf, 0.34, 0.04, 0.66); core.castShadow = true; if (style === 'leafBlade') add(G.box, realMats().steel, 0.025, 0.02, 0.9); break;
     case 'thorn': core = add(G.cone, matterMat(0x5a4a2a, 0.7), 0.1, 0.7, 0.1); core.rotation.x = Math.PI / 2; core.castShadow = true; break;
     case 'droplet': core = add(G.sphere, realMats().water, 0.26, 0.26, 0.38); break;
     case 'orb': core = add(G.sphere, auraMat(0xffffff, 2.2, 1, { pow: 2.5 }), 0.12, 0.12, 0.12); add(G.sphere, auraMat(color, 1.8, 1, { pow: 1.3 }), 0.38, 0.38, 0.38); break;
@@ -1117,7 +1203,7 @@ export function projectileMesh(style, color, size = 1) {
       // A boiling solar-granulated incandescent core inside multi-layer turbulent plasma streaming back into a bow-shock wake.
       const solMat = solarMaterial();
       core = flameMesh(G.fsphere, solMat); core.scale.set(0.36, 0.36, 0.42); grp.add(core);
-      const f1 = flameMesh(G.fsphere, flameMaterial(0xfff6d8, 0xff8a22, 0xa81c04, { speed: 5.5, scale: 3.2 })); f1.scale.set(0.58, 0.58, 0.92); f1.position.z = -0.14; grp.add(f1);
+      const f1 = flameMesh(G.fsphere, flameMaterial(0xffd890, 0xff7a1c, 0xa01a04, { speed: 5.5, scale: 3.2 })); f1.scale.set(0.58, 0.58, 0.92); f1.position.z = -0.14; grp.add(f1);
       const f2 = flameMesh(G.fsphere, flameMaterial(0xffb858, 0xe8440a, 0x3a0802, { opacity: 0.72, speed: 6.8, scale: 4.1 })); f2.scale.set(0.86, 0.86, 1.55); f2.position.z = -0.36; grp.add(f2);
       const f3 = flameMesh(G.fsphere, flameMaterial(0xff6a20, 0x8a1604, 0x160301, { opacity: 0.42, speed: 7.5, scale: 4.8 })); f3.scale.set(1.08, 1.08, 2.15); f3.position.z = -0.62; grp.add(f3);
       // A ball of fire as big as a house is mostly smoke: black soot rolls over it, torn open where the fire burns through.
@@ -1235,10 +1321,11 @@ export function strikeMesh(style, color) {
     case 'meteor': {
       // Superheated magma-cracked asteroid with blazing atmospheric re-entry plasma bow-shock cone streaming above it.
       add(rockMats().geo, rockMats().magma, 3.8, 3.3, 3.6);
-      const bow = flameMesh(G.fsphere, flameMaterial(0xfff4d0, 0xff7a18, 0x6a1004, { opacity: 0.82, speed: 6.2, scale: 2.4 }));
-      bow.scale.set(2.3, 4.4, 2.3); bow.position.y = 2.4; grp.add(bow);
-      const wake = flameMesh(G.fsphere, flameMaterial(0xffa038, 0xc82806, 0x220401, { opacity: 0.45, speed: 7.4, scale: 3.2 }));
-      wake.scale.set(3.0, 6.2, 3.0); wake.position.y = 4.2; grp.add(wake);
+      // Additive, so it is kept orange and thin: seven of them falling together must not add up to a white wall.
+      const bow = flameMesh(G.fsphere, flameMaterial(0xffb050, 0xe85a10, 0x5a0e02, { opacity: 0.42, speed: 6.2, scale: 2.4 }));
+      bow.scale.set(2.1, 3.6, 2.1); bow.position.y = 2.0; grp.add(bow);
+      const wake = flameMesh(G.fsphere, flameMaterial(0xe0701c, 0x8a1c04, 0x1a0301, { opacity: 0.22, speed: 7.4, scale: 3.2 }));
+      wake.scale.set(2.6, 5.4, 2.6); wake.position.y = 3.8; grp.add(wake);
       break;
     }
     case 'pillar': add(rockMats().column, rockMats().stone, 0.75, 5, 0.75, 2.5); add(rockMats().geo, rockMats().stone, 1.7, 0.9, 1.6, 5.0); break;

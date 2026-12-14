@@ -13,6 +13,35 @@ const V3 = THREE.Vector3;
 const rnd = (a, b) => a + Math.random() * (b - a);
 const FLAME = () => (Math.random() < 0.4 ? 0xffb040 : Math.random() < 0.6 ? 0xff6a2b : 0xff4a18);
 // Things that fly as themselves (steel, stone, water, ice, wood, paper): they leave no trail of light behind them.
+// The streak each kind of shot leaves through the air (Ribbons in vfx.js): light for fire, lightning and qi, matter for
+// spray, dust and the air a blade cuts. A function of the shot's colour; sizes are for a shot of size 1.
+const AIR = { color: 0xdfe8f0, width: 0.09, length: 5, glow: true, k: 0.32, opacity: 0.5 };
+const TRAILS = {
+  fireball: c => [{ color: 0xff6a1c, width: 0.42, length: 5, glow: true, k: 1.15, opacity: 0.7, rise: 0.8 }, { color: 0x2a2420, width: 0.55, length: 7.5, opacity: 0.32, rise: 1.3, taper: 0.2, fade: 0.8 }],
+  ember: c => [{ color: 0xff7a2a, width: 0.14, length: 2.6, glow: true, k: 1.2, opacity: 0.8, rise: 0.5 }],
+  lava: c => [{ color: 0xff5a14, width: 0.3, length: 3, glow: true, k: 1.0, opacity: 0.6 }, { color: 0x302824, width: 0.45, length: 5, opacity: 0.35, rise: 1, taper: 0.3, fade: 0.8 }],
+  moltenSword: c => [{ color: 0xff6a20, width: 0.1, length: 3.5, glow: true, k: 1.1, opacity: 0.7 }, { color: 0x3a3430, width: 0.22, length: 4, opacity: 0.3, rise: 0.8, fade: 0.7 }],
+  droplet: c => [{ color: 0xeaf6ff, width: 0.24, length: 4.5, opacity: 0.7, fade: 0.25 }, { color: 0x9fd0ee, width: 0.08, length: 3.5, glow: true, k: 0.5, opacity: 0.6 }, { color: 0xf0f6fa, width: 0.5, length: 2.6, opacity: 0.16, taper: 0.3, fade: 0.5 }],
+  waterShark: c => [{ color: 0xcfe6f4, width: 0.6, length: 6, opacity: 0.4, taper: 0.5, fade: 0.5 }],
+  sword: c => [AIR, { color: c, width: 0.09, length: 6, glow: true, k: 1.0, opacity: 0.85 }],
+  leafBlade: c => [AIR, { color: 0x9ae07a, width: 0.05, length: 3, glow: true, k: 0.7, opacity: 0.5, wobble: 0.08 }],
+  kunai: c => [AIR], shard: c => [AIR, { color: c, width: 0.04, length: 3, glow: true, k: 0.7, opacity: 0.45 }],
+  shuriken: c => [{ ...AIR, width: 0.12, length: 3 }], giantShuriken: c => [{ ...AIR, width: 0.5, length: 6, opacity: 0.3 }],
+  icicle: c => [{ color: 0xcfeaff, width: 0.08, length: 4, glow: true, k: 0.65, opacity: 0.55 }, { color: 0xe6f2f8, width: 0.3, length: 2.5, opacity: 0.18, fade: 0.6 }],
+  iceSword: c => [{ color: 0xcfeaff, width: 0.06, length: 4, glow: true, k: 0.65, opacity: 0.55 }],
+  leaf: c => [{ color: 0x8ae070, width: 0.1, length: 3.2, glow: true, k: 0.75, opacity: 0.6, wobble: 0.14 }],
+  seed: c => [{ color: 0x9ae080, width: 0.1, length: 2.6, glow: true, k: 0.8, opacity: 0.6, wobble: 0.1 }],
+  thorn: c => [{ color: 0x6a5a3a, width: 0.08, length: 3, opacity: 0.4 }],
+  rock: c => [{ color: 0x8a7a62, width: 0.42, length: 3.5, opacity: 0.32, rise: 0.4, taper: 0.4, fade: 0.7 }],
+  windBlade: c => [{ color: 0xe8f4f0, width: 0.55, length: 3.5, opacity: 0.2, taper: 0.4 }],
+  windStar: c => [{ color: 0xe8f4f0, width: 0.3, length: 3.5, opacity: 0.25 }],
+  hound: c => [{ color: 0x120a1c, width: 0.4, length: 3, opacity: 0.5, rise: 0.3, fade: 0.6 }],
+  beastOrb: c => [{ color: 0x0a0610, width: 0.8, length: 4, opacity: 0.45, fade: 0.6 }],
+  ballLightning: c => [{ color: 0xc8b8ff, width: 0.16, length: 4, glow: true, k: 1.3, opacity: 0.75, wobble: 0.12 }],
+  chaos: c => [{ color: 0xb8a0ff, width: 0.35, length: 4.5, glow: true, k: 1.0, opacity: 0.6, wobble: 0.1 }],
+  orb: c => [{ color: c, width: 0.22, length: 4, glow: true, k: 1.0, opacity: 0.65 }],
+};
+TRAILS.default = TRAILS.orb;
 const PHYSICAL = new Set(['sword', 'iceSword', 'shard', 'leaf', 'leafBlade', 'thorn', 'icicle', 'shuriken', 'giantShuriken', 'kunai', 'clayBird', 'waterShark', 'rock', 'windStar', 'windBlade', 'beastOrb', 'hound']);
 // A field laid on the ground is drawn as the ground it makes: scorched, soaked, churned to mud, mossy, frosted.
 // tex: the mark it leaves; color: what that mark darkens or pales the ground to; peak: how strongly.
@@ -216,6 +245,8 @@ export class Combat {
     }
     mesh.visible = p.delay <= 0; mesh.position.set(p.x, p.y, p.z);
     this.scene.add(mesh); this.projectiles.push(p);
+    const R = this.pfx.ribbons, tr = !o.noTrail && (TRAILS[o.style] || (o.style === 'clayBird' ? null : TRAILS.default));
+    if (R && tr) { const s = Math.min(3, o.size || 1); for (const t of tr(color)) R.follow(mesh, { ...t, width: t.width * s, length: t.length * Math.sqrt(s) }); }
     return p;
   }
   updateProjectiles(dt) {
@@ -304,7 +335,7 @@ export class Combat {
         if (s === 'fireball' && Math.random() < 0.22) this.g.smoke.emit(x + r() * 0.3, p.y + r() * 0.3, z + r() * 0.3, r() * 0.5, 0.8, r() * 0.5, 0x3d3733, 0.5 * (p.o.size || 1), 1.1, 0.9, 0.5, 1.5);
         if (Math.random() < 0.15) P.emit(x, p.y, z, r() * 4, 1 + Math.random() * 2, r() * 4, 0xffc060, 0.12, 0.6, -3, 0.5);
       }
-      else if (s === 'droplet' && Math.random() < 0.3) P.emit(x + r() * 0.2, p.y + r() * 0.2, z + r() * 0.2, r(), r(), r(), 0xdff2ff, 0.16, 0.35, -6, 0);
+      else if (s === 'droplet') { if (P.streaks && Math.random() < 0.7) P.streaks.emit(x + r() * 0.2, p.y + r() * 0.2, z + r() * 0.2, r() * 2 - p.dir.x * 2, r() * 2, r() * 2 - p.dir.z * 2, Math.random() < 0.6 ? 0xeaf6ff : 0x9fcde8, 0.07, 0.4, -9, 0.3); }
       else if (s === 'lava') P.emit(x, p.y, z, r(), 0.5, r(), Math.random() < 0.6 ? 0xff7a2a : 0x553322, 0.7, 0.5, -1, 1);
       else if (s === 'chaos') { const c = p.o.colors ? ELEMENTS[p.o.colors[Math.floor(Math.random() * p.o.colors.length)]].color : 0xffffff; P.emit(x + r() * 0.6, p.y + r() * 0.6, z + r() * 0.6, r() * 2, r() * 2, r() * 2, c, 0.9, 0.5, 0, 2); }
       else if (s === 'rock') P.emit(x + r() * 0.4, p.y - 0.2, z + r() * 0.4, 0, 0, 0, 0x8a7050, 0.5, 0.3, -2);
@@ -518,21 +549,27 @@ export class Combat {
     const P = this.pfx, St = P.streaks, Ch = P.chunks || St, S = this.g.smoke, n = m => Math.max(1, Math.round(m * k));
     const out = sp => { const a = Math.random() * 6.28, e = rnd(-0.3, 1.1); return [Math.cos(a) * Math.cos(e) * sp, Math.sin(e) * sp + 1, Math.sin(a) * Math.cos(e) * sp]; };
     const el = (els || []).find(e => ELEMENTS[e]);
+    const lamp = (c, pw) => { if (k >= 0.6) this.g.schoolfx?.light({ x, y, z, abs: true }, c, pw * k, 5 + k * 3, 0.14, 0); };
     if (!St || !el) { P.burst({ x, z }, col, n(6), 3, { y, abs: true, size: 0.35, life: 0.3 }); return; }
     switch (el) {
-      case 'metal': for (let i = n(8); i--;) St.emit(x, y, z, ...out(rnd(4, 9)), Math.random() < 0.5 ? 0xffd9a0 : 0xffffff, 0.1, rnd(0.2, 0.45), -14, 0.4); break;
-      case 'water': for (let i = n(10); i--;) St.emit(x, y, z, ...out(rnd(2, 5)), Math.random() < 0.6 ? 0xeaf6ff : 0x9fcde8, 0.1, rnd(0.4, 0.7), -14, 0.3);
-        if (k >= 0.8) S?.emit(x, y, z, 0, 0.5, 0, 0xf2f6f8, 0.3 + k * 0.3, 0.8, 1.2, -0.2, 2); break;
-      case 'fire': for (let i = n(4); i--;) P.emit(x, y, z, ...out(rnd(1, 2.5)), FLAME(), 0.2 + k * 0.2, rnd(0.25, 0.45), 1.5, 2, 0.5, KIND.flame);
+      case 'metal': for (let i = n(18); i--;) St.emit(x, y, z, ...out(rnd(4, 11)), Math.random() < 0.5 ? 0xffd9a0 : 0xfff2dc, 0.13, rnd(0.2, 0.5), -14, 0.4);
+        lamp(0xffd8a0, 24); break;
+      case 'water': for (let i = n(24); i--;) St.emit(x, y, z, ...out(rnd(2, 6.5)), Math.random() < 0.6 ? 0xeaf6ff : 0x9fcde8, 0.12, rnd(0.4, 0.8), -14, 0.3);
+        for (let i = n(6); i--;) Ch.emit(x, y, z, ...out(rnd(1.5, 4)), 0xb8d8ec, 0.09, rnd(0.5, 0.8), -16, 0.3);
+        if (k >= 0.6) S?.emit(x, y, z, rnd(-0.6, 0.6), 0.8, rnd(-0.6, 0.6), 0xeef4f8, 0.35 + k * 0.25, 0.8, 1.1, -0.2, 2); break;
+      case 'fire': for (let i = n(9); i--;) P.emit(x, y, z, ...out(rnd(1, 3)), FLAME(), 0.28 + k * 0.25, rnd(0.25, 0.5), 1.5, 2, 0.5, KIND.flame);
+        lamp(0xff8a3a, 40);
         if (k >= 0.8) S?.emit(x, y + 0.3, z, 0, 1, 0, 0x3a3432, 0.4 + k * 0.2, 1.2, 0.8, 0.6, 1.5, 1); break;
-      case 'earth': for (let i = n(7); i--;) Ch.emit(x, y, z, ...out(rnd(2, 5)), Math.random() < 0.5 ? 0x3a2c20 : 0x55452f, 0.12, rnd(0.5, 0.9), -18, 0.3);
-        if (k >= 0.8) S?.emit(x, y, z, rnd(-0.5, 0.5), 0.6, rnd(-0.5, 0.5), 0x8a7c66, 0.4 + k * 0.3, 1.2, 1, 0.1, 2); break;
+      case 'earth': for (let i = n(16); i--;) Ch.emit(x, y, z, ...out(rnd(2, 6)), Math.random() < 0.5 ? 0x3a2c20 : 0x55452f, rnd(0.1, 0.2), rnd(0.5, 0.9), -18, 0.3);
+        if (k >= 0.6) for (let i = 3; i--;) S?.emit(x, y, z, rnd(-1.2, 1.2), rnd(0.4, 1.2), rnd(-1.2, 1.2), 0x8a7c66, 0.5 + k * 0.35, 1.4, 1.4, 0.1, 2); break;
       case 'wood': for (let i = n(5); i--;) Ch.emit(x, y, z, ...out(rnd(2, 4)), Math.random() < 0.6 ? 0x6a5034 : 0x9a8060, 0.1, rnd(0.5, 0.9), -14, 0.6);
-        for (let i = n(2); i--;) Ch.emit(x, y, z, ...out(rnd(1, 3)), Math.random() < 0.5 ? 0x3e6a26 : 0x5a8a30, 0.16, rnd(1, 1.6), -2.5, 2.5); break;
-      case 'ice': for (let i = n(7); i--;) St.emit(x, y, z, ...out(rnd(3, 6)), Math.random() < 0.5 ? 0xe8f6ff : 0xa8d8f0, 0.1, rnd(0.3, 0.6), -16, 0.3);
+        for (let i = n(7); i--;) Ch.emit(x, y, z, ...out(rnd(1, 3.5)), Math.random() < 0.5 ? 0x3e6a26 : 0x6a9a38, 0.2, rnd(1, 1.8), -2.5, 2.5); break;
+      case 'ice': for (let i = n(16); i--;) St.emit(x, y, z, ...out(rnd(3, 7)), Math.random() < 0.5 ? 0xe8f6ff : 0xa8d8f0, 0.12, rnd(0.3, 0.6), -16, 0.3);
+        for (let i = n(5); i--;) Ch.emit(x, y, z, ...out(rnd(2, 4)), 0xcfe6f2, 0.1, rnd(0.5, 0.8), -18, 0.3);
         if (k >= 0.8) S?.emit(x, y, z, 0, 0.2, 0, 0xe6eef4, 0.4 + k * 0.3, 1.2, 1.4, -0.1, 2); break;
       case 'wind': if (S) for (let i = n(3); i--;) { const a = Math.random() * 6.28; S.emit(x, y, z, Math.cos(a) * 3, 0.4, Math.sin(a) * 3, 0xa89a80, 0.4 + k * 0.3, 0.8, 1.2, 0, 2); } break;
-      case 'thunder': for (let i = n(8); i--;) St.emit(x, y, z, ...out(rnd(5, 10)), Math.random() < 0.5 ? 0xd8d0ff : 0xffffff, 0.08, rnd(0.1, 0.3), -6, 0.6); break;
+      case 'thunder': for (let i = n(16); i--;) St.emit(x, y, z, ...out(rnd(5, 11)), Math.random() < 0.5 ? 0xd8d0ff : 0xffffff, 0.1, rnd(0.1, 0.3), -6, 0.6);
+        lamp(0xc8c0ff, 50); for (let i = Math.min(3, n(2)); i--;) this.g.schoolfx?.crackle?.(new V3(x, y, z), rnd(0.6, 1.2), 0xd8d0ff, false, 0.12); break;
       default: P.burst({ x, z }, col, n(6), 3, { y, abs: true, size: 0.35, life: 0.3 });
     }
   }
@@ -778,6 +815,10 @@ export class Combat {
     const s = { o, pos, col, tele, mesh, t: 0, delay: o.delay ?? 0.6, h: big ? 20 : 12, side: style === 'meteor' ? 12 : 0, landed: false, base: this.gy(pos.x, pos.z) };
     s.mesh.position.set(pos.x + s.side * 0.4, s.base + s.h, pos.z - s.side);
     this.strikes.push(s);
+    // What falls from the sky streaks down: a meteor trails fire and a long column of smoke, a sword cuts a line of air.
+    const R = this.pfx.ribbons;
+    if (R && style === 'meteor') { R.follow(mesh, { color: 0xff5a14, width: 1.3, length: 10, glow: true, k: 0.55, opacity: 0.45, rise: 1, fade: 0.2 }); R.follow(mesh, { color: 0x2a2420, width: 2.6, length: 22, opacity: 0.45, rise: 1.6, taper: 0.1, fade: 1.6 }); }
+    else if (R && (style === 'sword' || style === 'iceSword')) R.follow(mesh, { color: style === 'sword' ? 0xe4ecf2 : 0xd6eefc, width: 0.32, length: 9, opacity: 0.3, fade: 0.25 });
   }
   updateStrikes(dt) {
     for (let i = this.strikes.length - 1; i >= 0; i--) {
@@ -798,7 +839,7 @@ export class Combat {
           const style = o.style === 'meteor' ? 'eruption' : o.style === 'iceSword' ? 'frost' : o.style === 'moltenSword' ? 'fire' : 'element';
           this.explode({ ...o, pos: s.pos, style, color: s.col });
           o.onImpact?.(this.api, s.pos);
-          if (o.style === 'meteor') { this.fx.pillar(s.pos, 0xff6a20, 9, 0.8, 0.35, 2.0); s.mesh.visible = false; }
+          if (o.style === 'meteor') { this.fx.pillar(s.pos, 0xff5a18, 7, 0.55, 0.25, 1.2); s.mesh.visible = false; }
           if (o.style === 'orbFall') { this.fx.pillar(s.pos, s.col, 10, 0.8, 0.4); s.mesh.visible = false; }
         }
       } else {
