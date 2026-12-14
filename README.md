@@ -69,7 +69,7 @@ A second, separate game lives in `cultivation/`: a third-person cultivation sand
     | Curse Arts | a flickering blue-black aura licking up your body like cold fire, black sparks at the hand | every realm is a dome with its own inside: a shrine in a red dome full of flashing cuts, a dark void full of stars, a seashore with sand, sea and sun, the inside of a volcano, a garden of glowing flowers, a gold court of pillars over a judge's floor, still water with blades standing in it; a blue point that space falls into, a red point that bursts, both drifting together into violet that gouges a trench; a seam of white that opens into black where space is cut; the black spark's red lightning round a black heart |
 
     Triple and quad techniques on RMB and Q open their school's signature too.
-  - For example, Fire's book: Great Fire Breath, Meteor Shower, Dome of Black Flame, Opening Flame Arrow. Water and Fire: Steam Cannon, Boiling Rain, Page of the Geysers, Hundred Water Lenses. The five-phase root: Rain of a Thousand Light Arrows, Beast's Black Orb, Five-Phase Disintegration, Five Star Gates, Realm of the Boundless Void.
+  - For example, Fire's book: Great Fire Breath, Meteor Shower, Dome of Black Flame, Rite of the Inner Furnace. Water and Fire: Steam Cannon, Boiling Rain, Page of the Geysers, Hundred Water Lenses. The five-phase root: Rain of a Thousand Light Arrows, Beast's Black Orb, Five-Phase Disintegration, Five Star Gates, Realm of the Boundless Void.
 - **Magic circles.** Gathering, charging and the great techniques draw a magic circle that sweeps itself in with light, in the style of the circles of the mage anime: an outer band of runes, ticks and eight sigil-rings, and an inner star of your elements around their sigils (the alchemists' triangles for fire, water, earth and wind; a sword-cross for metal, a branching tree for wood, a six-armed flake for ice, a forked bolt for thunder). Each layer turns against the other.
   - While you gather, the circle opens in front of your hand and widens and spins faster as it fills. When you let go, it flares and two or three more open one after another along the technique's path.
   - Dashes, shields and guardians open a circle on the ground under you. Fields are laid down by a circle drawn under them, which follows them while you steer.
@@ -137,6 +137,37 @@ A second, separate game lives in `cultivation/`: a third-person cultivation sand
     - A fireball as tall as a house rolls with black soot torn open by the fire burning through it, and is drawn the size it hits instead of swelling to fill the screen.
     - The summoned salamander is one smooth animal, bent in an S, with stout splayed legs and wet, mottled black-and-orange skin. It lands half side-on, breathes, turns its head and lights the field when it breathes fire.
     - The five-phase sphere is a lens of bent air with a faint rim. Dust and motes of the five colours are dragged spiralling into it, instead of a white dome ringed with neon.
+  - **Fire and smoke are simulated, and the camera is a camera.**
+    - Flames and smoke puffs are played from flipbooks baked by a small 2D fluid simulation (`tools/bake_flipbooks.py`: buoyancy, vorticity confinement, cooling), so a flame licks and curls and a puff of smoke billows and tears apart instead of being a soft round sprite.
+    - Depth of field blurs the far valley and anything right in front of the lens; fast turns and fast-moving things smear with motion blur (measured against the camera before its shake, so a shaking camera does not blur the whole frame).
+    - The last glowing rings and coloured sparks are gone: rings that showed a pulse of force are now a ripple of bent air, gold hoops are metal, and spark colours are the colours hot metal and burning embers really are.
+- **Not every technique is damage: buffs, debuffs and crowd control** (`cultivation/src/status.js`). Each shows on the body it is on, as a body would show it, never as an icon or a coloured glow. Your own buffs are also listed above your health bar with their time left; a beast's are named as they land.
+
+  | On you | What it does | How it looks | From |
+  | --- | --- | --- | --- |
+  | Haste | faster on your feet; dash recovers sooner | wind streams off you as you run, your feet kick up dust, the air shimmers behind you | Riding the Gale, Thunder God's Step, Rite of the Inner Furnace, Peacock of Burning Fists |
+  | Stone Skin | takes almost half less damage | plates of rock grow over chest, shoulders and hips, and crumble to grit when it ends | Rock-Iron Body |
+  | Might | deals more damage | the skin flushes, the air round you bends with heat, steam rolls off your shoulders | Rite of the Whetted Will, Rite of the Inner Furnace, Peacock of Burning Fists |
+  | Renewal | heals every second | warm vapour and pollen-fine motes drift up off you | Grove of Renewal |
+  | Focus | qi flows twice as fast; techniques recover half again as fast | slow visible breaths; gravel lifts off the ground round your feet | Nature-Energy Kata |
+  | Veiled | beasts lose you beyond a few paces and wander | you fade to a shimmer in the air | Hidden in the Mist |
+
+  | On a beast | What it does | How it looks | From |
+  | --- | --- | --- | --- |
+  | Weakened | deals less damage, moves slower | the hide goes grey; it slumps, sweats and breathes hard | Gaze of the Old Oak, Water Prison, Numbing Mist Breath, Breath of the Frozen Calm |
+  | Exposed | takes a third more damage | the hide splits along raw red cracks and bleeds | Page of Crumbling Hide, Armour-Breaking Lance, Seven-Three Strike |
+  | Poisoned | loses health every second | sickly yellow-green blotches with dark veins, a sour reek, bile dripping from the mouth | Smouldering Spore Breath |
+  | Blinded | wanders; most attacks miss | grit caked round the eyes, a haze of dust at the head, a shaking head | Sky Slayer's Roar, Steam Veil, Smouldering Spore Breath, Hidden in the Mist |
+  | Terrified | runs from you and will not fight | pale, trembling, sweating, panting | Thunder Slayer's Roar |
+  | Asleep | does nothing until struck | sags and tilts, breathing slow clouds | Pollen of the Long Sleep |
+  | Sealed | cannot spit; the rival cannot cast | a paper talisman pasted on its brow, fluttering | Page of the Tempering Chains, Iron-Root Prison, Four-Post Sealing Wall |
+  | Airborne | helpless until it lands, then stunned a moment | thrown up in an arc, tumbling, landing in a thud of dust | Earthquake, Reed-Tossing Whirlwind, Bellows Blast |
+  | Rooted, Stunned, Frozen, Slowed | as before | rooted beasts now have vines wound up their legs; stunned ones sway | many |
+
+  - Four spells are now pure buffs or debuffs: **Rite of the Whetted Will** (metal), **Pollen of the Long Sleep** (wood), **Page of Crumbling Hide** (earth) and **Rite of the Inner Furnace** (fire).
+  - The rival in a duel takes every debuff too: asleep or airborne it cannot move, sealed or terrified it casts nothing, blinded its bolts go wide, weakened it hits softer. It shakes off sleep and fear in half the time a beast does.
+- **Sculpted creatures** (`tools/sculpt_creatures.py`, `assets/cultivation/creatures/`). The wolves, toads, ogres and the summoned salamander are sculpted as signed-distance fields, the way a sculptor blocks out a body: ribcage, haunches, shoulders, skull, muzzle, ears, warts and glands as rounded solids blended together, eye sockets and the line of the mouth carved out, a little noise for a coat or lumpy skin. The field is meshed with marching cubes, smoothed, painted (dark backs, pale bellies, blotches) and baked to GLB, one part per moving limb so the old rigs still walk them.
+  - Summoned spirits and doubles are robed figures standing in a curl of mist that turn to the beast they strike and raise a hand as they cast, instead of a glowing cone under a halo.
 - Three modes:
   - **Wander the Valley:** a sandbox with practice dummies.
   - **Beast Tide:** endless waves.

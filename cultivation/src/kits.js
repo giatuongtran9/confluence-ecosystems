@@ -67,8 +67,8 @@ const SINGLE = {
     title: 'Lord of the Floating Hills', motto: 'Turn gravity over, and the mountain falls up.',
     primary: { school: 'grimoire', form: 'Creation', name: 'Page of the Stone Bullet', cd: 0.55, desc: 'A page creates a stone the size of a head and hurls it. It knocks beasts back and cracks apart on impact.',
       cast: a => a.projectile({ dir: a.dir, style: 'rock', size: 1.2, speed: 21, dmg: 22, kb: 6, range: 20, explode: { radius: 1.5, dmg: 8 }, els: ['earth'] }) },
-    secondary: { school: 'guild', form: 'Earth Armour', name: 'Rock-Iron Body', cd: 7, qi: 20, desc: 'Your skin turns to rock and iron for 5s, shielding you, and the ground round you bursts outward and throws beasts away.',
-      cast: a => { a.shield({ amount: 60, duration: 5, el: 'earth' }); a.wave({ arc: 360, speed: 16, range: 5.5, dmg: 18, kb: 10, style: 'dust', els: ['earth'] }); } },
+    secondary: { school: 'guild', form: 'Earth Armour', name: 'Rock-Iron Body', cd: 7, qi: 20, desc: 'Your skin turns to rock and iron for 5s: plates of stone grow over you, a ward takes the first blows and the plates turn almost half of the rest; they crumble away when it ends. The ground round you bursts outward and throws beasts away.',
+      cast: a => { a.shield({ amount: 60, duration: 5, el: 'earth' }); a.buff({ kind: 'stoneskin', duration: 5 }); a.wave({ arc: 360, speed: 16, range: 5.5, dmg: 18, kb: 10, style: 'dust', els: ['earth'] }); } },
     ultimate: { school: 'monster', form: 'Gravity', name: 'Gravity Lift: Floating Hill', cd: 18, qi: 50, desc: 'You turn gravity over the target upside down. The land there tears out of the ground with every hall and tree on it and rises into the sky; aim while it rises and it flies there and comes down as a new hill.',
       cast: a => { a.vfx?.('gravity', { pos: a.target, radius: 9, duration: 2.5 }); a.great({ kind: 'uplift', pos: a.target, radius: 9, dmg: 200 }); } },
   },
@@ -265,8 +265,8 @@ const TRIPLE_KITS = {
   'metal+water+fire': {
     primary: T('mage', 'Quench Needles', 0.32, 0, 'Needles by turns red-hot and frozen: each one sets the next to react.',
       (a, s) => { s.n = (s.n || 0) + 1; a.projectile(s.n % 2 ? { dir: a.dir, style: 'moltenSword', size: 0.7, speed: 36, dmg: 11, pierce: 1, range: 22, els: [F, M] } : { dir: a.dir, style: 'shard', color: ICE, speed: 36, dmg: 10, freeze: 0.3, range: 22, els: [A] }); }),
-    secondary: T('realm', 'Steam Veil', 6, 20, 'A veil of steam for 4s that you lead with your aim. It is fire and water by turns, scalding and slowing.',
-      a => a.zone({ pos: a.target, radius: 4.5, duration: 4, tick: 0.35, dmg: 8, slow: 0.4, alternate: true, style: 'steam', els: [F, A] })),
+    secondary: T('realm', 'Steam Veil', 6, 20, 'A veil of steam for 4s that you lead with your aim. It is fire and water by turns, scalding, slowing and blinding what is caught in it.',
+      a => a.zone({ pos: a.target, radius: 4.5, duration: 4, tick: 0.35, dmg: 8, slow: 0.4, alternate: true, style: 'steam', els: [F, A], debuff: { kind: 'blind', duration: 2 } })),
     ultimate: T('slayer', 'Thousand-Fold Tempering', 18, 50, 'Five times a hammer of white-hot qi falls on the target and five times frost quenches it; then the whole forge bursts in steam.',
       a => { const at = a.target; for (let i = 0; i < 5; i++) { a.strike({ pos: around(at, 1.5), delay: 0.4 + i * 0.5, radius: 4, dmg: 34, style: 'moltenSword', els: [M, F], shake: 0.3 });
         a.after(0.7 + i * 0.5, api => api.explode({ pos: at, radius: 4.5, dmg: 16, freeze: 0.4, style: 'frost', els: [A] })); }
@@ -284,8 +284,8 @@ const TRIPLE_KITS = {
   'metal+fire+earth': {
     primary: T('slayer', 'Slag Shot', 0.4, 0, 'A lump of molten slag that bursts where it lands.',
       a => a.projectile({ dir: a.dir, style: 'lava', size: 0.8, speed: 22, dmg: 12, range: 20, explode: { radius: 1.6, dmg: 8, style: 'lava' }, els: [F, E] })),
-    secondary: T('slayer', 'Bellows Blast', 6, 20, 'A blast of furnace air in a cone, knocking beasts back and peppering them with embers.',
-      a => { a.wave({ dir: a.dir, arc: 70, speed: 22, range: 11, width: 1.8, dmg: 20, kb: 8, style: 'dust', color: 0xffa050, els: [F, E] });
+    secondary: T('slayer', 'Bellows Blast', 6, 20, 'A blast of furnace air in a cone, throwing beasts up and back and peppering them with embers.',
+      a => { a.wave({ dir: a.dir, arc: 70, speed: 22, range: 11, width: 1.8, dmg: 20, kb: 8, style: 'dust', color: 0xffa050, els: [F, E], debuff: { kind: 'lift', duration: 0.7, amount: 1.4 } });
         fan(a.dir, 8, 60).forEach(d => a.projectile({ dir: d, style: 'ember', speed: 26, dmg: 6, range: 12, els: [F] })); }),
     ultimate: T('grimoire', 'Casting of Ten Thousand Blades', 18, 50, 'A pool of molten metal floods the target, and from it twenty-four new-cast swords rise and fly outward in a spiral.',
       a => { const at = a.target; a.zone({ pos: at, radius: 5, duration: 4, tick: 0.35, dmg: 7, style: 'lava', els: [F, E] }); a.explode({ pos: at, radius: 5, dmg: 50, style: 'lava', els: [E, F], shake: 0.6 });
@@ -484,9 +484,9 @@ const VARIANT_KITS = {
     title: 'Wind Wanderer', motto: 'Nothing holds the wind, and the wind holds nothing back.',
     primary: T('grimoire', 'Wind Blade', 0.3, 0, 'A crescent of cut air that passes clean through four beasts and throws each one back.',
       a => { a.projectile({ dir: a.dir, style: 'windBlade', color: 0xc4f2dc, speed: 34, dmg: 11, pierce: 3, kb: 3, range: 22, els: [VW] }); a.vfx('gust', { dir: a.dir, length: 8, width: 1.5 }); }),
-    secondary: T('mage', 'Riding the Gale', 5, 20, 'Ride a gust eleven paces down your aim, cutting through what you pass, while the air you leave behind bursts out to either side and hurls beasts away.',
+    secondary: T('mage', 'Riding the Gale', 5, 20, 'Ride a gust eleven paces down your aim, cutting through what you pass, while the air you leave behind bursts out to either side and hurls beasts away. The wind stays at your back for 4s.',
       a => { const p = a.pos, d = flat(a.dir); a.vfx('gust', { dir: a.dir, length: 14, width: 4 });
-        a.dash({ dir: a.dir, dist: 11, duration: 0.22, dmg: 18, kb: 6, els: [VW] });
+        a.dash({ dir: a.dir, dist: 11, duration: 0.22, dmg: 18, kb: 6, els: [VW] }); a.buff({ kind: 'haste', duration: 4 });
         for (const s of [-1, 1]) a.wave({ from: add(p, d, 5), dir: { x: -d.z * s, z: d.x * s, y: 0 }, arc: 120, speed: 20, range: 7, dmg: 12, kb: 10, style: 'dust', color: 0xd8f0e4, els: [VW] }); }),
     ultimate: T('monster', 'Heaven-Scouring Tempest', 20, 50, 'A tornado of dust and torn grass rises at the target and follows your aim for 8s. It strips the roofs, lifts halls whole, drags beasts into it and flings everything it holds when it dies.',
       a => a.great({ kind: 'spout', look: 'wind', pos: a.target, duration: 8, dmg: 14 })),
@@ -495,12 +495,12 @@ const VARIANT_KITS = {
     title: 'Thunder Tribulation Lord', motto: 'Heaven tests the cultivator with lightning. You answer in kind.',
     primary: T('mage', 'Arc Bolt', 0.3, 0, 'A ball of lightning that leaps from beast to beast, stunning each for a breath and leaving it Charged.',
       a => a.projectile({ dir: a.dir, style: 'ballLightning', color: 0xb8a8ff, speed: 40, dmg: 11, bounce: 2, stun: 0.12, range: 22, els: [VT] })),
-    secondary: T('guild', "Thunder God's Step", 5, 20, 'Become lightning for an instant: you strike ten paces down your aim, every beast along the path is shocked and stunned, and a bolt falls where you land.',
+    secondary: T('guild', "Thunder God's Step", 5, 20, 'Become lightning for an instant: you strike ten paces down your aim, every beast along the path is shocked and stunned, and a bolt falls where you land. The lightning stays in your legs for 3s.',
       a => { const from = a.pos, d = flat(a.dir), to = add(from, d, 10);
         a.vfx('lightning', { from: { x: from.x, z: from.z }, to: { x: to.x, y: 1, z: to.z } });
         a.blink({ to, els: [VT], color: 0xc8b8ff });
         for (let i = 1; i <= 5; i++) a.explode({ pos: add(from, d, i * 2), radius: 1.6, dmg: 14, stun: 0.6, style: 'quiet', els: [VT] });
-        a.explode({ pos: to, radius: 2.6, dmg: 22, stun: 0.5, style: 'thunder', els: [VT] }); }),
+        a.explode({ pos: to, radius: 2.6, dmg: 22, stun: 0.5, style: 'thunder', els: [VT] }); a.buff({ kind: 'haste', duration: 3, amount: 0.45 }); }),
     ultimate: T('rite', 'Nine Heavens Tribulation', 22, 55, 'Storm clouds mass over the target and the tribulation falls: eight bolts strike among the beasts one after another, and the ninth, the heaviest, comes down on the centre and leaves a crater.',
       a => { const at = a.target; a.vfx('stormcloud', { pos: at, radius: 12, height: 24, duration: 4.6 });
         for (let i = 0; i < 8; i++) a.after(0.9 + i * 0.32, api => { const e = api.nearestN(at, 10, 8)[i]; api.explode({ pos: e ? { x: e.pos.x, z: e.pos.z } : around(at, 8), radius: 3, dmg: 48, stun: 0.8, style: 'thunder', els: [VT], shake: 0.25 }); });
@@ -529,9 +529,9 @@ export function channelOf(slot, def) {
   if (slot === 'ultimate') return 'charge';
   const used = new Set(), api = { pos: { x: 0, z: 0 }, dir: { x: 0, z: -1, y: 0 }, target: { x: 0, z: -8 }, potency: 1,
     after: (t, fn) => fn(api), heal() {}, flash() {}, shake() {}, vfx() {}, nearest: () => null, nearestN: () => [] };
-  for (const n of ['projectile', 'explode', 'zone', 'wave', 'strike', 'line', 'dash', 'shield', 'orbiters', 'summon', 'great', 'blink']) api[n] = () => { used.add(n); };
+  for (const n of ['projectile', 'explode', 'zone', 'wave', 'strike', 'line', 'dash', 'shield', 'orbiters', 'summon', 'great', 'blink', 'buff', 'debuff']) api[n] = () => { used.add(n); };
   def.cast(api, {});
-  if (used.has('dash') || used.has('shield') || used.has('orbiters') || used.has('blink')) return 'instant';
+  if (used.has('dash') || used.has('shield') || used.has('orbiters') || used.has('blink') || used.has('buff')) return 'instant';
   return used.has('zone') ? 'steer' : 'gather';
 }
 

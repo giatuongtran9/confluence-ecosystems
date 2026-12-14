@@ -52,9 +52,9 @@ export const NINJA = {
   'Molten Wheels': N('起爆', 'Exploding-Tag Kunai', 'Explosive Tags', 'Five kunai fly in a fan, each with a paper tag tied to its ring. They stick in the ground or in hide, the tags burn down for a breath, and then they all go off.',
     a => void a.vfx?.('kunaiThrow', {}) || fan(a.dir, 5, 40).forEach((d, i) => a.projectile({ dir: d, style: 'kunai', speed: 30, dmg: 8, range: 14, delay: i * 0.04, els: ['metal'],
       onEnd: (api, p) => { api.vfx?.('tagFuse', { pos: p, fuse: 0.7 }); api.after(0.7, b => b.explode({ pos: p, radius: 2.6, dmg: 26, style: 'fire', els: ['fire'], shake: 0.15 })); } })), { els: ['metal', 'fire'] }),
-  'Water-Blade Sweep': N('雾隐', 'Hidden in the Mist', 'Hidden Mist', 'A thick white mist rolls out of you and over the ground for five seconds. Beasts lost in it are cut again and again by blades they never see coming.',
+  'Water-Blade Sweep': N('雾隐', 'Hidden in the Mist', 'Hidden Mist', 'A thick white mist rolls out of you and over the ground for five seconds. You fade into it, and beasts lost in it are blind and cut again and again by blades they never see coming.',
     a => { const at = a.pos; a.vfx?.('hiddenMist', { pos: at, r: 9, life: 5 });
-      a.zone({ pos: at, radius: 9, duration: 5, tick: 0.45, dmg: 9, slow: 0.35, hidden: true, els: ['metal'] }); }, { els: ['metal', 'water'] }),
+      a.zone({ pos: at, radius: 9, duration: 5, tick: 0.45, dmg: 9, slow: 0.35, hidden: true, els: ['metal'], debuff: { kind: 'blind', duration: 1.5 } }); a.buff({ kind: 'veil', duration: 5 }); }, { els: ['metal', 'water'] }),
   'Leaf-Blade Whirl': N('旋风', 'Leaf Whirlwind Kick', 'Body Arts', 'No seals at all: you drop low and spin into a sweeping kick so fast it lifts a whirlwind of leaves, knocking down everything round you, then follow it with a rising kick.',
     a => { a.vfx?.('spinKick', {});
       a.wave({ arc: 360, speed: 20, range: 5.5, dmg: 28, kb: 9, stun: 0.5, style: 'dust', els: ['wood'], shake: 0.3 });
@@ -120,18 +120,18 @@ export const NINJA = {
   'Forge-Sea Tide': N('影分身', 'Barrage of Shadow Doubles', 'Shadow Doubles', 'Four doubles of you appear in puffs of smoke, each rushes a different beast and beats it with a flurry of blows, then they vanish the way they came.',
     a => { const list = a.nearestN(a.pos, 20, 4) || []; a.vfx?.('shadowDoubles', { n: 4, targets: list.map(e => ({ x: e.pos.x, z: e.pos.z })) });
       for (let k = 0; k < 3; k++) a.after(0.35 + k * 0.18, api => hitEach(api, list, { radius: 1.8, dmg: 14, kb: k === 2 ? 8 : 1, els: [['metal', 'water', 'fire', 'earth'][k]] }, 0.03)); }),
-  'Pyre Rampart': N('孔雀', 'Peacock of Burning Fists', 'Inner Gates', 'You force open an inner gate: steam pours off your skin, and you throw punches so fast the air ignites, a fan of burning fists spread out like a peacock’s tail.',
-    a => { a.vfx?.('innerGate', { life: 1.2 });
+  'Pyre Rampart': N('孔雀', 'Peacock of Burning Fists', 'Inner Gates', 'You force open an inner gate: steam pours off your skin, and you throw punches so fast the air ignites, a fan of burning fists spread out like a peacock’s tail. The gate stays open for 6s: you hit harder and move faster.',
+    a => { a.vfx?.('innerGate', { life: 1.2 }); a.buff({ kinds: ['might', 'haste'], duration: 6, amount: 0.3 });
       for (let i = 0; i < 15; i++) a.after(0.2 + i * 0.04, api => api.projectile({ dir: rot(api.dir, -42 + (i * 37) % 84), style: 'fireball', size: 0.7, speed: 30, dmg: 9, range: 14, explode: { radius: 1.4, dmg: 7 }, els: i % 2 ? ['fire'] : ['metal'] })); }, ),
-  'Cold Garden Cage': N('四柱', 'Four-Post Sealing Wall', 'Barrier Seal', 'Four posts drive themselves into the ground round the target and a shimmering violet wall stands between them for four seconds; beasts inside cannot get out and are worn down.',
+  'Cold Garden Cage': N('四柱', 'Four-Post Sealing Wall', 'Barrier Seal', 'Four posts drive themselves into the ground round the target and a shimmering violet wall stands between them for four seconds; beasts inside cannot get out, are sealed from spitting or casting, and are worn down.',
     a => { const at = a.target; a.vfx?.('sealBarrier', { pos: at, r: 5, life: 4 });
-      a.zone({ pos: at, radius: 5, duration: 4, tick: 0.5, dmg: 7, root: 0.6, pull: 1.5, hidden: true, els: ['metal', 'earth'] }); }),
+      a.zone({ pos: at, radius: 5, duration: 4, tick: 0.5, dmg: 7, root: 0.6, pull: 1.5, hidden: true, els: ['metal', 'earth'], debuff: { kind: 'silence', duration: 2 } }); }),
   'Storm Step': N('飞雷', 'Marked-Kunai Flash', 'Space-Time Mark', 'You throw three marked kunai at the nearest beasts and flash to each mark in turn, a streak of yellow light, cutting as you arrive.',
     a => { const near = (a.nearestN(a.pos, 20, 3) || []).map(e => ({ x: e.pos.x, z: e.pos.z })), list = near.length ? near : [a.target], start = a.pos;
       a.vfx?.('kunaiFlash', { from: start, targets: list });
       list.forEach((p, i) => a.after(0.2 + i * 0.18, api => { api.blink({ to: { x: p.x + 1.2, z: p.z + 1.2 }, color: 0xffe066, els: ['metal'], invuln: 0.3 }); api.explode({ pos: p, radius: 2.2, dmg: 30, kb: 4, style: 'quiet', els: [['metal', 'wood', 'water'][i % 3]] }); })); }),
-  'Spore Meadow': N('仙术', 'Nature-Energy Kata', 'Sage Arts', 'You stand still for a moment and the qi of the land flows into you, ringing your eyes with gold. Then you strike the air, and the force of nature itself hits everything ahead of you, twice.',
-    a => { const d = flat(a.dir); a.vfx?.('sageKata', { dir: d, life: 1.2 });
+  'Spore Meadow': N('仙术', 'Nature-Energy Kata', 'Sage Arts', 'You stand still for a moment and the qi of the land flows into you, ringing your eyes with gold. Then you strike the air, and the force of nature itself hits everything ahead of you, twice. The stillness stays with you for 8s: qi flows twice as fast.',
+    a => { const d = flat(a.dir); a.vfx?.('sageKata', { dir: d, life: 1.2 }); a.buff({ kind: 'focus', duration: 8 });
       a.after(0.55, api => api.wave({ dir: d, arc: 70, speed: 26, range: 11, dmg: 30, kb: 8, style: 'quiet', els: ['wood'], shake: 0.3 }));
       a.after(0.9, api => api.wave({ dir: d, arc: 70, speed: 26, range: 13, dmg: 30, kb: 10, style: 'quiet', els: ['earth'], shake: 0.4 })); }),
   'Page of the Five Weapons': N('兽玉', "Beast's Black Orb", 'Beast Orb', 'Five streams of colour pour together in front of you into a single orb so dense it turns black. It is fired down your aim, and where it lands it bursts in a dome that levels the ground.',

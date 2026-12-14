@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { ELEMENTS, ORDER, ALL } from './elements.js';
 import { GEO, glowMat, formationTexture, hdr, KIND, shellMat } from './vfx.js';
 import { creatureTexture, clothTexture } from './textures.js';
+import { tickStatus, statusVisuals, has, amtOf, helpless } from './status.js';
+import { CREATURE } from './creatures.js';
 
 export const ARENA_RADIUS = 80; // the walkable valley (see world.js LIMIT)
 
@@ -101,7 +103,7 @@ export function createPlayer(scene) {
   shieldMesh.scale.setScalar(1.3); shieldMesh.position.y = 1.1; shieldMesh.visible = false; g.add(shieldMesh);
   scene.add(g);
   return {
-    mesh: g, body, aura, shieldMesh, motes: [], sash, rig: { skirt, under, armL, armR, ribbon, tail, head }, stride: 0, castT: 0, lastPos: new THREE.Vector3(),
+    mesh: g, body, aura, shieldMesh, motes: [], sash, skinMat: T.skin, rig: { skirt, under, armL, armR, ribbon, tail, head }, stride: 0, castT: 0, lastPos: new THREE.Vector3(),
     pos: new THREE.Vector3(0, 0, 0), aim: { x: 0, z: -1 }, radius: 0.5, vel: new THREE.Vector3(), onGround: true, jumps: 0, dashCd: 0, moveDash: null,
     hp: 120, maxHp: 120, qi: 100, maxQi: 100, qiRegen: 9, speed: 9,
     shield: 0, shieldT: 0, shieldEnd: null, invuln: 0, hurtT: 0, dash: null, dead: false,
@@ -184,7 +186,62 @@ function limb(mat, r1, l1, r2, l2, foot) {
   if (foot) knee.add(foot(-l2));
   return [pivot, knee];
 }
+// The sculpted beasts (creatures.js): the same rigs as below, with the sculpted parts hung where the primitives were.
+function sculptedMesh(type) {
+  const C = CREATURE[{ wolf: 'wolf', spitter: 'toad', brute: 'ogre' }[type]]; if (!C) return null;
+  const T = mats(), g = new THREE.Group(), rig = { legs: [], arms: [] };
+  const part = (name, mat, p = [0, 0, 0], r = [0, 0, 0]) => mesh(C[name], mat, p, [1, 1, 1], r);
+  const wetEye = new THREE.MeshPhysicalMaterial({ color: 0x0a0806, roughness: 0.05, clearcoat: 1, clearcoatRoughness: 0.03 });
+  let skin;
+  // A two-segment sculpted limb on a pivot, the knee at the end of the upper segment.
+  const limb2 = (up, low, len) => { const pivot = new THREE.Group(), knee = new THREE.Group(); pivot.add(part(up, skin)); knee.position.y = -len; pivot.add(knee); knee.add(part(low, skin)); return [pivot, knee]; };
+  if (type === 'wolf') {
+    skin = new THREE.MeshStandardMaterial({ map: T.fur, roughness: 0.95, color: 0xffffff, vertexColors: true });
+    g.add(part('torso', skin));
+    const head = new THREE.Group(); head.position.set(0, 1.08, 0.72); g.add(head); rig.head = head;
+    head.add(part('head', skin));
+    // Amber eyes with a wet black pupil, set in the sockets; a black leathery nose.
+    for (const x of [-0.07, 0.07]) { head.add(mesh(GEO.sphere, new THREE.MeshPhysicalMaterial({ color: 0x8a5a14, roughness: 0.1, clearcoat: 1 }), [x, 0.035, 0.125], [0.026, 0.024, 0.02])); head.add(mesh(GEO.sphere, wetEye, [x * 1.02, 0.035, 0.14], [0.012, 0.016, 0.01])); }
+    head.add(mesh(GEO.sphere, new THREE.MeshPhysicalMaterial({ color: 0x111010, roughness: 0.3, clearcoat: 0.6 }), [0, -0.03, 0.34], [0.035, 0.028, 0.03]));
+    for (const [x, z, ph] of [[-0.17, 0.42, 0], [0.17, 0.42, Math.PI], [-0.16, -0.4, Math.PI], [0.16, -0.4, 0]]) {
+      const [p, k] = limb2('legU', 'legL', 0.3); p.position.set(x, 0.72, z); g.add(p); rig.legs.push({ p, k, ph, swing: 0.55 });
+    }
+    const tail = new THREE.Group(); tail.position.set(0, 0.9, -0.72); g.add(tail); rig.tail = tail;
+    tail.add(part('tail', skin, [0, 0, 0], [-0.7, 0, 0]));
+  } else if (type === 'spitter') {
+    skin = new THREE.MeshPhysicalMaterial({ map: T.wart, roughness: 0.45, color: 0xf0f0e0, vertexColors: true, clearcoat: 0.4, clearcoatRoughness: 0.5 });
+    g.add(part('body', skin, [0, 0, 0]));
+    const head = new THREE.Group(); head.position.set(0, 0.62, 0.48); g.add(head); rig.head = head;
+    head.add(part('head', skin));
+    // The vocal sac under the chin, pale and thin-skinned; it swells as the toad readies to spit.
+    const throat = mesh(new THREE.SphereGeometry(0.22, 18, 12), new THREE.MeshPhysicalMaterial({ color: 0xd8d090, roughness: 0.25, clearcoat: 0.8, transmission: 0.15, thickness: 0.3 }), [0, -0.2, 0.14], [1.1, 0.7, 0.9]); head.add(throat); rig.throat = throat;
+    for (const x of [-0.24, 0.24]) {
+      head.add(mesh(new THREE.SphereGeometry(0.1, 16, 12), new THREE.MeshPhysicalMaterial({ color: 0xb89030, roughness: 0.08, clearcoat: 1 }), [x, 0.2, 0.14]));
+      head.add(mesh(new THREE.SphereGeometry(0.05, 10, 8), wetEye, [x * 1.05, 0.21, 0.225], [1.3, 0.7, 0.6]));
+    }
+  } else {
+    skin = new THREE.MeshStandardMaterial({ map: T.hide, roughness: 0.7, color: 0xffffff, vertexColors: true });
+    const cloth = new THREE.MeshStandardMaterial({ color: 0x3e3224, roughness: 0.95, map: T.fur });
+    g.add(part('torso', skin));
+    g.add(mesh(new THREE.CylinderGeometry(0.74, 0.66, 0.5, 20, 1, true), cloth, [0, 1.28, 0], [1.1, 1, 0.95]));
+    const head = new THREE.Group(); head.position.set(0, 2.95, 0.22); g.add(head); rig.head = head;
+    head.add(part('head', skin));
+    for (const s of [-1, 1]) {
+      const horn = new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(new THREE.Vector3(0, 0, 0), new THREE.Vector3(s * 0.3, 0.2, -0.05), new THREE.Vector3(s * 0.3, 0.55, -0.2)), 12, 0.06, 8);
+      head.add(mesh(horn, new THREE.MeshStandardMaterial({ color: 0xd8ccb0, roughness: 0.4 }), [s * 0.2, 0.22, -0.05]));
+      head.add(mesh(new THREE.ConeGeometry(0.035, 0.14, 8), new THREE.MeshStandardMaterial({ color: 0xeee4cc, roughness: 0.3 }), [s * 0.1, -0.12, 0.32], [1, 1, 1], [0.2, 0, 0]));
+      head.add(mesh(GEO.sphere, wetEye, [s * 0.11, 0.05, 0.27], [0.035, 0.03, 0.02]));
+      const [ap, ak] = limb2('armU', 'armL', 0.55); ap.position.set(s * 0.92, 2.45, 0.05); ap.rotation.z = s * 0.15; g.add(ap); rig.arms.push({ p: ap, k: ak, s });
+      const [lp, lk] = limb2('legU', 'legL', 0.45); lp.position.set(s * 0.38, 1.25, 0); g.add(lp); rig.legs.push({ p: lp, k: lk, ph: s > 0 ? 0 : Math.PI, swing: 0.4 });
+    }
+    const club = mesh(new THREE.CylinderGeometry(0.13, 0.07, 1.3, 10).translate(0, -0.65, 0), new THREE.MeshStandardMaterial({ map: T.grain, roughness: 0.85 }), [0, -0.62, 0.12], [1, 1, 1], [1.2, 0, 0]);
+    rig.arms[1].k.add(club);
+  }
+  shadow(g);
+  return { g, skin, rig };
+}
 function enemyMesh(type) {
+  const sc = sculptedMesh(type); if (sc) return sc;
   const T = mats(), g = new THREE.Group(), rig = { legs: [], arms: [] };
   const eye = glowMat(0xff3a20, 3);
   let skin;
@@ -266,7 +323,7 @@ function enemyMesh(type) {
 // its own amounts, which ease in and out (a hide dries over a few seconds, char fades slowly, frost melts into wet).
 const STATUS_GLSL = `
   varying vec3 vStW; varying vec3 vStN;
-  uniform float uFrost, uWet, uChar, uBurn, uMud, uFloor, uStT;
+  uniform float uFrost, uWet, uChar, uBurn, uMud, uFloor, uStT, uPale, uSick, uWound, uDust, uDustH; uniform vec3 uHead;
   float stH(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
   float stN(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     return mix(mix(mix(stH(i), stH(i + vec3(1,0,0)), f.x), mix(stH(i + vec3(0,1,0)), stH(i + vec3(1,1,0)), f.x), f.y),
@@ -274,14 +331,14 @@ const STATUS_GLSL = `
   float stF(vec3 p){ return stN(p) * 0.55 + stN(p * 2.3 + 7.1) * 0.3 + stN(p * 5.1 + 3.3) * 0.15; }
 `;
 function statusSkin(mat) {
-  const u = { uFrost: { value: 0 }, uWet: { value: 0 }, uChar: { value: 0 }, uBurn: { value: 0 }, uMud: { value: 0 }, uFloor: { value: 0 }, uStT: { value: 0 } };
-  mat.userData.st = u; mat.customProgramCacheKey = () => 'status-skin';
+  const u = { uFrost: { value: 0 }, uWet: { value: 0 }, uChar: { value: 0 }, uBurn: { value: 0 }, uMud: { value: 0 }, uFloor: { value: 0 }, uStT: { value: 0 }, uPale: { value: 0 }, uSick: { value: 0 }, uWound: { value: 0 }, uDust: { value: 0 }, uDustH: { value: 2 }, uHead: { value: new THREE.Vector3() } };
+  mat.userData.st = u; mat.customProgramCacheKey = () => 'status-skin-3';
   mat.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, u);
     sh.vertexShader = 'varying vec3 vStW; varying vec3 vStN;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
       vStW = (modelMatrix * vec4(transformed, 1.0)).xyz; vStN = normalize(mat3(modelMatrix) * objectNormal);`);
     sh.fragmentShader = STATUS_GLSL + sh.fragmentShader
-      .replace('#include <map_fragment>', `#include <map_fragment>
+      .replace('#include <color_fragment>', `#include <color_fragment>
         float stn = stF(vStW * 2.2), stUp = clamp(vStN.y * 0.65 + 0.45, 0.0, 1.0);
         // Water: porous hide darkens; runnels stream down it.
         float run = smoothstep(0.55, 0.8, stN(vec3(vStW.x * 9.0, vStW.y * 1.2 + uStT * 0.9, vStW.z * 9.0)));
@@ -295,11 +352,30 @@ function statusSkin(mat) {
         // Frost: rime on the upper faces, a thin pale glaze everywhere else.
         float stRime = uFrost * smoothstep(0.38, 0.72, stUp * 0.75 + stn * 0.45);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.92, 0.97), stRime);
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.8, 0.92, 1.08) + vec3(0.05, 0.08, 0.12), uFrost * (1.0 - stRime) * 0.8);`)
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.8, 0.92, 1.08) + vec3(0.05, 0.08, 0.12), uFrost * (1.0 - stRime) * 0.8);
+        // Weak, afraid or asleep: the blood leaves the hide; it goes grey and dull.
+        float stL = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(stL) * vec3(1.02, 1.0, 1.04) * 1.08, uPale * 0.6);
+        // Poison: sickly yellow-green blotches spreading, with dark veins running through them.
+        float stSk = uSick * smoothstep(0.56, 0.74, stF(vStW * 1.9 + 5.0) + uSick * 0.06);
+        float stVn = 1.0 - smoothstep(0.0, 0.022, abs(stF(vStW * 4.3 + 2.0) - 0.5));
+        diffuseColor.rgb *= mix(vec3(1.0), vec3(0.86, 0.95, 0.62), uSick * 0.7);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.7, 0.85, 0.3) + vec3(0.16, 0.18, 0.04) * (0.7 + stn * 0.6), stSk * 0.85);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.08, 0.11, 0.05), stVn * uSick * 0.7);
+        // Exposed: the hide splits along cracks, raw and dark red inside, with blood run down from them.
+        float stWd = uWound * (1.0 - smoothstep(0.0, 0.03, abs(stF(vStW * 2.6 + 17.0) - 0.5)));
+        float stBl = uWound * smoothstep(0.74, 0.86, stN(vec3(vStW.x * 9.0, vStW.y * 0.7 + 3.0, vStW.z * 9.0))) * smoothstep(0.0, 0.08, 0.5 - abs(stF(vStW * 2.6 + 17.0) - 0.5) + 0.06) * 0.55;
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.32, 0.03, 0.02), max(stWd, stBl));
+        // Blinded: grit and dust caked on the head and shoulders.
+        float stDs = uDust * smoothstep(uDustH * 0.55, uDustH * 0.15, distance(vStW, uHead) + (stn - 0.5) * uDustH * 0.3);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.55, 0.5, 0.42) * (0.8 + stn * 0.4), stDs * 0.85);`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         roughnessFactor = mix(roughnessFactor, 0.16, uWet * 0.85 * (1.0 - stCh));
         roughnessFactor = mix(roughnessFactor, 0.45, stMud * 0.8);
         roughnessFactor = mix(roughnessFactor, 0.95, stCh);
+        roughnessFactor = mix(roughnessFactor, 0.25, max(stWd, stBl));
+        roughnessFactor = mix(roughnessFactor, 0.35, stSk * 0.5);
+        roughnessFactor = mix(roughnessFactor, 0.97, stDs);
         roughnessFactor = mix(roughnessFactor, mix(0.08, 0.75, stRime / max(uFrost, 1e-3)), uFrost * 0.9);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         // While it burns, the char splits along cracks that glow and pulse; hoar frost catches the light in specks.
@@ -342,6 +418,7 @@ export function updateEnemy(e, dt, game, camera) {
   e.rooted = Math.max(0, e.rooted - dt); e.frozen = Math.max(0, e.frozen - dt); e.stunned = Math.max(0, e.stunned - dt);
   e.mud = Math.max(0, e.mud - dt); e.slowT = Math.max(0, e.slowT - dt); e.reactCd = Math.max(0, e.reactCd - dt);
   e.sinceHit += dt;
+  tickStatus(game, e, dt); if (!e.alive) return;
 
   // Damage over time: burning and wood's poison.
   const dps = e.burnDps + (e.marks.wood ? 3 * game.passive.potency : 0);
@@ -353,7 +430,8 @@ export function updateEnemy(e, dt, game, camera) {
   if (e.marks.ice) mult *= 0.5; if (e.marks.wind) mult *= 0.8;
   if (e.mud > 0) mult *= 0.35; if (e.slowT > 0) mult *= 1 - e.slowAmt; if (e.zoneSlow > 0) mult *= 1 - e.zoneSlow;
   e.zoneSlow = 0;
-  const held = e.rooted > 0 || e.frozen > 0 || e.stunned > 0, disabled = e.frozen > 0 || e.stunned > 0;
+  const held = e.rooted > 0 || e.frozen > 0 || e.stunned > 0 || helpless(e), disabled = e.frozen > 0 || e.stunned > 0 || helpless(e);
+  if (has(e, 'weaken')) mult *= 0.75;
 
   const p = game.player.pos, dx = p.x - e.pos.x, dz = p.z - e.pos.z, dist = Math.hypot(dx, dz) || 1;
   // Grass on fire burns what stands in it; frosted grass slows.
@@ -364,6 +442,12 @@ export function updateEnemy(e, dt, game, camera) {
   if (!held && !e.T.dummy && !game.player.dead) {
     if (e.T.ranged) { const want = dist > 10 ? 1 : dist < 7 ? -1 : 0; mx = dx / dist * want; mz = dz / dist * want; if (want === 0) { mx = -dz / dist * 0.4; mz = dx / dist * 0.4; } }
     else { mx = dx / dist; mz = dz / dist; }
+    // Terrified: it runs from you. Blinded, or you veiled and more than a few paces off: it has lost you and wanders.
+    if (has(e, 'fear')) { mx = -dx / dist * 1.25; mz = -dz / dist * 1.25; }
+    else if (has(e, 'blind') || (has(game.player, 'veil') && dist > 3.5)) {
+      e.wander = (e.wander ?? Math.random() * 6.28) + (Math.random() - 0.5) * dt * 6;
+      const k = has(e, 'blind') ? 0.55 : 0.35; mx = Math.cos(e.wander) * k; mz = Math.sin(e.wander) * k;
+    }
     // Separation from other enemies.
     for (const o of game.enemies) {
       if (o === e || !o.alive) continue;
@@ -383,16 +467,19 @@ export function updateEnemy(e, dt, game, camera) {
   e.atkCd -= dt; e.shootCd -= dt;
   if (!disabled && !game.player.dead && !e.T.dummy) {
     const reach = Math.abs(p.y - e.floor) < 2 ? e.radius + game.player.radius + 0.35 : 0;
-    const weak = e.marks.earth ? 0.7 : 1;
-    if (!e.T.ranged && dist < reach && e.atkCd <= 0) { e.atkCd = 1.1; e.hop = 0.25; game.hurtPlayer(e.dmg * weak, e); }
-    if (e.T.ranged && dist < 16 && e.shootCd <= 0) { e.shootCd = 2.2 + Math.random(); game.combat.hostileShot(e, e.dmg * weak); }
+    const weak = (e.marks.earth ? 0.7 : 1) * (1 - amtOf(e, 'weaken'));
+    // A terrified beast does not fight; a blinded one mostly swings at air; a sealed one cannot spit; a veiled
+    // cultivator is out of sight beyond a few paces.
+    const lost = has(e, 'fear') || (has(game.player, 'veil') && dist > 3.5), miss = has(e, 'blind') && Math.random() < amtOf(e, 'blind');
+    if (!lost && !e.T.ranged && dist < reach && e.atkCd <= 0) { e.atkCd = 1.1; e.hop = 0.25; if (miss) game.ui?.reaction?.({ x: e.pos.x, y: e.pos.y + e.height * 0.7, z: e.pos.z }, 'Miss', '#c8c0b0'); else game.hurtPlayer(e.dmg * weak, e); }
+    if (!lost && !has(e, 'silence') && e.T.ranged && dist < 16 && e.shootCd <= 0) { e.shootCd = 2.2 + Math.random(); if (!miss) game.combat.hostileShot(e, e.dmg * weak); }
   }
 
   // Training dummies recover once left alone.
   if (e.T.dummy && e.sinceHit > 3) e.hp = Math.min(e.maxHp, e.hp + e.maxHp * dt);
 
   // Visuals.
-  if (!e.T.dummy && (mx || mz) && !held) e.mesh.rotation.y = Math.atan2(dx, dz);
+  if (!e.T.dummy && (mx || mz) && !held) e.mesh.rotation.y = has(e, 'fear') || has(e, 'blind') || has(game.player, 'veil') && dist > 3.5 ? Math.atan2(mx, mz) : Math.atan2(dx, dz);
   e.hop = Math.max(0, e.hop - dt);
   e.mesh.position.y = e.floor + (e.hop > 0 ? Math.sin(e.hop / 0.25 * Math.PI) * 0.4 : 0) + (e.stunned > 0 ? Math.abs(Math.sin(game.time * 10)) * 0.15 : 0);
   e.flash = Math.max(0, e.flash - dt);
@@ -401,6 +488,7 @@ export function updateEnemy(e, dt, game, camera) {
   e.skin.emissive.setHex(e.flash > 0 ? 0x3a3430 : zap ? 0x2a1a60 : 0x000000);
   e.skin.emissiveIntensity = e.flash > 0 ? e.flash / 0.12 : 1;
   statusLook(e, dt, game);
+  statusVisuals(game, e, dt);
   e.fg.scale.x = Math.max(0.001, e.hp / e.maxHp); e.fg.position.x = -(1 - e.fg.scale.x) / 2;
   e.hpBar.quaternion.copy(camera.quaternion).premultiply(tmpQ.copy(e.mesh.quaternion).invert());
   let k = 0; const shown = ALL.filter(el => e.marks[el]);
@@ -420,6 +508,11 @@ function statusLook(e, dt, game) {
   if (wasFrost > L.frost) L.wet = Math.min(1, L.wet + (wasFrost - L.frost) * 1.2); // melting frost leaves it wet
   L.char = Math.min(1, Math.max(0, L.char + (L.burn > 0.2 ? dt * 0.45 : -dt * 0.05)));
   L.mud = ease(L.mud, e.mud > 0 ? 1 : m.earth ? 0.6 : 0, 3, 0.15);
+  const F = e.fx || {};
+  L.pale = ease(L.pale || 0, F.weaken || F.fear || F.sleep ? 1 : 0, 2, 0.6); L.sick = ease(L.sick || 0, F.poison ? 1 : 0, 1.2, 0.3);
+  L.wound = ease(L.wound || 0, F.expose ? 1 : 0, 4, 0.4); L.dust = ease(L.dust || 0, F.blind ? 1 : 0, 4, 0.5);
+  u.uPale.value = L.pale; u.uSick.value = L.sick; u.uWound.value = L.wound; u.uDust.value = L.dust; u.uDustH.value = Math.max(0.8, (e.height || 2) * 0.55);
+  if (L.dust > 0) { const yaw = e.mesh.rotation.y, f = (e.radius || 0.6) * 0.8; u.uHead.value.set(e.pos.x + Math.sin(yaw) * f, e.pos.y + (e.height || 2) * 0.8, e.pos.z + Math.cos(yaw) * f); }
   u.uFrost.value = L.frost; u.uWet.value = L.wet; u.uChar.value = L.char; u.uBurn.value = L.burn; u.uMud.value = L.mud; u.uFloor.value = e.floor; u.uStT.value = game.time;
   if (!dt || e.T.dummy && !L.burn && !L.wet && !L.frost) return;
   const P = game.particles, S = game.smoke, h = e.height || 2, r = e.radius || 0.8;

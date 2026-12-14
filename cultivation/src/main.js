@@ -7,6 +7,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { loadValleyPBRProps } from './pbrAssets.js';
+import { loadCreatures } from './creatures.js';
 import { Particles, Smoke, Streaks, Transients, GEO, hdr, soften, loadFlipbooks } from './vfx.js';
 import { HazePass, LensPass, CameraPass } from './realism.js';
 import { createPlayer, setPlayerRoots, updatePlayerVisuals, createEnemy, updateEnemy, ARENA_RADIUS } from './actors.js';
@@ -23,6 +24,7 @@ import { Arts, ARTS, artCd } from './arts.js';
 import { DuelManager } from './duel.js';
 import { describeRoot } from './roots.js';
 import { ELEMENTS, sortRoots } from './elements.js';
+import { tickStatus, statusVisuals, resetStatus, has, amtOf, takenMul } from './status.js';
 
 // Deliberate, cinematic PvP channeling timings: long enough for dramatic reads & interrupts, with press-again early release.
 const MAX_CAST_RANGE = 34, CHARGE_TIME = 5.5;
@@ -92,6 +94,7 @@ class Game {
 
     this.world = new World(scene, renderer);
     loadValleyPBRProps(scene, this.world, renderer);
+    this.creaturesReady = loadCreatures();
     this.particles = new Particles(scene); this.transients = new Transients(scene); this.smoke = this.particles.smoke = new Smoke(scene);
     this.particles.ground = this.transients.ground = (x, z) => this.world.floorAt(x, z);
     // Sparks streak and bounce; flames shimmer the air; smoke is lit by the sun and soft against the ground.
@@ -143,7 +146,8 @@ class Game {
   }
 
   start(mode, roots, rivalSpec = 'random') {
-    for (const e of this.enemies) this.scene.remove(e.mesh);
+    for (const e of this.enemies) { resetStatus(this, e); this.scene.remove(e.mesh); }
+    resetStatus(this, this.player);
     this.enemies = []; this.combat.reset(); this.great.reset(); this.arts.reset(); this.duel.clear(); this.dims.clear(); this.ui.clearNumbers(); this.endCharge(false); this.cancelHolds(); this.spellChannel = null; this.circles.clear();
     this.world.reset();
     this.setRoots(roots);
@@ -618,6 +622,7 @@ class Game {
       // Heavy unguarded hits interrupt active channels!
       this.interruptPlayerChannel();
     }
+    dmg *= takenMul(p); // stone skin
     if (p.shield > 0) { const a = Math.min(p.shield, dmg); p.shield -= a; dmg -= a; this.particles.burst(p.pos, [0xffffff, 0xe8eef4], 8, 6, { y: p.pos.y + 1, abs: true, size: 0.1, life: 0.3 }); }
     if (dmg <= 0) return;
     p.hp -= dmg; p.invuln = 0.2; this.ui.hurt(); this.shake(0.25);
@@ -648,7 +653,7 @@ class Game {
   // ground in a thud of dust, lies a few seconds (smouldering if it was burning) and sinks into the earth.
   fallDead(e) {
     const m = e.mesh, L = e.look || {}, sfx = this.schoolfx, P = this.particles, h = e.height || 2, gy = e.floor;
-    e.hpBar.visible = false; e.skin.emissive.setHex(0x000000);
+    e.hpBar.visible = false; e.skin.emissive.setHex(0x000000); resetStatus(this, e); m.rotation.x = m.rotation.z = 0;
     if (L.frost > 0.5) {
       this.scene.remove(m);
       const c = new THREE.Vector3(e.pos.x, gy + h * 0.5, e.pos.z);
@@ -735,7 +740,10 @@ class Game {
 
   updatePlayer(dt) {
     const p = this.player, I = this.input;
-    p.invuln = Math.max(0, p.invuln - dt); p.dashCd = Math.max(0, p.dashCd - dt);
+    tickStatus(this, p, dt);
+    // Haste: dash recovers faster. Focus: qi flows twice as fast and every technique recovers half again as fast.
+    const haste = amtOf(p, 'haste'), focus = has(p, 'focus');
+    p.invuln = Math.max(0, p.invuln - dt); p.dashCd = Math.max(0, p.dashCd - dt * (1 + haste));
     p.parryWindow = Math.max(0, p.parryWindow - dt); p.guardBreakT = Math.max(0, p.guardBreakT - dt); p.stunT = Math.max(0, p.stunT - dt);
     if (p.guarding) {
       p.qi = Math.max(0, p.qi - 4.5 * dt);
@@ -747,7 +755,7 @@ class Game {
     } else if (!p.dash) {
       const channeling = !!(this.charge || this.spellChannel || (this.holds.primary && this.holds.primary.t > TAP) || this.holds.secondary);
       const pace = p.stunT > 0 ? 0.18 : p.guarding ? 0.65 : channeling ? 0.70 : 1;
-      const w = this.wishDir(), speed = 7.4 * (this.passive.moveMul || 1) * pace, k = 1 - Math.exp(-dt * (p.onGround ? 12.5 : 4.2));
+      const w = this.wishDir(), speed = 7.4 * (this.passive.moveMul || 1) * pace * (1 + haste), k = 1 - Math.exp(-dt * (p.onGround ? 12.5 : 4.2));
       p.vel.x += (w.x * speed - p.vel.x) * k; p.vel.z += (w.z * speed - p.vel.z) * k;
     }
     p.vel.y -= 23 * dt;
@@ -765,8 +773,8 @@ class Game {
       if (p.shield > 0) { const a = Math.min(p.shield, bd); p.shield -= a; bd -= a; }
       if (bd > 0) { p.hp -= bd; if (Math.random() < 0.05) this.ui.hurt(); if (p.hp <= 0) this.die(); }
     }
-    p.qi = Math.min(p.maxQi, p.qi + p.qiRegen * dt);
-    for (const s in this.cooldowns) this.cooldowns[s] = Math.max(0, this.cooldowns[s] - dt);
+    p.qi = Math.min(p.maxQi, p.qi + p.qiRegen * dt * (focus ? 2 : 1));
+    for (const s in this.cooldowns) this.cooldowns[s] = Math.max(0, this.cooldowns[s] - dt * (focus ? 1.5 : 1));
   }
 
   update(dt) {
@@ -844,6 +852,7 @@ class Game {
     const t = now / 1000;
     this.player.channel = this.channelPose();
     updatePlayerVisuals(this.player, t, this.paused ? 0 : dt);
+    if (!this.player.dead) statusVisuals(this, this.player, this.paused ? 0 : dt, true);
     this.drawChannel(t, this.paused ? 0 : dt);
     this.particles.update(this.paused ? 0 : dt); this.transients.update(this.paused ? 0 : dt); this.circles.update(this.paused ? 0 : dt); this.haze.update(this.paused ? 0 : dt); this.lens.update(this.paused ? 0 : dt);
     this.shakeAmt = Math.max(0, this.shakeAmt - dt * 2.5);

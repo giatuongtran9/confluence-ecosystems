@@ -5,6 +5,7 @@ import { TIERS, allRoots, variantRoots, describeRoot, rootKey, pairRelation } fr
 import { kitFor, CHANNELS, SCHOOLS } from './kits.js';
 import { artCd } from './arts.js';
 import { RIVAL_PRESETS } from './duel.js';
+import { buffList, STATUS } from './status.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const h = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
@@ -39,6 +40,7 @@ export class UI {
         <div class="hud-bottom">
           <div id="skill-tip" hidden></div>
           <div id="chan-bar" hidden><div class="cb-head"><b class="cb-name"></b><span class="cb-meta"></span></div><div class="cb-track"><i></i></div></div>
+          <div class="buffs"></div>
           <div class="bars"><div class="bar hp"><i></i><span></span></div><div class="bar qi"><i></i><span></span></div><div class="bar shield"><i></i></div></div>
           <div class="slots"></div>
         </div>
@@ -55,6 +57,16 @@ export class UI {
     this.tipEl = $('#skill-tip'); this.guideEl = $('#guide'); this.chanEl = $('#chan-bar');
     this.duelHud = $('#duel-hud'); this.duelBanner = $('#duel-banner');
     this.buildSelect();
+  }
+
+  // What is on you: a chip per buff with its name and a bar running down to when it ends.
+  drawBuffs(p) {
+    const list = buffList(p), box = $('.buffs', this.hud), key = list.map(b => b.kind).join(',');
+    if (box.dataset.key !== key) {
+      box.dataset.key = key;
+      box.innerHTML = list.map(b => `<div class="buff${b.buff ? '' : ' bad'}" data-k="${b.kind}" style="--c:${b.css}" title="${b.name}: ${STATUS[b.kind]?.desc || ''}"><b>${b.name}</b><span></span><i></i></div>`).join('');
+    }
+    for (const b of list) { const el = box.querySelector(`[data-k="${b.kind}"]`); if (!el) continue; el.querySelector('span').textContent = Math.ceil(b.t) + 's'; el.querySelector('i').style.width = `${Math.max(0, b.t / b.dur * 100)}%`; }
   }
 
   // --- Spirit Root Awakening --------------------------------------------------------------------------------------
@@ -230,6 +242,7 @@ export class UI {
       $('.bars .hp i', this.hud).style.width = `${Math.max(0, p.hp / p.maxHp * 100)}%`; $('.bars .hp span', this.hud).textContent = `${Math.ceil(Math.max(0, p.hp))} / ${p.maxHp}`;
       $('.bars .qi i', this.hud).style.width = `${Math.max(0, p.qi / p.maxQi * 100)}%`; $('.bars .qi span', this.hud).textContent = `${Math.floor(p.qi)} qi`;
       $('.bars .shield i', this.hud).style.width = `${Math.min(100, p.shield)}%`;
+      this.drawBuffs(p);
       const ct = g.chargeTime || 5.5, sm = g.steerMax || 16;
       let activeChan = null;
       g.kit.slots.forEach((s, i) => {

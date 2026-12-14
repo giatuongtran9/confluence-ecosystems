@@ -127,6 +127,13 @@ footer .btn { padding: 12px 24px; font-size: 16px; }
 .hud-stats b { color: var(--ink); font: 700 16px var(--serif); }
 .hud-bottom { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 9px; }
 .bars { width: 360px; display: grid; gap: 4px; }
+.buffs { display: flex; gap: 6px; min-height: 0; flex-wrap: wrap; justify-content: center; max-width: 420px; }
+.buff { position: relative; display: flex; gap: 6px; align-items: baseline; padding: 3px 9px 5px; border-radius: 6px; background: rgba(28,30,26,.62); border: 1px solid var(--c); color: #f4efe2; font-size: 11px; overflow: hidden; animation: buffIn .25s ease-out; }
+.buff b { font: 700 11px var(--serif); color: var(--c); }
+.buff span { font-size: 10px; opacity: .8; }
+.buff i { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--c); }
+.buff.bad { border-style: dashed; }
+@keyframes buffIn { from { transform: translateY(6px); opacity: 0; } }
 .bar { position: relative; height: 14px; background: rgba(35,40,31,.45); border: 1px solid rgba(251,246,234,.7); border-radius: 7px; overflow: hidden; }
 .bar i { position: absolute; inset: 0 auto 0 0; transition: width .1s; }
 .bar span { position: absolute; inset: 0; text-align: center; font: 700 11px/12px var(--serif); color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.8); }

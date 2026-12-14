@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { ELEMENTS, reactionOf } from './elements.js';
 import { GEO, glowMat, solidMat, hdr, projectileMesh, strikeMesh, formationTexture, taijiTexture, softTexture, spiralTexture, groundDecal, spinTexture, KIND, matterMat, dustOf } from './vfx.js';
-import { markDuration, ARENA_RADIUS } from './actors.js';
+import { markDuration, ARENA_RADIUS, createPlayer } from './actors.js';
+import { applyStatus, clearStatus, takenMul, dealtMul, has } from './status.js';
 
 const elColor = (els, fallback = 0xffffff) => (els && els.length ? ELEMENTS[els[0]].color : fallback);
 const lerpHex = (a, b, k) => new THREE.Color(a).lerp(new THREE.Color(b), k).getHex();
@@ -43,6 +44,7 @@ export class Combat {
       orbiters: o => self.orbiters(o), summon: o => self.summon(o), blink: o => self.blink(o), after: (t, fn) => self.timers.push({ t, fn }), great: o => g.great.cast(o),
       heal: n => g.healPlayer(n), nearest: (p, r) => self.nearestN(p, r, 1)[0] || null, nearestN: (p, r, n) => self.nearestN(p, r, n),
       flash: (c, k) => g.ui.flash(c, k), shake: k => g.shake(k), vfx: (kind, o) => g.schoolfx?.play(kind, o),
+      buff: o => self.buff(o), debuff: o => self.debuff(o),
     };
   }
   reset() {
@@ -56,6 +58,25 @@ export class Combat {
     for (const m of [it.mesh, it.tele]) if (m?.userData?.conform) m.geometry.dispose();
   }
 
+  // A buff on you: { kind | kinds: [...], duration, amount }. Lasts longer with potency.
+  buff(o) {
+    const g = this.g, pot = g.passive.potency;
+    for (const k of [].concat(o.kinds || o.kind)) applyStatus(g, g.player, k, (o.duration || 6) * Math.max(1, pot), o.amount);
+  }
+  // A debuff on beasts: { kind | kinds, duration, amount } and who it falls on: `target` (one beast), `nearest: n`
+  // within `range` of `pos`, a cone `{ cone: arc, range, dir }` from you, or everything within `radius` of `pos`.
+  debuff(o) {
+    const g = this.g, pot = g.passive.potency, at = o.pos || this.api.target, kinds = [].concat(o.kinds || o.kind);
+    let list;
+    if (o.target) list = [o.target];
+    else if (o.nearest) list = this.nearestN(at, o.range || 16, o.nearest);
+    else if (o.cone) {
+      const p = g.player.pos, d = norm(o.dir || g.player.aim), cos = Math.cos(o.cone * Math.PI / 360);
+      list = this.enemiesIn(p, o.range || 12).filter(e => { const dx = e.pos.x - p.x, dz = e.pos.z - p.z, l = Math.hypot(dx, dz) || 1; return (dx * d.x + dz * d.z) / l >= cos || l < 1.2; });
+    } else list = this.enemiesIn(at, o.radius || 4);
+    for (const e of list) for (const k of kinds) applyStatus(g, e, k, (o.duration || 3) * pot, o.amount);
+    return list;
+  }
   nearestN(p, range, n, exclude) {
     const out = [];
     for (const e of this.g.enemies) { if (!e.alive || exclude?.has(e)) continue; const d = Math.hypot(e.pos.x - p.x, e.pos.z - p.z); if (d <= range) out.push([d, e]); }
@@ -73,6 +94,8 @@ export class Combat {
     if (e.marks.metal) dmg *= 1.2;
     if (P.frozenDmg && e.frozen > 0) dmg *= P.frozenDmg;
     if (P.stunDmg && e.stunned > 0) dmg *= P.stunDmg;
+    // What is on you and on the beast: might and an exposed hide add, its stone skin (none on beasts) takes away.
+    dmg *= dealtMul(this.g.player) * takenMul(e);
     // PvP Duel hooks: Rival dash i-frames, Qi Guard damage reduction / Guard Break, channel interrupts, and single-hit softcap.
     if (e.isRival) {
       if (dmg > 95) dmg = 95 + (dmg - 95) * 0.22;
@@ -100,6 +123,10 @@ export class Combat {
     if (h.stun) e.stunned = Math.max(e.stunned, h.stun * sp);
     if (h.freeze) e.frozen = Math.max(e.frozen, h.freeze * sp * (P.freezeMul || 1));
     if (h.slow) { e.slowAmt = e.slowT > 0 ? Math.max(e.slowAmt, h.slow) : h.slow; e.slowT = 2.5; }
+    // Riders: a debuff carried by the blow ({ kind, duration, amount }, or a list of them); a sleeper wakes when hit.
+    const riders = h.debuff ? [].concat(h.debuff) : [];
+    if (dmg > 0 && has(e, 'sleep') && !riders.some(d => d.kind === 'sleep')) clearStatus(this.g, e, 'sleep');
+    for (const d of riders) applyStatus(this.g, e, d.kind, (d.duration || 3) * sp, d.amount);
     const kb = ((h.kb || 0) + (els.includes('earth') ? 2 : 0)) * (P.kbMul || 1) * (e.marks.wind ? 2 : 1);
     if (kb && h.src && !e.T.dummy) { const dx = e.pos.x - h.src.x, dz = e.pos.z - h.src.z, d = Math.hypot(dx, dz) || 1; e.kb.x += dx / d * kb * 2.2 / e.mass; e.kb.y += dz / d * kb * 2.2 / e.mass; }
     if (h.heal && dmg) this.g.healPlayer(dmg * h.heal);
@@ -314,7 +341,7 @@ export class Combat {
     mesh.position.set(x, y, z);
     mesh.rotation.y = Math.atan2(dir.x, dir.z);
     this.scene.add(mesh);
-    this.hostile.push({ mesh, x, y, z, d: dir.clone().normalize(), speed, radius: 0.42 * size + 0.12, t: 0, dmg, color, style, els, explode, isRivalShot: true, src: rival });
+    this.hostile.push({ mesh, x, y, z, d: dir.clone().normalize(), speed, radius: 0.42 * size + 0.12, t: 0, dmg: dmg * dealtMul(rival), color, style, els, explode, isRivalShot: true, src: rival });
   }
   updateHostile(dt) {
     const pl = this.g.player;
@@ -630,7 +657,7 @@ export class Combat {
         z.tickT -= o.tick || 0.5;
         const els = o.cycle ? [o.cycle[z.n % o.cycle.length]] : o.alternate ? [o.els[z.n % o.els.length]] : o.els;
         z.n++;
-        for (const e of this.enemiesIn(z.pos, R)) this.hit(e, { dmg: o.dmg, els, root: o.root, react: o.react, src: z.pos });
+        for (const e of this.enemiesIn(z.pos, R)) this.hit(e, { dmg: o.dmg, els, root: o.root, react: o.react, src: z.pos, debuff: o.debuff });
         this.W.affect(z.pos.x, z.pos.z, R * 0.85, els);
         if (o.dmg) this.W.blast(new V3(z.pos.x, this.gy(z.pos.x, z.pos.z) + 1, z.pos.z), R, 0.8 + o.dmg * 0.15, { metal: els.includes('metal') });
         if (o.cycle || o.alternate) { const c = ELEMENTS[els[0]].color; this.fx.shockwave(z.pos, c, R, 0.35); if (z.formation) z.mesh.material.color.copy(hdr(c, 0.8)); }
@@ -901,6 +928,8 @@ export class Combat {
     const pos = { ...(o.pos || this.api.target) }, mesh = summonMesh(o.style), sc = o.scale || 1;
     mesh.position.set(pos.x, this.gy(pos.x, pos.z), pos.z); mesh.scale.setScalar(0.01); this.scene.add(mesh);
     if (mesh.userData.tint) mesh.traverse(m => { if (m.material) { m.material = m.material.clone(); m.material.color.copy(hdr(o.color ?? elColor(o.els), 2)); } });
+    // A called figure wears the colour of what called it in its sash.
+    if (mesh.userData.figure) mesh.userData.figure.sash.material.color.set(o.color ?? elColor(o.els)).multiplyScalar(0.7);
     this.fx.shockwave(pos, o.style === 'volcano' ? 0xff6a2b : 0x58e27a, 3 * sc);
     this.summons.push({ o, pos, mesh, t: 0, acc: 0, sc });
   }
@@ -911,10 +940,13 @@ export class Combat {
       s.mesh.scale.setScalar(Math.max(0.01, s.sc * (1 - (1 - grow) ** 3) * Math.max(0, shrink)));
       if (o.style === 'burningTree' && Math.random() < 0.7) this.pfx.emit(s.pos.x + (Math.random() - 0.5) * 1.5, b + 1.5 + Math.random() * 2, s.pos.z + (Math.random() - 0.5) * 1.5, 0, 2.5, 0, Math.random() < 0.5 ? 0xff6a2b : 0xffc040, 0.9, 0.5, 0, 1);
       if (o.style === 'volcano' && Math.random() < 0.8) this.pfx.emit(s.pos.x + (Math.random() - 0.5) * 0.8, b + 2.6, s.pos.z + (Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 2, 5, (Math.random() - 0.5) * 2, Math.random() < 0.6 ? 0xff6a2b : 0x553322, 1.2, 0.7, -6, 0.5);
-      if (o.style === 'spirit') { s.mesh.position.y = b; s.mesh.children.forEach((m, k) => { m.position.y = (k === 1 ? 1.4 : 2.3) + Math.sin(s.t * 3) * 0.2; }); if (Math.random() < 0.5) this.pfx.emit(s.pos.x + (Math.random() - 0.5), b + 1 + Math.random() * 1.6, s.pos.z + (Math.random() - 0.5), 0, 0.8, 0, o.color ?? elColor(o.els), 0.5, 0.6); }
+      if (o.style === 'spirit') { const F = s.mesh.userData.figure, e = this.nearestN(s.pos, 20, 1)[0];
+        // It turns to the nearest beast and its casting hand comes up each time it acts; mist curls round its feet.
+        if (e) F.body.rotation.y = Math.atan2(e.pos.x - s.pos.x, e.pos.z - s.pos.z); F.rig.armL.rotation.x = -1.4 * Math.max(0, 1 - s.acc / 0.25);
+        F.rig.ribbon.rotation.x = 0.2 + Math.sin(s.t * 3) * 0.1; if (Math.random() < 0.4) this.g.smoke?.emit(s.pos.x + (Math.random() - 0.5) * 1.2, b + 0.1, s.pos.z + (Math.random() - 0.5) * 1.2, (Math.random() - 0.5) * 0.3, 0.1, (Math.random() - 0.5) * 0.3, 0xeef1f2, 0.6, 1.6, 2, 0.05, 1.8, 0); if (Math.random() < 0.5) this.pfx.emit(s.pos.x + (Math.random() - 0.5), b + 1 + Math.random() * 1.6, s.pos.z + (Math.random() - 0.5), 0, 0.8, 0, o.color ?? elColor(o.els), 0.5, 0.6); }
       if (o.style === 'tree' && Math.random() < 0.3) this.pfx.emit(s.pos.x + (Math.random() - 0.5) * 3, b + 2 + Math.random() * 2, s.pos.z + (Math.random() - 0.5) * 3, 0, -0.6, 0, 0x8fffa0, 0.4, 1.5);
       if (s.acc >= o.interval && s.t > 0.3) { s.acc = 0; o.act(this.api, s); }
-      if (s.t >= o.duration) { this.scene.remove(s.mesh); if (s.mesh.userData.tint) s.mesh.traverse(m => { m.material?.dispose?.(); if (m.userData.ownGeo) m.geometry.dispose(); }); this.summons.splice(i, 1); }
+      if (s.t >= o.duration) { this.scene.remove(s.mesh); if (s.mesh.userData.figure) s.mesh.traverse(m => { if (m.isMesh) { m.geometry.dispose(); m.material.map?.dispose(); m.material.dispose(); } }); if (s.mesh.userData.tint) s.mesh.traverse(m => { m.material?.dispose?.(); if (m.userData.ownGeo) m.geometry.dispose(); }); this.summons.splice(i, 1); }
     }
   }
 
@@ -933,11 +965,9 @@ function summonMesh(style) {
     add(new THREE.ConeGeometry(1, 1, 9, 1, true), solidMat(0x3a2a22), [2.6, 2.6, 2.6], [0, 1.3, 0]);
     add(GEO.cyl, glowMat(0xff6a2b, 2), [0.7, 0.2, 0.7], [0, 2.45, 0]);
   } else if (style === 'spirit') {
-    // A called spirit, shikigami or double: a glowing body under a halo, its colour set by the summon.
-    add(GEO.sphere, glowMat(0xffffff, 2.4, 0.9), [0.38, 0.38, 0.38], [0, 2.3, 0]);
-    add(GEO.cone, glowMat(0xffffff, 1.4, 0.55), [0.45, 1.3, 0.45], [0, 1.4, 0]).rotation.x = Math.PI;
-    const halo = add(new THREE.TorusGeometry(0.55, 0.04, 6, 32), glowMat(0xffffff, 2.2, 0.8), [1, 1, 1], [0, 2.3, 0]); halo.rotation.x = Math.PI / 2; halo.userData.ownGeo = true;
-    g.userData.tint = true;
+    // A called spirit, shikigami or double: a robed cultivator like you, standing in a curl of mist, not a glow.
+    const F = createPlayer({ add() {} }); F.aura.visible = false; F.shieldMesh.visible = false;
+    F.body.position.y = 0; g.add(F.body); g.userData.figure = F;
   } else {
     const burning = style === 'burningTree';
     add(GEO.cyl, solidMat(0x5a3a22), [0.28, 2.6, 0.28], [0, 1.3, 0]);

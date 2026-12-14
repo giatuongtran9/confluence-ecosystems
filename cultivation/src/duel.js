@@ -6,6 +6,7 @@ import { describeRoot, allRoots, variantRoots } from './roots.js';
 import { kitFor, BOLT } from './kits.js';
 import { createPlayer, setPlayerRoots, updatePlayerVisuals, ARENA_RADIUS } from './actors.js';
 import { GEO, hdr, softTexture, KIND } from './vfx.js';
+import { tickStatus, statusVisuals, resetStatus, has, helpless, sealed, dealtMul } from './status.js';
 
 const V = new THREE.Vector3(), V2 = new THREE.Vector3();
 const RIVAL_NAMES = [
@@ -145,7 +146,8 @@ export class DuelManager {
     g.combat.reset(); g.great.reset(); g.arts.reset(); g.dims.clear();
     g.endCharge(false); g.cancelHolds(); g.spellChannel = null; g.circles.clear();
     g.world.reset();
-    for (const e of g.enemies) g.scene.remove(e.mesh);
+    for (const e of g.enemies) { resetStatus(g, e); g.scene.remove(e.mesh); }
+    resetStatus(g, p);
     g.enemies = [];
 
     // Reset player with Duel HP & Qi at south courtyard facing north toward rival.
@@ -348,6 +350,7 @@ export class DuelManager {
     r.sinceHit += dt;
     for (const k in r.marks) { r.marks[k] -= dt; if (r.marks[k] <= 0) { delete r.marks[k]; if (k === 'fire') r.burnDps = 0; } }
     if (r.burnDps > 0 && r.marks.fire) g.combat.dealRaw(r, r.burnDps * dt, '#ff8040', true);
+    tickStatus(g, r, dt);
     if (!r.alive) return;
 
     // Direction & distance to player.
@@ -361,7 +364,9 @@ export class DuelManager {
       r.pos.x += r.kb.x * dt; r.pos.z += r.kb.y * dt;
       r.kb.multiplyScalar(Math.exp(-dt * 8));
     }
-    const immobile = r.stunned > 0 || r.frozen > 0;
+    // Asleep or thrown into the air, the rival can do nothing; sealed or terrified, it can cast no technique.
+    const immobile = r.stunned > 0 || r.frozen > 0 || helpless(r), afraid = has(r, 'fear'), blind = has(r, 'blind');
+    if (sealed(r) && r.aiChannel) { r.aiChannel = null; r.channel = null; }
 
     // Reactive Defense: spot incoming player projectiles heading directly toward Rival!
     if (!immobile && !r.aiChannel && !r.moveDash) {
@@ -430,7 +435,8 @@ export class DuelManager {
       const slow = (r.slowT > 0 ? 1 - r.slowAmt : 1) * (r.aiChannel ? 0.5 : 1) * (r.guarding ? 0.55 : 1);
       const spd = r.T.speed * slow;
       let mx = -fz * r.strafeDir * 0.85, mz = fx * r.strafeDir * 0.85;
-      if (dist > 18) { mx += fx * 0.7; mz += fz * 0.7; }
+      if (afraid) { mx = -fx * 1.2; mz = -fz * 1.2; }
+      else if (dist > 18) { mx += fx * 0.7; mz += fz * 0.7; }
       else if (dist < 8.5) { mx -= fx * 0.8; mz -= fz * 0.8; }
       const ml = Math.hypot(mx, mz) || 1;
       r.pos.x += (mx / ml) * spd * dt;
@@ -444,13 +450,14 @@ export class DuelManager {
     r.pos.y = r.floor;
 
     // Offense Decision Tree (only when not immobile, guarding, or already channeling).
-    if (!immobile && !r.guarding && !r.aiChannel) {
+    if (!immobile && !afraid && !r.guarding && !r.aiChannel) {
+      const silenced = sealed(r);
       const el = r.roots[Math.floor(Math.random() * r.roots.length)];
       const col = ELEMENTS[el].color;
       const style = RIVAL_STYLE[el] || 'fireball';
       const blast = RIVAL_BLAST[el] || 'fire';
 
-      if (r.ultCd <= 0 && r.qi >= 45 && dist < 28) {
+      if (!silenced && r.ultCd <= 0 && r.qi >= 45 && dist < 28) {
         // Dramatic telegraphed Rival Signature Ultimate (3.5s channel — huge interrupt/parry window!).
         r.ultCd = 20.0; r.qi -= 45;
         const ultName = r.kit.slots[2]?.name || 'Grand Technique';
@@ -468,7 +475,7 @@ export class DuelManager {
             }
           },
         };
-      } else if (r.spellCd <= 0 && r.qi >= 25 && dist < 26) {
+      } else if (!silenced && r.spellCd <= 0 && r.qi >= 25 && dist < 26) {
         // Telegraphed Signature Ground Spell (1.8s channel -> 1.35s red danger ring -> detonation).
         r.spellCd = 8.5; r.qi -= 25;
         const sp = r.kit.spells[Math.floor(Math.random() * r.kit.spells.length)];
@@ -480,7 +487,7 @@ export class DuelManager {
             this.addTelegraph(at, 3.6, 1.35, col, () => this.rivalDetonate(at, 3.6, 28, el, blast, col));
           },
         };
-      } else if (r.volleyCd <= 0 && r.qi >= 15 && dist < 28) {
+      } else if (!silenced && r.volleyCd <= 0 && r.qi >= 15 && dist < 28) {
         // 3-bolt elemental fan (1.1s channel, 13.5 m/s — very readable to clash or Perfect Parry!).
         r.volleyCd = 6.5; r.qi -= 15;
         r.aiChannel = {
@@ -498,6 +505,7 @@ export class DuelManager {
         // Readable primary bolt (14 m/s — easy to read, clash, dash, or V-Parry!).
         r.boltCd = 2.4 + Math.random() * 0.7; r.castT = 0.35;
         const aimDir = new THREE.Vector3(p.pos.x + p.vel.x * 0.12 - r.pos.x, p.pos.y + 1.05 - (r.pos.y + 1.4), p.pos.z + p.vel.z * 0.12 - r.pos.z).normalize();
+        if (blind) aimDir.applyAxisAngle(new THREE.Vector3(0, 1, 0), (Math.random() - 0.5) * 0.9); // grit in its eyes: a wild shot
         g.combat.rivalShot(r, { dir: aimDir, style, color: col, dmg: 14, speed: 14.0, size: 0.95, els: [el], explode: el === 'fire' });
       }
     }
@@ -507,6 +515,7 @@ export class DuelManager {
     updatePlayerVisuals(r, t, dt);
     if (r.stunned > 0 || r.frozen > 0) r.body.rotation.z = Math.sin(t * 28) * 0.08;
     else r.body.rotation.z = 0;
+    statusVisuals(g, r, dt, true);
   }
 
   rivalDetonate(at, radius, dmg, el, blastStyle, col) {
@@ -524,7 +533,7 @@ export class DuelManager {
     g.world.affect(at.x, at.z, radius * 0.85, [el]);
     const d = Math.hypot(p.pos.x - at.x, p.pos.z - at.z);
     if (d <= radius + p.radius) {
-      g.hurtPlayer(dmg, { x: at.x, z: at.z, color: col, el, heavy: true });
+      g.hurtPlayer(dmg * dealtMul(this.rival), { x: at.x, z: at.z, color: col, el, heavy: true });
     }
   }
 }

@@ -13,6 +13,7 @@
 //                   a point that pulls, a point that pushes, and the two forced together; slashes in the air.
 // Spells reach these through combat's api.vfx(kind, options); the cast signature comes from main.js.
 import * as THREE from 'three';
+import { CREATURE } from './creatures.js';
 import { hdr, groundDecal, softTexture, spiralTexture, flameMaterial, flameMesh, pyroMaterial, KIND, tagTexture, soften } from './vfx.js';
 import { ELEMENTS } from './elements.js';
 import { sigil } from './circles.js';
@@ -1417,26 +1418,34 @@ export class SchoolFX {
         c.copy(back).lerp(blot, Math.max(0, Math.min(1, (n - 0.52) * 9))); c.lerp(belly, Math.max(0, Math.min(1, (mid(i) - y) * 1.4 - 0.1)));
         c.multiplyScalar(0.85 + hash(x * 7, y * 7, z * 7) * 0.25); cols.set([c.r, c.g, c.b], i * 3); }
       geo.setAttribute('color', new THREE.BufferAttribute(cols, 3)); geo.computeVertexNormals(); geos.push(geo); return geo; };
-    const spine = new THREE.CatmullRomCurve3([[2.6, 0.3, -6.6], [0.6, 0.38, -6.2], [0.4, 0.9, -3.6], [-0.2, 1.5, -1.0], [0, 1.75, 1.4], [0.12, 1.85, 3.4], [0, 1.9, 4.9], [0, 1.8, 5.9]].map(q => new V3(...q)));
-    const TS = 120, RS = 20, body = new THREE.TubeGeometry(spine, TS, 1, RS, false), P = body.attributes.position, mids = [];
-    const prof = u => u < 0.5 ? 0.1 + 1.0 * (u / 0.5) ** 1.1 : u < 0.72 ? 1.1 + 0.5 * Math.sin((u - 0.5) / 0.22 * Math.PI) : u < 0.8 ? 1.1 - (u - 0.72) / 0.08 * 0.2 : u < 0.95 ? 0.9 + 0.22 * Math.sin((u - 0.8) / 0.15 * Math.PI) : 0.9 * Math.max(0, 1 - (u - 0.95) / 0.05) ** 0.5 + 0.02;
-    for (let i = 0; i < P.count; i++) { const u = Math.floor(i / (RS + 1)) / TS, cen = spine.getPointAt(u), v = new V3().fromBufferAttribute(P, i).sub(cen), r = prof(u);
-      // Flatter than round, wide across the head; the skin is lumpy with glands along the back.
-      const wide = u > 0.8 ? 1.25 : 1.08, flat = u > 0.8 ? 0.58 : 0.72, lump = 1 + (noise(cen.x * 2 + v.x * 3, v.y * 3, cen.z * 2) - 0.5) * 0.12 + (v.y > 0 && u > 0.45 && u < 0.78 ? Math.max(0, Math.sin(u * 140)) * 0.05 : 0);
-      v.set(v.x * r * wide * lump, v.y * r * flat * lump, v.z * r * lump); P.setXYZ(i, cen.x + v.x, cen.y + v.y, cen.z + v.z); mids.push(cen.y); }
-    const bm = new THREE.Mesh(paint(body, i => mids[i]), skin); g.add(bm);
-    // Four splayed legs: the upper limb out to the side, the forearm down, a broad foot with four blunt toes on the ground.
-    for (const [sx, z, u] of [[-1, 3.0, 0.72], [1, 3.0, 0.72], [-1, -2.6, 0.5], [1, -2.6, 0.5]]) {
-      const hip = spine.getPointAt(u).clone().add(new V3(sx * 0.9, -0.3, 0)), knee = hip.clone().add(new V3(sx * 1.3, -0.1, z > 0 ? 0.4 : -0.3)), foot = new V3(knee.x + sx * 0.35, 0.18, knee.z + (z > 0 ? 0.5 : -0.1));
-      for (const [a, b, r0, r1] of [[hip, knee, 0.78, 0.6], [knee, foot, 0.6, 0.45]]) {
-        const L = a.distanceTo(b), geo = new THREE.CapsuleGeometry((r0 + r1) / 2, L, 6, 14); geo.translate(0, L / 2, 0); const m = new THREE.Mesh(geo, skin);
-        m.position.copy(a); m.quaternion.setFromUnitVectors(UP, b.clone().sub(a).normalize()); paint(geo, () => 0.2); g.add(m); }
-      for (let t = 0; t < 4; t++) { const a = (t - 1.5) * 0.45 + (sx > 0 ? -0.3 : 0.3), geo = new THREE.CapsuleGeometry(0.17, 0.6, 4, 8); geo.rotateX(Math.PI / 2); const m = new THREE.Mesh(paint(geo, () => 1), skin);
-        m.position.set(foot.x + Math.sin(a + (sx > 0 ? 0.8 : -0.8)) * 0.45, 0.13, foot.z + Math.cos(a + (sx > 0 ? 0.8 : -0.8)) * 0.45); m.rotation.y = a + (sx > 0 ? 0.8 : -0.8); g.add(m); }
+    let bm;
+    if (CREATURE.salamander) {
+      // The sculpted animal (tools/sculpt_creatures.py): legs grown out of the body, toes splayed on the ground.
+      bm = new THREE.Mesh(CREATURE.salamander.body, skin); g.add(bm);
+      const eyeM = new THREE.MeshPhysicalMaterial({ color: 0x050505, roughness: 0.05, clearcoat: 1, clearcoatRoughness: 0.02 });
+      for (const sx of [-1, 1]) { const eye = new THREE.Mesh(SPH, eyeM); eye.scale.set(0.24, 0.22, 0.28); eye.position.set(sx * 0.8, 2.2, 5.0); g.add(eye); }
+    } else {
+      const spine = new THREE.CatmullRomCurve3([[2.6, 0.3, -6.6], [0.6, 0.38, -6.2], [0.4, 0.9, -3.6], [-0.2, 1.5, -1.0], [0, 1.75, 1.4], [0.12, 1.85, 3.4], [0, 1.9, 4.9], [0, 1.8, 5.9]].map(q => new V3(...q)));
+      const TS = 120, RS = 20, body = new THREE.TubeGeometry(spine, TS, 1, RS, false), P = body.attributes.position, mids = [];
+      const prof = u => u < 0.5 ? 0.1 + 1.0 * (u / 0.5) ** 1.1 : u < 0.72 ? 1.1 + 0.5 * Math.sin((u - 0.5) / 0.22 * Math.PI) : u < 0.8 ? 1.1 - (u - 0.72) / 0.08 * 0.2 : u < 0.95 ? 0.9 + 0.22 * Math.sin((u - 0.8) / 0.15 * Math.PI) : 0.9 * Math.max(0, 1 - (u - 0.95) / 0.05) ** 0.5 + 0.02;
+      for (let i = 0; i < P.count; i++) { const u = Math.floor(i / (RS + 1)) / TS, cen = spine.getPointAt(u), v = new V3().fromBufferAttribute(P, i).sub(cen), r = prof(u);
+        // Flatter than round, wide across the head; the skin is lumpy with glands along the back.
+        const wide = u > 0.8 ? 1.25 : 1.08, flat = u > 0.8 ? 0.58 : 0.72, lump = 1 + (noise(cen.x * 2 + v.x * 3, v.y * 3, cen.z * 2) - 0.5) * 0.12 + (v.y > 0 && u > 0.45 && u < 0.78 ? Math.max(0, Math.sin(u * 140)) * 0.05 : 0);
+        v.set(v.x * r * wide * lump, v.y * r * flat * lump, v.z * r * lump); P.setXYZ(i, cen.x + v.x, cen.y + v.y, cen.z + v.z); mids.push(cen.y); }
+      bm = new THREE.Mesh(paint(body, i => mids[i]), skin); g.add(bm);
+      // Four splayed legs: the upper limb out to the side, the forearm down, a broad foot with four blunt toes on the ground.
+      for (const [sx, z, u] of [[-1, 3.0, 0.72], [1, 3.0, 0.72], [-1, -2.6, 0.5], [1, -2.6, 0.5]]) {
+        const hip = spine.getPointAt(u).clone().add(new V3(sx * 0.9, -0.3, 0)), knee = hip.clone().add(new V3(sx * 1.3, -0.1, z > 0 ? 0.4 : -0.3)), foot = new V3(knee.x + sx * 0.35, 0.18, knee.z + (z > 0 ? 0.5 : -0.1));
+        for (const [a, b, r0, r1] of [[hip, knee, 0.78, 0.6], [knee, foot, 0.6, 0.45]]) {
+          const L = a.distanceTo(b), geo = new THREE.CapsuleGeometry((r0 + r1) / 2, L, 6, 14); geo.translate(0, L / 2, 0); const m = new THREE.Mesh(geo, skin);
+          m.position.copy(a); m.quaternion.setFromUnitVectors(UP, b.clone().sub(a).normalize()); paint(geo, () => 0.2); g.add(m); }
+        for (let t = 0; t < 4; t++) { const a = (t - 1.5) * 0.45 + (sx > 0 ? -0.3 : 0.3), geo = new THREE.CapsuleGeometry(0.17, 0.6, 4, 8); geo.rotateX(Math.PI / 2); const m = new THREE.Mesh(paint(geo, () => 1), skin);
+          m.position.set(foot.x + Math.sin(a + (sx > 0 ? 0.8 : -0.8)) * 0.45, 0.13, foot.z + Math.cos(a + (sx > 0 ? 0.8 : -0.8)) * 0.45); m.rotation.y = a + (sx > 0 ? 0.8 : -0.8); g.add(m); }
+      }
+      // Wet black eyes that catch the sky, set high on the flat head.
+      const eyeM = new THREE.MeshPhysicalMaterial({ color: 0x050505, roughness: 0.05, clearcoat: 1, clearcoatRoughness: 0.02 });
+      for (const sx of [-1, 1]) { const q = spine.getPointAt(0.9), eye = new THREE.Mesh(SPH, eyeM); eye.scale.set(0.26, 0.24, 0.3); eye.position.set(q.x + sx * 0.85, q.y + 0.42, q.z); g.add(eye); }
     }
-    // Wet black eyes that catch the sky, set high on the flat head.
-    const eyeM = new THREE.MeshPhysicalMaterial({ color: 0x050505, roughness: 0.05, clearcoat: 1, clearcoatRoughness: 0.02 });
-    for (const sx of [-1, 1]) { const q = spine.getPointAt(0.9), eye = new THREE.Mesh(SPH, eyeM); eye.scale.set(0.26, 0.24, 0.3); eye.position.set(q.x + sx * 0.85, q.y + 0.42, q.z); g.add(eye); }
     g.traverse(m => { m.castShadow = true; m.receiveShadow = true; }); // It lands half side-on, so it is seen as an animal in profile and not as a tail pointed at you.
     const yaw = Math.atan2(d.x, d.z) + 0.6; g.position.copy(at); g.rotation.y = yaw; g.scale.setScalar(0.92);
     const snout = new V3(0, 1.7, 6.4);
@@ -1479,6 +1488,54 @@ export class SchoolFX {
     this.fx.add(new THREE.Group(), life, (k, g, dt) => { if (Math.random() < dt * 14) { const q = b.clone().add(new V3(rnd(-4, 4), rnd(0.3, 1.2), rnd(-4, 4))); this.smoke(q, new V3(rnd(-0.3, 0.3), 0.15, rnd(-0.3, 0.3)), cols[Math.floor(Math.random() * 3)], rnd(2, 3), rnd(1.8, 2.6), 0.8, 0, 1); }
       if (Math.random() < dt * 20) this.emit(b.clone().add(new V3(rnd(-4, 4), 0.1, rnd(-4, 4))), new V3(0, rnd(0.5, 1.4), 0), 0xe8f0b0, 0.1, 0.6, KIND.glow, 0, 1); }, {});
     this.scar(b, 4.5, 'wet', life + 3);
+  }
+  // --- Buffs and debuffs: what is cast on a body shows on the body (status.js); these are the casting itself. ----
+  // Sleep spell: a slow fall of golden pollen and pale petals over the place, and a low mist that lies on the grass.
+  fx_sleepPollen(o) {
+    const at = this.at(o.pos), R = o.r || 4, life = o.life || 2.4;
+    this.fx.add(new THREE.Group(), life, (k, g, dt) => {
+      for (let i = 0; i < Math.ceil(dt * 70 * (1 - k)); i++) { const a = Math.random() * 6.28, d = Math.sqrt(Math.random()) * R;
+        this.emit(new V3(at.x + Math.cos(a) * d, at.y + rnd(2.5, 4.5), at.z + Math.sin(a) * d), new V3(rnd(-0.3, 0.3), rnd(-0.8, -0.4), rnd(-0.3, 0.3)), Math.random() < 0.7 ? 0xe8d878 : 0xf4ecd8, rnd(0.03, 0.06), rnd(2, 3), KIND.glow, 0.15, 0.8); }
+      for (let i = 0; i < Math.ceil(dt * 14 * (1 - k)); i++) { const a = Math.random() * 6.28, d = Math.sqrt(Math.random()) * R;
+        this.smoke(new V3(at.x + Math.cos(a) * d, at.y + 0.25, at.z + Math.sin(a) * d), new V3(rnd(-0.2, 0.2), 0.05, rnd(-0.2, 0.2)), 0xeeeadc, rnd(0.8, 1.3), rnd(2, 3), 2.2, 0.05, 1.8); }
+    }, {});
+  }
+  // Whetting the will: you draw two fingers down an edge that is not there; sparks run off it, iron filings lift out
+  // of the earth round your feet and stand on end, then fall, and the air rings.
+  fx_whetstone(o) {
+    const p = this.me, life = o.life || 1.1, hand = () => new V3(p.x, p.y + 1.35, p.z);
+    this.g.haze?.shock(p, 3.5, 0.45, 1);
+    this.fx.add(new THREE.Group(), life, (k, g, dt) => {
+      const h = hand();
+      if (k < 0.5) for (let i = 0; i < Math.ceil(dt * 120); i++) this.g.particles.streaks?.emit(h.x + rnd(-0.1, 0.1), h.y + rnd(-0.3, 0.3), h.z + rnd(-0.1, 0.1), rnd(-3, 3), rnd(0, 3), rnd(-3, 3), Math.random() < 0.5 ? 0xffb050 : 0xffe0a0, 0.04, rnd(0.3, 0.6), -14, 0.5);
+      for (let i = 0; i < Math.ceil(dt * 50 * (1 - k)); i++) { const a = Math.random() * 6.28, d = rnd(0.6, 2.2);
+        (this.g.particles.chunks || this.g.particles.streaks)?.emit(p.x + Math.cos(a) * d, this.gy(p.x + Math.cos(a) * d, p.z + Math.sin(a) * d) + 0.05, p.z + Math.sin(a) * d, 0, rnd(1.2, 2.6), 0, Math.random() < 0.5 ? 0x3a3a3e : 0x5a5650, 0.05, rnd(0.8, 1.2), -3, 0.8); }
+    }, {});
+  }
+  // Page of Crumbling Hide: the page flies to the target and the hide of every beast there flakes and peels away
+  // in grey scales and dust.
+  fx_crumbleHide(o) {
+    const at = this.at(o.pos), R = o.r || 4.5;
+    this.fx_page({ to: o.pos, delay: 0.3, color: 0xd8c8a8 });
+    this.fx.add(new THREE.Group(), 1.4, (k, g, dt) => { if (k < 0.2) return;
+      for (let i = 0; i < Math.ceil(dt * 60); i++) { const a = Math.random() * 6.28, d = Math.sqrt(Math.random()) * R;
+        (this.g.particles.chunks || this.g.particles.streaks)?.emit(at.x + Math.cos(a) * d, at.y + rnd(0.5, 2.2), at.z + Math.sin(a) * d, rnd(-0.6, 0.6), rnd(0, 0.8), rnd(-0.6, 0.6), Math.random() < 0.5 ? 0x8a8070 : 0x6a6258, rnd(0.05, 0.1), rnd(0.8, 1.3), -9, 0.6); }
+      if (Math.random() < dt * 20) { const a = Math.random() * 6.28, d = Math.sqrt(Math.random()) * R; this.smoke(new V3(at.x + Math.cos(a) * d, at.y + rnd(0.5, 1.8), at.z + Math.sin(a) * d), new V3(0, -0.2, 0), 0x9a907e, rnd(0.6, 1), 1.4, 1.8, -0.1, 1.6); }
+    }, {});
+  }
+  // Rite of the Inner Furnace: you draw a long breath and the fire goes inward. The air round you bends with heat,
+  // embers are sucked in toward you from the ground and the grass at your feet browns in a ring.
+  fx_innerFurnace(o) {
+    const p0 = this.me.clone(), life = o.life || 1.4;
+    this.scar(p0, 2.4, 'scorch', 8);
+    this.fx.add(new THREE.Group(), life, (k, g, dt) => {
+      const p = this.me;
+      for (let i = 0; i < 3; i++) { const a = Math.random() * 6.28, r = 0.6 + (1 - k) * 1.2; this.g.haze?.heat(p.x + Math.cos(a) * r, p.y + rnd(0.3, 2), p.z + Math.sin(a) * r, 1.1, 0.3, 2.2); }
+      for (let i = 0; i < Math.ceil(dt * 50 * (1 - k)); i++) { const a = Math.random() * 6.28, d = rnd(1.5, 3.5), q = new V3(p.x + Math.cos(a) * d, p.y + rnd(0.1, 0.6), p.z + Math.sin(a) * d);
+        this.g.particles.streaks?.emit(q.x, q.y, q.z, (p.x - q.x) * 1.4, rnd(0.8, 2), (p.z - q.z) * 1.4, Math.random() < 0.6 ? 0xff7a28 : 0xffb050, 0.035, rnd(0.5, 0.8), 0, 1); }
+      if (k > 0.7 && Math.random() < 0.5) this.smoke(new V3(p.x + rnd(-0.3, 0.3), p.y + 1.6, p.z + rnd(-0.3, 0.3)), new V3(0, 1.2, 0), 0xeceff1, 0.35, 1, 2, 0.8, 1.4);
+    }, {});
+    this.light(p0, 0xff8a3a, 40, 6, life, 1);
   }
   fx_innerGate(o) {
     const life = o.life || 1.2, p0 = this.me.clone();
