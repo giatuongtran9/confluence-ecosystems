@@ -2,11 +2,12 @@
 // and sect buildings made of pieces that break off, collapse when unsupported, tumble and settle as rubble.
 // Surfaces are procedural (textures.js) and mapped tri-planar, so pieces keep their texture as they tumble.
 import * as THREE from 'three';
-import { buildSurfaceArray, TRIPLANAR_GLSL, LAYER, foliageAtlas, waterNormals, vnoise } from './textures.js';
+import { Water } from 'three/addons/objects/Water.js';
+import { buildSurfaceArray, upgradeSurfaceArrayWithPBR, TRIPLANAR_GLSL, LAYER, foliageAtlas, waterNormals, vnoise } from './textures.js';
 import { roofQuarterGeometry, pineTierGeometry, crownGeometry, bambooLeavesGeometry, trunkGeometry, capGeometry, boulderGeometry, bladeGeometry } from './shapes.js';
 
 export const SIZE = 200, SEG = 160, HALF = SIZE / 2, LIMIT = 80, WATER = -1.2;
-const STEP = SIZE / SEG, CELL = 2, GRID = Math.ceil(SIZE / CELL), BLADES = 22;
+const STEP = SIZE / SEG, CELL = 2, GRID = Math.ceil(SIZE / CELL), BLADES = 26;
 const LAKE = { x: -30, z: 24, r: 15 }, HILL = { x: 34, z: -32, r: 22, h: 9 };
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 export const SUN_DIR = new THREE.Vector3(-0.42, 0.6, -0.68).normalize();
@@ -76,8 +77,8 @@ export function skyMaterial() {
   });
 }
 
-// Ranges beyond the valley: ridged noise rising with distance, forested low and bare rock and snow up high.
-function buildMountains(scene) {
+// Ranges beyond the valley: ridged noise rising with distance, forested low and craggy rock & snow up high.
+function buildMountains(scene, S) {
   const NA = 640, NR = 130, pos = [], col = [], idx = [], c = new THREE.Color();
   const ridged = (x, z) => { let s = 0, a = 0.55, f = 1; for (let o = 0; o < 5; o++) { const n = vnoise(x * f, z * f, 1 << 20, 60 + o); s += a * (1 - Math.abs(n * 2 - 1)) ** (o < 2 ? 1.6 : 1.2); a *= 0.42; f *= 2.05; } return s; };
   for (let j = 0; j <= NR; j++) {
@@ -91,9 +92,9 @@ function buildMountains(scene) {
       pos.push(x, y, z);
       // Colour by height and a little noise: forest, rock, snow.
       const n = vnoise(x / 30, z / 30, 1 << 20, 70);
-      c.setHex(0x34462f).lerp(new THREE.Color(0x46523c), n);
-      c.lerp(new THREE.Color(0x5f6157), smooth(90, 170, y + n * 20));
-      c.lerp(new THREE.Color(0xdfe6ea), smooth(175, 205, y + n * 15));
+      c.setHex(0x32452b).lerp(new THREE.Color(0x47563a), n);
+      c.lerp(new THREE.Color(0x5e6058), smooth(85, 165, y + n * 20));
+      c.lerp(new THREE.Color(0xe3eaf0), smooth(172, 202, y + n * 15));
       col.push(c.r, c.g, c.b);
       if (i < NA && j < NR) { const k = j * (NA + 1) + i; idx.push(k, k + 1, k + NA + 1, k + 1, k + NA + 2, k + NA + 1); }
     }
@@ -101,51 +102,80 @@ function buildMountains(scene) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   g.setIndex(idx); g.computeVertexNormals();
-  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 }));
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, metalness: 0 });
+  if (S) {
+    const L = LAYER, f = v => Number(v).toFixed(4);
+    mat.onBeforeCompile = sh => {
+      sh.uniforms.uSurf = { value: S.tex }; sh.uniforms.uNorm = { value: S.norm };
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vMWPos; varying vec3 vMWNor;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\n vMWPos = (modelMatrix * vec4(transformed, 1.0)).xyz; vMWNor = normal;');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', `#include <common>\n${TRIPLANAR_GLSL}\nvarying vec3 vMWPos; varying vec3 vMWNor;`)
+        .replace('#include <map_fragment>', `
+          vec3 mn = normalize(vMWNor);
+          vec4 mr = triSample(vMWPos * 0.032, mn, ${f(L.rock)});
+          vec4 mg = texture(uSurf, vec3(vMWPos.xz * 0.045, ${f(L.grassGround)}));
+          float rocky = clamp(smoothstep(0.18, 0.45, 1.0 - mn.y) + smoothstep(55.0, 140.0, vMWPos.y), 0.0, 1.0);
+          vec3 det = mix(mg.rgb, mr.rgb, rocky);
+          diffuseColor.rgb *= mix(vec3(1.0), det * 1.45, 0.58 * clamp(1.0 - length(vViewPosition) / 680.0, 0.12, 1.0));`)
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+          vec3 mnW = triNormalObj(vMWPos * 0.032, normalize(vMWNor), ${f(L.rock)}, 0.72 * clamp(1.0 - length(vViewPosition) / 480.0, 0.0, 1.0));
+          normal = normalize(mat3(viewMatrix) * mnW) * faceDirection;`);
+    };
+  }
+  const m = new THREE.Mesh(g, mat);
   m.receiveShadow = false; scene.add(m);
 }
 
 // --- materials ----------------------------------------------------------------------------------------------------
 const glslArr = a => `float[${a.length}](${a.map(v => Number(v).toFixed(4)).join(',')})`;
-// Pieces: albedo and relief from the surface array, mapped in the piece's own (scaled) space.
+// Pieces: albedo and baked Sobel normal map from the surface array, mapped in the piece's own (scaled) space,
+// plus subtle underside & ground-contact ambient occlusion so buildings feel physically grounded.
 function pieceMaterial(S) {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, metalness: 0 });
   m.onBeforeCompile = sh => {
-    sh.uniforms.uSurf = { value: S.tex };
+    sh.uniforms.uSurf = { value: S.tex }; sh.uniforms.uNorm = { value: S.norm };
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aLayer; attribute vec3 aOrigin; varying vec3 vLP; varying vec3 vLN; varying vec3 vUP; varying float vLayer;')
+      .replace('#include <common>', '#include <common>\nattribute float aLayer; attribute vec3 aOrigin; varying vec3 vLP; varying vec3 vLN; varying vec3 vUP; varying float vLayer; varying mat3 vObjToView; varying float vWY;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vec3 isc = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
-        vLP = position * isc + aOrigin; vUP = position + 0.5; vLN = normal; vLayer = aLayer;`);
+        vLP = position * isc + aOrigin; vUP = position + 0.5; vLN = normal; vLayer = aLayer;
+        mat3 pInstM = mat3(instanceMatrix);
+        vObjToView = mat3(viewMatrix) * mat3(modelMatrix) * mat3(normalize(pInstM[0]), normalize(pInstM[1]), normalize(pInstM[2]));
+        vWY = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).y;`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
         ${TRIPLANAR_GLSL}
-        varying vec3 vLP; varying vec3 vLN; varying vec3 vUP; varying float vLayer;
+        varying vec3 vLP; varying vec3 vLN; varying vec3 vUP; varying float vLayer; varying mat3 vObjToView; varying float vWY;
         const float SC[${S.scale.length}] = ${glslArr(S.scale)}; const float RO[${S.scale.length}] = ${glslArr(S.rough)};
         const float ME[${S.scale.length}] = ${glslArr(S.metal)}; const float BU[${S.scale.length}] = ${glslArr(S.bump)};
         const float UN[${S.scale.length}] = ${glslArr(S.unit)}; const float EM[${S.scale.length}] = ${glslArr(S.emit)};`)
       .replace('#include <map_fragment>', `
         int li = int(vLayer + 0.5);
         vec3 tp = mix(vLP * SC[li], vUP, UN[li]);
-        vec4 tx = triSample(tp, normalize(vLN), float(li));
-        diffuseColor.rgb *= tx.rgb;`)
+        vec3 ln = normalize(vLN);
+        vec4 tx = triSample(tp, ln, float(li));
+        float hemiAo = mix(0.84, 1.04, clamp(ln.y * 0.5 + 0.5, 0.0, 1.0));
+        diffuseColor.rgb *= tx.rgb * hemiAo;`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        float tpx = length(fwidth(tp)) * 256.0 * (UN[li] > 0.5 ? 1.0 : 1.0);
-        normal = reliefNormal(-vViewPosition, normal, tx.a, BU[li] * 1.4 * smoothstep(0.35, 1.1, tpx) * clamp(1.0 - length(vViewPosition) / 80.0, 0.0, 1.0), faceDirection);`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = RO[li] * (0.8 + 0.35 * (1.0 - tx.a));')
+        float distFade = clamp(1.0 - length(vViewPosition) / 95.0, 0.0, 1.0);
+        vec3 objN = triNormalObj(tp, ln, float(li), clamp(BU[li] * 0.72, 0.15, 1.0) * distFade);
+        normal = normalize(vObjToView * objN) * faceDirection;`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = RO[li] * (0.78 + 0.34 * (1.0 - tx.a));')
       .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor = ME[li];')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * EM[li] * 0.9;');
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * EM[li] * 1.1;');
   };
   return m;
 }
 
 // Terrain: grass ground, sand by the water, dirt where it is torn up, rock on steep or high ground;
-// scorched black where the grass burned and rimed white where it froze.
+// baked Sobel normals eliminate blocky pixelation; scorched black where burned and glossy rime where frozen.
 function terrainMaterial(S) {
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.94, metalness: 0 });
   const L = LAYER, f = v => Number(v).toFixed(4);
   m.onBeforeCompile = sh => {
-    sh.uniforms.uSurf = { value: S.tex };
+    sh.uniforms.uSurf = { value: S.tex }; sh.uniforms.uNorm = { value: S.norm };
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec3 aMix; attribute vec2 aFx; varying vec3 vMix; varying vec2 vFx; varying vec3 vWPos; varying vec3 vWNor;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n vMix = aMix; vFx = aFx; vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz; vWNor = normal;');
@@ -153,60 +183,78 @@ function terrainMaterial(S) {
       .replace('#include <common>', `#include <common>
         ${TRIPLANAR_GLSL}
         varying vec3 vMix; varying vec2 vFx; varying vec3 vWPos; varying vec3 vWNor;
-        vec4 hblend(vec4 a, vec4 b, float t){ float k = clamp(t + (b.a - a.a) * 0.7 * (1.0 - abs(2.0 * t - 1.0)), 0.0, 1.0); return mix(a, b, k); }`)
+        vec4 hblend(vec4 a, vec4 b, float t){ float k = clamp(t + (b.a - a.a) * 0.7 * (1.0 - abs(2.0 * t - 1.0)), 0.0, 1.0); return mix(a, b, k); }
+        vec3 nXZ(vec2 uv, float layer, float str){ vec3 t = texture(uNorm, vec3(uv, layer)).xyz * 2.0 - 1.0; return vec3(t.x * str, 0.0, t.y * str); }`)
       .replace('#include <map_fragment>', `
         vec3 wn = normalize(vWNor); vec2 wp = vWPos.xz;
         vec4 tg = mix(texture(uSurf, vec3(wp * ${f(S.scale[L.grassGround])}, ${f(L.grassGround)})), texture(uSurf, vec3(wp * ${f(S.scale[L.grassGround] * 0.19)} + 0.37, ${f(L.grassGround)})), 0.45);
         vec4 tsa = texture(uSurf, vec3(wp * ${f(S.scale[L.sand])}, ${f(L.sand)}));
         vec4 tdi = texture(uSurf, vec3(wp * ${f(S.scale[L.dirt])}, ${f(L.dirt)}));
         vec4 tro = triSample(vWPos * ${f(S.scale[L.rock])}, wn, ${f(L.rock)});
+        float rockW = clamp(max(vMix.y, smoothstep(0.32, 0.55, 1.0 - wn.y)), 0.0, 1.0);
         vec4 tt = hblend(tg, tsa, vMix.z);
         tt = hblend(tt, tdi, vMix.x);
-        tt = hblend(tt, tro, clamp(max(vMix.y, smoothstep(0.32, 0.55, 1.0 - wn.y)), 0.0, 1.0));
-        tt.rgb = mix(tt.rgb, tt.rgb * 0.12 + vec3(0.025, 0.022, 0.02), vFx.x * 0.9);
-        tt.rgb = mix(tt.rgb, vec3(0.78, 0.86, 0.92), vFx.y * 0.75);
+        tt = hblend(tt, tro, rockW);
+        tt.rgb = mix(tt.rgb, tt.rgb * 0.10 + vec3(0.022, 0.019, 0.017), vFx.x * 0.92);
+        tt.rgb = mix(tt.rgb, vec3(0.80, 0.88, 0.94), vFx.y * 0.78);
         diffuseColor.rgb *= tt.rgb;`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        float tpx = length(fwidth(wp)) * ${f(S.scale[L.grassGround])} * 256.0;
-        normal = reliefNormal(-vViewPosition, normal, tt.a, mix(0.5, 1.1, clamp(max(vMix.y, 1.0 - wn.y * 1.6), 0.0, 1.0)) * smoothstep(0.35, 1.1, tpx * 2.0) * clamp(1.0 - length(vViewPosition) / 60.0, 0.0, 1.0), faceDirection);`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(0.97, 0.4, vFx.y);');
+        float dFade = clamp(1.0 - length(vViewPosition) / 75.0, 0.0, 1.0);
+        vec3 ng = nXZ(wp * ${f(S.scale[L.grassGround])}, ${f(L.grassGround)}, 0.45);
+        vec3 nsa = nXZ(wp * ${f(S.scale[L.sand])}, ${f(L.sand)}, 0.35);
+        vec3 ndi = nXZ(wp * ${f(S.scale[L.dirt])}, ${f(L.dirt)}, 0.65);
+        vec3 baseOff = mix(mix(ng, nsa, vMix.z), ndi, vMix.x);
+        vec3 nFlat = normalize(wn + baseOff * dFade);
+        vec3 nRock = triNormalObj(vWPos * ${f(S.scale[L.rock])}, wn, ${f(L.rock)}, 0.85 * dFade);
+        normal = normalize(mat3(viewMatrix) * normalize(mix(nFlat, nRock, rockW))) * faceDirection;`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(mix(0.95, 0.82, vMix.x), 0.32, vFx.y);');
   };
   return m;
 }
 
-// Foliage cards: alpha-cut, lit from their bulging normals on both sides, swaying a little in the wind.
+// Foliage cards: alpha-cut, lit from bulging normals on both sides, swaying in the wind, with warm backlit translucency.
 function foliageMaterial(atlas, wind) {
-  const m = new THREE.MeshStandardMaterial({ map: atlas, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.75, metalness: 0 });
+  const m = new THREE.MeshStandardMaterial({ map: atlas, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.72, metalness: 0 });
   m.onBeforeCompile = sh => {
-    sh.uniforms.uTime = wind;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;')
+    sh.uniforms.uTime = wind; sh.uniforms.uSun = { value: SUN_DIR };
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime; varying vec3 vFWPos;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-        float sw = sin(uTime * 1.3 + instanceMatrix[3].x * 0.31 + instanceMatrix[3].z * 0.23) * 0.018 * (position.y + 0.5);
-        transformed.x += sw; transformed.z += sw * 0.7;`);
+        float sw = sin(uTime * 1.3 + instanceMatrix[3].x * 0.31 + instanceMatrix[3].z * 0.23) * 0.02 * (position.y + 0.5);
+        transformed.x += sw; transformed.z += sw * 0.7;
+        vFWPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;`);
     sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 uSun; varying vec3 vFWPos;')
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize(vNormal);')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * 0.06;');
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        vec3 fvd = normalize(vFWPos - cameraPosition);
+        float sss = pow(max(dot(fvd, uSun), 0.0), 3.0);
+        totalEmissiveRadiance += diffuseColor.rgb * (0.05 + vec3(0.45, 0.42, 0.16) * sss * 0.55);`);
   };
   return m;
 }
 
-// Grass blades: dark at the root, light at the tip, swaying in world space, shrinking away in the distance.
+// Grass blades: deep root AO, lush sun-tipped translucency, swaying in world space, shrinking smoothly in distance.
 function grassMaterial(time, far) {
-  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82, metalness: 0, side: THREE.DoubleSide });
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.76, metalness: 0, side: THREE.DoubleSide });
   m.onBeforeCompile = sh => {
-    sh.uniforms.uTime = time; sh.uniforms.uFar = far;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime; uniform float uFar; varying float vGT;')
+    sh.uniforms.uTime = time; sh.uniforms.uFar = far; sh.uniforms.uSun = { value: SUN_DIR };
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime; uniform float uFar; varying float vGT; varying vec3 vGWPos;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vGT = position.y;
         vec3 ip = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
         transformed *= smoothstep(uFar, uFar * 0.67, distance(ip.xz, cameraPosition.xz));
         float wv = sin(uTime * 1.7 + ip.x * 0.3 + ip.z * 0.22) * 0.6 + sin(uTime * 3.1 + ip.x * 0.9 - ip.z * 0.5) * 0.2 + 0.25;
         float bs = length(instanceMatrix[1].xyz);
-        vec3 wl = transpose(mat3(instanceMatrix)) * vec3(wv * 0.16, 0.0, wv * 0.08) / (bs * bs);
-        transformed += wl * position.y * position.y;`);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vGT;')
-      .replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= mix(0.38, 1.12, vGT);')
-      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize(vNormal);');
+        vec3 wl = transpose(mat3(instanceMatrix)) * vec3(wv * 0.17, 0.0, wv * 0.09) / (bs * bs);
+        transformed += wl * position.y * position.y;
+        vGWPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;`);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uSun; varying float vGT; varying vec3 vGWPos;')
+      .replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= mix(0.28, 1.18, vGT);')
+      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize(vNormal);')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        vec3 gvd = normalize(vGWPos - cameraPosition);
+        float sss = pow(max(dot(gvd, uSun), 0.0), 3.0) * vGT;
+        totalEmissiveRadiance += diffuseColor.rgb * vec3(0.45, 0.48, 0.18) * sss * 0.45;`);
   };
   return m;
 }
@@ -215,16 +263,21 @@ export class World {
   constructor(scene, renderer) {
     this.scene = scene;
     this.h = new Float32Array((SEG + 1) ** 2); this.dirt = new Float32Array((SEG + 1) ** 2);
-    this.surf = buildSurfaceArray(256);
-    this.surf.tex.anisotropy = renderer ? Math.min(8, renderer.capabilities.getMaxAnisotropy()) : 1;
+    this.surf = buildSurfaceArray(384);
+    const aniso = renderer ? Math.min(8, renderer.capabilities.getMaxAnisotropy()) : 1;
+    this.surf.tex.anisotropy = aniso; this.surf.norm.anisotropy = aniso;
+    upgradeSurfaceArrayWithPBR(this.surf, '../assets/cultivation/tex');
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(1500, 48, 24), skyMaterial()); this.sky.frustumCulled = false;
     scene.add(this.sky);
-    buildMountains(scene);
+    buildMountains(scene, this.surf);
     this.buildTerrain();
-    this.waterNormals = waterNormals(); this.waterNormals.repeat.set(7, 7);
-    const water = new THREE.Mesh(new THREE.CircleGeometry(LAKE.r * 1.6, 72).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({
-      color: 0x173638, roughness: 0.05, metalness: 0, transparent: true, opacity: 0.88, normalMap: this.waterNormals, normalScale: new THREE.Vector2(0.35, 0.35), envMapIntensity: 1.3 }));
-    water.position.set(LAKE.x, WATER, LAKE.z); water.receiveShadow = true; scene.add(water);
+    this.waterNormals = waterNormals();
+    const water = new Water(new THREE.CircleGeometry(LAKE.r * 1.6, 64), {
+      textureWidth: 512, textureHeight: 512, waterNormals: this.waterNormals,
+      sunDirection: SUN_DIR.clone(), sunColor: 0xffeed6, waterColor: 0x0e2f34, distortionScale: 2.2, fog: true,
+    });
+    water.rotation.x = -Math.PI / 2;
+    water.position.set(LAKE.x, WATER, LAKE.z); scene.add(water);
     this.water = water;
     this.geoCache = {};
     this.pieceMat = pieceMaterial(this.surf);
@@ -704,7 +757,7 @@ export class World {
     }
     if (this.fxDirty) { this.terrain.geometry.attributes.aFx.needsUpdate = true; this.fxDirty = false; }
     this.wind.value = this.time; this.sky.material.uniforms.uTime.value = this.time;
-    this.waterNormals.offset.set(this.time * 0.012, this.time * 0.007);
+    if (this.water?.material?.uniforms?.time) this.water.material.uniforms.time.value += dt * 0.45;
     if (this.normalsDirty) { this.terrain.geometry.computeVertexNormals(); this.normalsDirty = false; }
   }
   settle(p) {
@@ -803,13 +856,7 @@ function buildValley(W) {
     wall(-44, -28, -44, 0, g - 0.6, 3.6, 'stone', { bw: 1.2, bh: 0.6, thick: 1.2 });
     roof(-44, g + 3, -14, 0.6, 27, 0.6, 0.45);
     const t = hall(-44, -32, 4, 4, 3, 2, { mat: 'stone', door: false }); finial(-44, t - 0.2, -32, 3, 0.6); }
-  // Stone lanterns along the path.
-  for (let i = 0; i < 5; i++) for (const s of [-1, 1]) {
-    const x = s * 3, z = -6 - i * 3.5, g = W.heightAt(x, z);
-    W.add('box', x, g - 0.25, z, 0.75, 0.45, 0.75, 'stone', 0.05); W.add('cyl', x, g + 0.2, z, 0.3, 0.85, 0.3, 'stone', 0.05);
-    W.add('box', x, g + 1.05, z, 0.62, 0.12, 0.62, 'stone', 0.05); W.add('box', x, g + 1.17, z, 0.48, 0.48, 0.48, 'lamp', 0.02);
-    W.add('cap', x, g + 1.65, z, 1.0, 0.5, 1.0, 'stone', 0.05);
-  }
+  // Path stone lanterns are real sculpted photogrammetry meshes loaded by pbrAssets.js.
   path([[0, 8], [0, -36]]); path([[0, 2], [-8, 6], [-14, 8.5]]); path([[1, 0], [10, 6], [19, 11]]); path([[0, -26], [14, -28], [27, -29]]);
 
   // Plants.

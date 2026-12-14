@@ -2,8 +2,11 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
+import { loadValleyPBRProps } from './pbrAssets.js';
 import { Particles, Smoke, Streaks, Transients, GEO, hdr } from './vfx.js';
 import { HazePass, LensPass } from './realism.js';
 import { createPlayer, setPlayerRoots, updatePlayerVisuals, createEnemy, updateEnemy, ARENA_RADIUS } from './actors.js';
@@ -17,13 +20,16 @@ import { Circles } from './circles.js';
 import { SchoolFX } from './schoolfx.js';
 import { Great } from './great.js';
 import { Arts, ARTS, artCd } from './arts.js';
+import { DuelManager } from './duel.js';
 import { describeRoot } from './roots.js';
 import { ELEMENTS, sortRoots } from './elements.js';
 
-const MAX_CAST_RANGE = 30, CHARGE_TIME = 1.2;
-// Held techniques. Gathering grows the shot while qi drains; let go and it is loosed with more damage and size.
-const GATHER = { primary: { time: 0.9, dmg: 1.5, size: 0.9, drain: 16 }, secondary: { time: 1.1, dmg: 0.8, size: 0.5, drain: 18 } };
-const TAP = 0.16, STEER_DRAIN = 7, STEER_MAX = 6;
+// Deliberate, cinematic PvP channeling timings: long enough for dramatic reads & interrupts, with press-again early release.
+const MAX_CAST_RANGE = 34, CHARGE_TIME = 5.5;
+const GATHER = { primary: { time: 4.0, dmg: 3.4, size: 2.3, drain: 5 }, secondary: { time: 2.8, dmg: 2.3, size: 1.75, drain: 6 } };
+const SPELL_CHANNEL = 2.2, ART_CHANNEL = 3.2;
+const PARRY_WINDOW = 0.34;
+const TAP = 0.16, STEER_DRAIN = 3.5, STEER_MAX = 14;
 const V = new THREE.Vector3();
 
 class Game {
@@ -40,25 +46,47 @@ class Game {
     // Multisampled HDR target so edges stay smooth through the post-processing.
     this.composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: 4 }));
     this.composer.addPass(new RenderPass(scene, this.camera));
+    // Ground-Truth Ambient Occlusion (GTAO) for realistic contact shadows under buildings, rocks, lanterns, and feet.
+    this.gtao = new GTAOPass(scene, this.camera, innerWidth, innerHeight);
+    this.gtao.output = GTAOPass.OUTPUT.Default;
+    this.gtao.blendIntensity = 0.48;
+    this.gtao.updateGtaoMaterial({ radius: 0.45, distanceExponent: 1.5, thickness: 1.4, scale: 1.0, samples: 12, distanceFallOff: 0.9 });
+    this.composer.addPass(this.gtao);
     // Hot air and blasts bend the light behind them, before the glow is added.
     this.haze = new HazePass(this.camera); this.composer.addPass(this.haze);
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.45, 0.45, 1.0);
+    // Crisp high-threshold bloom: only true incandescent plasma cores bloom while dark soot & flames keep razor contrast.
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.34, 0.38, 1.22);
     this.composer.addPass(this.bloom);
     // The lens and the eye: sun shafts, adaptation to flashes, grade, vignette and grain (see realism.js).
     this.lens = new LensPass(this.camera, SUN_DIR); this.composer.addPass(this.lens);
     this.composer.addPass(new OutputPass());
 
-    // Light: the sky itself (as an environment map) for soft fill and reflections, plus the sun.
+    // Instant procedural sky IBL fallback, upgraded seamlessly to the 2K real mountain HDRI sky once loaded.
     const pmrem = new THREE.PMREMGenerator(renderer), skyScene = new THREE.Scene();
-    skyScene.add(new THREE.Mesh(new THREE.SphereGeometry(100, 32, 16), skyMaterial()));
-    scene.environment = pmrem.fromScene(skyScene, 0.02).texture; scene.environmentIntensity = 0.85;
-    scene.add(new THREE.HemisphereLight(0xcfe0ee, 0x4d5536, 0.35));
-    const sun = this.sun = new THREE.DirectionalLight(0xfff1dc, 3.2); sun.castShadow = true;
+    const skyGeo = new THREE.SphereGeometry(100, 32, 16), skyMat = skyMaterial();
+    skyScene.add(new THREE.Mesh(skyGeo, skyMat));
+    scene.environment = pmrem.fromScene(skyScene, 0.02).texture; scene.environmentIntensity = 0.92;
+    pmrem.dispose(); skyGeo.dispose(); skyMat.dispose();
+    new HDRLoader().load('../assets/cultivation/sky.hdr', hdrTex => {
+      hdrTex.mapping = THREE.EquirectangularReflectionMapping;
+      const pm = new THREE.PMREMGenerator(renderer);
+      const envRT = pm.fromEquirectangular(hdrTex);
+      if (scene.environment) scene.environment.dispose?.();
+      scene.environment = envRT.texture;
+      this.envBase = scene.environmentIntensity = 1.05;
+      scene.background = hdrTex;
+      if (this.world?.sky) this.world.sky.visible = false;
+      pm.dispose();
+    });
+    scene.add(new THREE.HemisphereLight(0xc2dcf2, 0x3c4728, 0.42));
+    const sun = this.sun = new THREE.DirectionalLight(0xffeed6, 3.55); sun.castShadow = true;
     sun.shadow.mapSize.set(4096, 4096); Object.assign(sun.shadow.camera, { left: -55, right: 55, top: 55, bottom: -55, near: 1, far: 220 });
-    sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.05; sun.shadow.radius = 2.5;
+    sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.035; sun.shadow.radius = 2.5;
     scene.add(sun, sun.target);
+    this.chargeTime = CHARGE_TIME; this.steerMax = STEER_MAX;
 
     this.world = new World(scene, renderer);
+    loadValleyPBRProps(scene, this.world, renderer);
     this.particles = new Particles(scene); this.transients = new Transients(scene); this.smoke = this.particles.smoke = new Smoke(scene);
     this.particles.ground = this.transients.ground = (x, z) => this.world.floorAt(x, z);
     // Sparks streak and bounce; flames shimmer the air; smoke is lit by the sun and soft against the ground.
@@ -71,6 +99,7 @@ class Game {
     this.ui = new UI(this);
     this.aim3 = { x: 0, y: 0, z: -1 };
     this.combat = new Combat(this); this.schoolfx = new SchoolFX(this); this.great = new Great(this); this.arts = new Arts(this);
+    this.duel = new DuelManager(this);
     // Blast fronts roll dust, spikes throw dirt, and flashes and beams light the ground through the effect lamps.
     this.transients.smoke = this.smoke; this.transients.chunks = this.particles.chunks; this.transients.light = (...a) => this.schoolfx.light(...a);
     // Techniques that darken the sky ask for it here; the darkest wish wins, and it lifts when they let go.
@@ -80,8 +109,9 @@ class Game {
     for (const a of ARTS) this.cooldowns[artCd(a.id)] = 0;
     for (let i = 0; i < SPELL_KEYS.length; i++) this.cooldowns[`spell${i}`] = 0;
     this.input = { keys: new Set(), lmb: false, rmb: false };
-    this.yaw = 0; this.pitch = -0.12; this.firstPerson = false;
-    this.time = 0; this.shakeAmt = 0; this.paused = true; this.mode = null; this.wave = 0;
+    this.yaw = 0; this.pitch = -0.12; this.targetYaw = 0; this.targetPitch = -0.12;
+    this.lockOn = false; this.lockOffX = 0; this.lockOffY = 0; this.firstPerson = false;
+    this.time = 0; this.shakeAmt = 0; this.baseFov = this.camera.fov; this.fovKick = 0; this.paused = true; this.mode = null; this.wave = 0;
     this.stats = { kills: 0, reactions: 0, damage: 0, dps: 0 }; this.dpsWindow = [];
     this.reticle = new THREE.Mesh(GEO.ring, new THREE.MeshBasicMaterial({ color: new THREE.Color(1.4, 1.3, 1.1), transparent: true, opacity: 0.7, depthWrite: false }));
     this.reticle.scale.setScalar(0.5); scene.add(this.reticle);
@@ -106,66 +136,145 @@ class Game {
     for (const k in this.cooldowns) this.cooldowns[k] = 0;
   }
 
-  start(mode, roots) {
+  start(mode, roots, rivalSpec = 'random') {
     for (const e of this.enemies) this.scene.remove(e.mesh);
-    this.enemies = []; this.combat.reset(); this.great.reset(); this.arts.reset(); this.dims.clear(); this.ui.clearNumbers(); this.endCharge(false); this.cancelHolds(); this.circles.clear();
+    this.enemies = []; this.combat.reset(); this.great.reset(); this.arts.reset(); this.duel.clear(); this.dims.clear(); this.ui.clearNumbers(); this.endCharge(false); this.cancelHolds(); this.spellChannel = null; this.circles.clear();
     this.world.reset();
     this.setRoots(roots);
     const p = this.player;
-    Object.assign(p, { hp: p.maxHp, qi: p.maxQi, shield: 0, shieldT: 0, shieldEnd: null, invuln: 0, dash: null, moveDash: null, dead: false });
-    p.pos.set(0, this.world.floorAt(0, 6), 6); p.vel.set(0, 0, 0); p.mesh.visible = true; this.yaw = 0; this.pitch = -0.12;
+    const isDuel = mode === 'duel';
+    Object.assign(p, {
+      maxHp: isDuel ? 360 : 120, hp: isDuel ? 360 : 120, qi: p.maxQi,
+      shield: 0, shieldT: 0, shieldEnd: null, invuln: 0, dash: null, moveDash: null,
+      guarding: false, parryWindow: 0, guardBreakT: 0, stunT: 0, dead: false,
+    });
+    p.pos.set(0, this.world.floorAt(0, 6), 6); p.vel.set(0, 0, 0); p.mesh.visible = true;
+    this.yaw = this.targetYaw = 0; this.pitch = this.targetPitch = isDuel ? -0.06 : -0.12;
+    this.lockOn = false; this.lockOffX = 0; this.lockOffY = 0;
     this.mode = mode; this.wave = 0; this.nextWaveT = 3; this.spawnQueue = []; this.spawnT = 0;
     this.stats = { kills: 0, reactions: 0, damage: 0, dps: 0 }; this.dpsWindow = [];
-    if (mode === 'sandbox') for (const [x, z] of [[-6, -4], [6, -4], [-11, -11], [11, -11], [0, -9]]) this.addEnemy('dummy', x, z);
+    if (isDuel) {
+      this.duel.startMatch(this.roots, rivalSpec);
+    } else if (mode === 'sandbox') {
+      for (const [x, z] of [[-6, -4], [6, -4], [-11, -11], [11, -11], [0, -9]]) this.addEnemy('dummy', x, z);
+    }
     this.ui.hideSelect(); this.paused = false; this.lock();
     if (this.autoQ === undefined) this.autoQ = { t: 0, n: 0, sum: 0, k: 0 };
-    this.ui.toast(mode === 'sandbox' ? 'The valley is yours. Break it, burn it, grow it back.' : 'Beast Tide: survive the waves');
+    if (!isDuel) this.ui.toast(mode === 'sandbox' ? 'The valley is yours. Break it, burn it, grow it back.' : 'Beast Tide: survive the waves');
   }
   resume(roots) {
-    if (sortRoots(roots).join() !== this.roots.join()) { this.setRoots(roots); this.combat.reset(); }
+    if (sortRoots(roots).join() !== this.roots.join()) {
+      this.setRoots(roots); this.combat.reset();
+      if (this.mode === 'duel') this.duel.startMatch(this.roots, this.duel.rivalSpec || 'random');
+    }
     this.ui.hideSelect(); this.paused = false; this.lock();
   }
   openSelect() {
     if (this.player.dead) return;
-    this.paused = true; this.input.lmb = this.input.rmb = false; this.endCharge(false); this.cancelHolds();
+    this.paused = true; this.input.lmb = this.input.rmb = false; this.endCharge(false); this.cancelHolds(); this.spellChannel = null;
     if (document.pointerLockElement) document.exitPointerLock();
     this.ui.showSelect(this.mode != null); this.ui.selected = [...this.roots]; this.ui.renderSelect();
   }
-  lock() { this.renderer.domElement.requestPointerLock?.()?.catch?.(() => {}); }
+  lock() {
+    if (this.freeLook) return;
+    const cv = this.renderer.domElement;
+    if (!cv.requestPointerLock) return;
+    try {
+      const p = cv.requestPointerLock({ unadjustedMovement: true });
+      if (p?.catch) p.catch(() => cv.requestPointerLock?.()?.catch?.(() => {}));
+    } catch { cv.requestPointerLock?.()?.catch?.(() => {}); }
+  }
   addEnemy(type, x, z, scale) { const e = createEnemy(this.scene, type, x, z, scale); e.floor = this.world.floorAt(x, z); e.pos.y = e.floor; this.enemies.push(e); return e; }
 
   // --- input ------------------------------------------------------------------------------------------------------
   bindInput() {
     const cv = this.renderer.domElement, I = this.input;
+    this.freeLook = true; this.lastMouse = null; this.mouseX = null; this.mouseY = null; this.orbitDrag = false; this.skipMove = 0;
     addEventListener('keydown', e => {
       if (e.code === 'Tab') { e.preventDefault(); if (this.ui.selectOpen) { if (this.mode) this.resume(this.ui.selected); } else this.openSelect(); return; }
+      if (e.code === 'Escape' && this.freeLook && !this.paused && !this.player.dead) { if (this.ui.guideOpen) { this.ui.toggleGuide(false); return; } this.openSelect(); return; }
       if (this.paused) return;
       I.keys.add(e.code);
       if (e.repeat) return;
-      if (e.code === 'KeyQ') this.beginCharge();
+      if (e.code === 'KeyH') { this.ui.toggleGuide(); return; }
+      if (e.code === 'KeyT') { this.toggleLockOn(); return; }
+      if (e.code === 'KeyL') {
+        this.freeLook = !this.freeLook; this.lastMouse = null; this.orbitDrag = false;
+        if (this.freeLook) { if (document.pointerLockElement) document.exitPointerLock(); this.ui.toast('Mouse: Smooth Free Look (press T to Lock-On, L for Pointer Lock)'); }
+        else { this.lockOn = false; this.lock(); this.ui.toast('Mouse: Pointer Lock (press L for Free Look)'); }
+        return;
+      }
+      if (e.code === 'KeyQ') { if (this.charge) this.endCharge(true); else this.beginCharge(); }
       if (e.code === 'Space') { e.preventDefault(); this.jump(); }
       if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') this.dodge();
-      if (e.code === 'KeyV') { this.firstPerson = !this.firstPerson; this.player.firstPerson = this.firstPerson; }
-      if (e.code === 'KeyR' && !this.world.mending) { this.great.reset(); this.arts.reset(); this.world.beginMend(); this.ui.toast('The valley mends itself'); }
-      const art = ARTS.find(a => a.key === e.code); if (art) this.arts.cast(art.id);
-      const si = SPELL_KEYS.indexOf(e.code); if (si >= 0) this.castSpell(si);
+      if (e.code === 'KeyV' || e.code === 'ControlLeft') this.beginGuard();
+      if (e.code === 'KeyP') { this.firstPerson = !this.firstPerson; this.player.firstPerson = this.firstPerson; }
+      if (e.code === 'KeyR' && !this.world.mending && this.mode !== 'duel') { this.great.reset(); this.arts.reset(); this.world.beginMend(); this.ui.toast('The valley mends itself'); }
+      // Only this unit's integrated variable Secret Arts (1–3) are active!
+      const art = this.kit.arts.find(a => a.key === e.code); if (art) this.beginArtChannel(art);
+      const si = SPELL_KEYS.indexOf(e.code); if (si >= 0) this.beginSpellChannel(si);
       if (e.code === 'KeyG') { this.autoQ = null; this.setQuality((this.quality + 1) % 3, true); }
     });
-    addEventListener('keyup', e => { I.keys.delete(e.code); if (e.code === 'KeyQ') this.endCharge(true); });
-    addEventListener('blur', () => { I.keys.clear(); I.lmb = I.rmb = false; this.endCharge(false); this.cancelHolds(); });
-    document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && !this.paused && !this.player.dead) this.openSelect(); });
+    addEventListener('keyup', e => {
+      I.keys.delete(e.code);
+      if (e.code === 'KeyV' || e.code === 'ControlLeft') this.endGuard();
+    });
+    addEventListener('blur', () => { I.keys.clear(); I.lmb = I.rmb = false; this.endGuard(); this.orbitDrag = false; this.lastMouse = null; this.mouseX = null; this.endCharge(false); this.cancelHolds(); this.spellChannel = null; });
+    cv.addEventListener('mouseenter', () => { this.lastMouse = null; });
+    cv.addEventListener('mouseleave', () => { this.lastMouse = null; this.mouseX = null; this.orbitDrag = false; });
+    document.addEventListener('pointerlockchange', () => {
+      if (document.pointerLockElement === cv) { this.skipMove = 2; return; }
+      if (!document.pointerLockElement && !this.freeLook && !this.paused && !this.player.dead) this.openSelect();
+    });
     cv.addEventListener('contextmenu', e => e.preventDefault());
     addEventListener('mousemove', e => {
+      if (this.paused || this.player.dead) return;
+      if (this.freeLook) {
+        // Ignore mouse movement over HUD panels/tooltips so hovering skills never yanks the camera.
+        if (!this.orbitDrag && e.target !== cv) { this.lastMouse = null; this.mouseX = null; return; }
+        this.mouseX = e.clientX;
+        if (this.lastMouse) {
+          const dx = e.clientX - this.lastMouse.x, dy = e.clientY - this.lastMouse.y;
+          if (Math.abs(dx) < 200 && Math.abs(dy) < 200) {
+            if (this.lockOn && !this.orbitDrag && !e.altKey) {
+              this.lockOffX = Math.max(-0.22, Math.min(0.22, this.lockOffX - dx * 0.0014));
+              this.lockOffY = Math.max(-0.14, Math.min(0.14, this.lockOffY - dy * 0.0011));
+            } else {
+              // Direct 1:1 mouse-to-camera/facing/WASD sync (zero lag).
+              const dragging = this.orbitDrag || e.altKey;
+              const sx = dragging ? 0.0085 : 0.0068, sy = dragging ? 0.0060 : 0.0046;
+              this.yaw -= dx * sx;
+              this.pitch = Math.max(-1.1, Math.min(0.85, this.pitch - dy * sy));
+              this.targetYaw = this.yaw; this.targetPitch = this.pitch;
+            }
+          }
+        }
+        this.lastMouse = { x: e.clientX, y: e.clientY };
+        return;
+      }
       if (document.pointerLockElement !== cv) return;
-      this.yaw -= e.movementX * 0.0023; this.pitch = Math.max(-1.25, Math.min(1.0, this.pitch - e.movementY * 0.0023));
+      if (this.skipMove > 0) { this.skipMove--; return; }
+      if (Math.abs(e.movementX) > 180 || Math.abs(e.movementY) > 180) return;
+      this.yaw -= e.movementX * 0.0024; this.pitch = Math.max(-1.1, Math.min(0.85, this.pitch - e.movementY * 0.0024));
+      this.targetYaw = this.yaw; this.targetPitch = this.pitch;
     });
     cv.addEventListener('pointerdown', e => {
       if (this.paused) return;
-      if (document.pointerLockElement !== cv) { this.lock(); return; }
+      if (e.button === 1) {
+        e.preventDefault();
+        if (this.mode === 'duel' && !e.altKey) { this.toggleLockOn(); return; }
+        this.orbitDrag = true; this.lastMouse = { x: e.clientX, y: e.clientY }; return;
+      }
+      if (this.freeLook && e.altKey) { this.orbitDrag = true; this.lastMouse = { x: e.clientX, y: e.clientY }; return; }
+      if (!this.freeLook && document.pointerLockElement !== cv) { this.lock(); return; }
       if (e.button === 0) { I.lmb = true; this.beginHold('primary'); }
       if (e.button === 2) { I.rmb = true; this.beginHold('secondary'); }
     });
-    addEventListener('pointerup', e => { if (e.button === 0) { I.lmb = false; this.endHold('primary', true); } if (e.button === 2) { I.rmb = false; this.endHold('secondary', true); } });
+    addEventListener('pointerup', e => {
+      if (e.button === 1 || this.orbitDrag) this.orbitDrag = false;
+      if (e.button === 0) { I.lmb = false; this.endHold('primary', true); }
+      if (e.button === 2) { I.rmb = false; if (!this.holds.secondary?.auto) this.endHold('secondary', true); }
+    });
   }
 
   tryCast(slot, pressed = false, mult = 1, capture = null, size = 1) {
@@ -179,14 +288,59 @@ class Game {
     if (slot !== 'primary') this.particles.burst(p.pos, this.kit.roots.map(e => ELEMENTS[e].color), 16, 4, { y: p.pos.y + 1.2, abs: true, up: 0.6, size: 0.6 });
     return true;
   }
-  // A spell from the root's spellbook (E, F, C, X, Z): cast at once, through a circle that opens at the hand.
-  castSpell(i) {
+  // Press-to-channel for spells (E, F, C, X, Z) and Secret Arts (1-7): single press begins a dramatic channel,
+  // automatically unleashing when complete (or press the same key again to unleash early).
+  beginSpellChannel(i) {
+    if (this.paused || this.player.dead) return false;
+    const s = this.kit.spells[i], p = this.player;
+    if (!s || this.cooldowns[s.slot] > 0) return false;
+    if (this.spellChannel?.kind === 'spell' && this.spellChannel.index === i) { this.finishSpellChannel(); return true; }
+    if (p.qi < s.qi) { this.ui.toast('Not enough qi'); return false; }
+    this.spellChannel = { kind: 'spell', index: i, item: s, t: 0, dur: SPELL_CHANNEL, els: s.els };
+    p.mesh.updateMatrixWorld(true);
+    const hand = p.rig.armL.userData.hand.getWorldPosition(new THREE.Vector3()), dir = new THREE.Vector3(this.aim3.x, this.aim3.y, this.aim3.z);
+    if (s.school) this.schoolfx.sign(s.school, s.form, { hand, dir, els: s.els });
+    return true;
+  }
+  beginArtChannel(art) {
+    if (this.paused || this.player.dead) return false;
+    const p = this.player, cdKey = artCd(art.id);
+    if (this.cooldowns[cdKey] > 0) return false;
+    if (this.spellChannel?.kind === 'art' && this.spellChannel.id === art.id) { this.finishSpellChannel(); return true; }
+    if (p.qi < art.qi) { this.ui.toast('Not enough qi'); return false; }
+    this.spellChannel = { kind: 'art', id: art.id, item: art, t: 0, dur: ART_CHANNEL, els: this.kit.roots };
+    p.mesh.updateMatrixWorld(true);
+    const hand = p.rig.armL.userData.hand.getWorldPosition(new THREE.Vector3()), dir = new THREE.Vector3(this.aim3.x, this.aim3.y, this.aim3.z);
+    if (art.school) this.schoolfx.sign(art.school, art.name, { hand, dir, els: this.kit.roots, big: 1.15 });
+    return true;
+  }
+  updateSpellChannel(dt) {
+    const sc = this.spellChannel; if (!sc) return;
+    sc.t += dt;
+    if (sc.t >= sc.dur) this.finishSpellChannel();
+  }
+  finishSpellChannel() {
+    const sc = this.spellChannel; if (!sc) return;
+    const k = Math.min(1, sc.t / Math.max(0.1, sc.dur));
+    this.spellChannel = null;
+    const at = this.chanAt ? this.chanAt.clone() : null;
+    // PvP scaling: quick early release casts at 0.78x; full channel empowers to 1.35x!
+    const mult = 0.78 + k * 0.57;
+    const ok = sc.kind === 'spell' ? this.castSpell(sc.index, mult) : this.arts.cast(sc.id);
+    if (ok && at) {
+      this.chan.releaseDir = V.set(this.aim3.x, this.aim3.y, this.aim3.z);
+      this.chan.release(at, sc.kind === 'art' ? 1 : 0.75, this.transients);
+      this.circles.loose('hand', { at: at.clone().addScaledVector(this.chan.releaseDir, 0.55), dir: this.chan.releaseDir.clone(), roots: sc.els, size: sc.kind === 'art' ? 1.1 : 0.8, k: 1 });
+    }
+  }
+  // A spell from the root's spellbook (E, F, C, X, Z): cast once its channel completes.
+  castSpell(i, mult = 1) {
     if (this.paused || this.player.dead) return false;
     const s = this.kit.spells[i], p = this.player;
     if (!s || this.cooldowns[s.slot] > 0) return false;
     if (p.qi < s.qi) { this.ui.toast('Not enough qi'); return false; }
     p.qi -= s.qi; this.cooldowns[s.slot] = s.cd;
-    s.cast(this.combat.api, this.kitState); p.castT = 0.35;
+    s.cast(mult === 1 ? this.combat.api : this.scaledApi(mult, 0.9 + mult * 0.12), this.kitState); p.castT = 0.35;
     p.mesh.updateMatrixWorld(true);
     const hand = p.rig.armL.userData.hand.getWorldPosition(new THREE.Vector3()), dir = new THREE.Vector3(this.aim3.x, this.aim3.y, this.aim3.z);
     // Each school casts in its own way; a spell with no school opens the cultivator's own circle.
@@ -209,9 +363,17 @@ class Game {
     api.after = (t, fn) => base.after(t, () => fn(api));
     return api;
   }
-  // --- held techniques --------------------------------------------------------------------------------------------
+  // --- held & press-to-channel techniques -------------------------------------------------------------------------
   beginHold(slot) {
-    if (this.paused || this.player.dead || this.holds[slot]) return;
+    if (this.paused || this.player.dead) return;
+    // Secondary (RMB) uses press-to-channel: clicking again while active releases/stops early.
+    if (slot === 'secondary' && this.holds.secondary) {
+      const h = this.holds.secondary;
+      if (h.kind === 'steer') this.endHold('secondary', false);
+      else h.released = true;
+      return;
+    }
+    if (this.holds[slot]) return;
     const s = this.kit.slots.find(x => x.slot === slot), p = this.player;
     const roots = this.kit.roots;
     if (s.channel === 'instant') {
@@ -222,14 +384,13 @@ class Game {
     if (s.channel === 'steer') {
       const zones = [];
       if (this.tryCast(slot, true, 1, zones)) {
-        this.holds[slot] = { slot, kind: 'steer', t: 0, zones, ext: 0 };
-        // Each field is laid down by a circle drawn on the ground under it, which follows it as you lead it.
+        this.holds[slot] = { slot, kind: 'steer', auto: slot === 'secondary', t: 0, zones, ext: 0 };
         for (const z of zones) this.circles.spawn({ roots, flat: true, at: new THREE.Vector3(z.pos.x, 0, z.pos.z), follow: z.pos, size: (z.o.radius || 3) * 1.15, life: 0.8, draw: 0.35, grow: 0.3, spin: 1.4, fade: 0.6, alpha: 0.85 });
       }
       return;
     }
     if (p.qi < s.qi) { this.ui.toast('Not enough qi'); return; }
-    this.holds[slot] = { slot, kind: 'gather', t: 0, k: 0, released: false, wait: 0 };
+    this.holds[slot] = { slot, kind: 'gather', auto: slot === 'secondary', t: 0, k: 0, released: false, wait: 0 };
   }
   endHold(slot, cast) {
     const h = this.holds[slot]; if (!h) return;
@@ -244,11 +405,11 @@ class Game {
       const s = this.kit.slots.find(x => x.slot === slot);
       h.t += dt;
       if (h.kind === 'steer') {
-        // Lead the field with the aim; holding keeps it alive as long as the qi lasts.
         const live = h.zones.filter(z => this.combat.zones.includes(z));
         if (!live.length) { if (h.t > 0.6) this.holds[slot] = null; continue; }
         const cost = STEER_DRAIN * dt;
         if (p.qi >= cost && h.ext < STEER_MAX) { p.qi -= cost; h.ext += dt; for (const z of live) z.o.duration += dt; }
+        else if (h.auto) { this.endHold(slot, false); continue; }
         for (const z of live) z.steer = true;
         continue;
       }
@@ -256,22 +417,26 @@ class Game {
       if (!h.released) {
         // Gathering draws qi, but never the cost of the technique itself.
         const cost = G.drain * dt;
-        if (h.k < 1 && h.t > TAP && p.qi - s.qi >= cost) { p.qi -= cost; h.k = Math.min(1, h.k + dt / G.time); }
-        continue;
+        if (h.k < 1 && (h.auto || h.t > TAP)) {
+          if (p.qi - s.qi >= cost) { p.qi -= cost; h.k = Math.min(1, h.k + dt / G.time); }
+          else if (h.auto) { h.released = true; continue; }
+        }
+        // Auto-channeled techniques (RMB) unleash automatically when the channel reaches 100%.
+        if (h.auto && h.k >= 1) h.released = true;
+        else continue;
       }
       if (this.cooldowns[slot] > 0) { if ((h.wait += dt) > 0.6) this.holds[slot] = null; continue; }
-      const k = h.t < TAP ? 0 : h.k, at = this.chanAt ? this.chanAt.clone() : null;
+      const k = (!h.auto && h.t < TAP) ? 0 : h.k, at = this.chanAt ? this.chanAt.clone() : null;
       this.holds[slot] = null;
       const ok = this.tryCast(slot, true, 1 + k * G.dmg, null, 1 + k * G.size);
       if (ok && at) {
-        // Loosed through the circle: it flares, and more open one after another along the technique's path.
         const dir = new THREE.Vector3(this.aim3.x, this.aim3.y, this.aim3.z), big = slot === 'primary' ? 1 : 1.35;
         this.circles.loose('hand', { at: at.clone().addScaledVector(dir, 0.45 + 0.45 * k * big), dir, roots: this.kit.roots, size: (0.36 + 0.5 * k) * big, k: 0.4 + 0.6 * k });
       }
       if (ok && k > 0.05) {
-        this.shake(0.08 + 0.3 * k);
+        this.shake(0.08 + 0.35 * k);
         if (at) { this.chan.releaseDir = V.set(this.aim3.x, this.aim3.y, this.aim3.z); this.chan.release(at, k, this.transients); }
-        if (k >= 1) this.ui.flash(0xfff4d0, 0.06);
+        if (k >= 1) this.ui.flash(0xfff4d0, 0.08);
       }
     }
   }
@@ -279,25 +444,27 @@ class Game {
   channelPose() {
     const h = this.holds.primary || this.holds.secondary, pitch = Math.asin(Math.max(-1, Math.min(1, this.aim3.y)));
     if (this.charge) return { kind: 'charge', k: Math.min(1, this.charge.t / CHARGE_TIME), pitch };
+    if (this.spellChannel) return { kind: 'gather', k: Math.min(1, this.spellChannel.t / this.spellChannel.dur), pitch, t: this.spellChannel.t + TAP, spell: true, big: this.spellChannel.kind === 'art' ? 1.4 : 1.15 };
     if (h && h.kind === 'steer') return { kind: 'steer', k: 1, pitch };
-    if (h && !h.released) return { kind: 'gather', k: h.k, pitch, t: h.t };
+    if (h && !h.released) return { kind: 'gather', k: h.k, pitch, t: h.auto ? h.t + TAP : h.t };
     return null;
   }
   drawChannel(t, dt) {
     const p = this.player, c = p.channel;
     if (!c || p.dead) { this.chanAt = null; this.chan.update(t, dt, null, null); this.circles.drop('hand'); this.circles.drop('feet'); return; }
     if (c.kind !== 'gather') this.circles.drop('hand');
-    if (c.kind !== 'charge') this.circles.drop('feet');
+    if (c.kind !== 'charge' && !c.spell) this.circles.drop('feet');
     p.mesh.updateMatrixWorld(true);
     const hand = p.rig.armL.userData.hand.getWorldPosition(new THREE.Vector3());
     const aim = V.set(this.aim3.x, this.aim3.y, this.aim3.z);
     if (c.kind === 'gather') {
-      const big = this.holds.primary ? 1 : 1.35;
+      const big = c.big || (this.holds.primary ? 1 : 1.35);
+      const roots = c.spell && this.spellChannel ? this.spellChannel.els : this.kit.roots;
       const at = this.chanAt = hand.addScaledVector(aim, 0.16 + 0.3 * c.k * big);
       this.chan.update(t, dt, { at, k: c.t < TAP ? 0 : c.k, big }, null);
-      // The casting circle opens in front of the hand, wider and faster as the qi gathers.
-      this.circles.hold('hand', { roots: this.kit.roots, at: new THREE.Vector3().copy(at).addScaledVector(aim, 0.45 + 0.45 * c.k * big), dir: aim, size: (0.36 + 0.5 * c.k) * big,
+      this.circles.hold('hand', { roots, at: new THREE.Vector3().copy(at).addScaledVector(aim, 0.45 + 0.45 * c.k * big), dir: aim, size: (0.36 + 0.55 * c.k) * big,
         k: 0.45 + 0.55 * c.k, spin: 1 + 4 * c.k, draw: 0.2, grow: 0.16 });
+      if (c.spell) this.circles.hold('feet', { roots, flat: true, at: p.pos, size: 1.4 + 1.8 * c.k, k: 0.4 + 0.6 * c.k, spin: 1 + 2.2 * c.k, draw: 0.25, grow: 0.25 });
     } else if (c.kind === 'charge') {
       const at = this.chanAt = hand.add(V.set(0, 0.25 + 0.35 * c.k, 0)), ring = this.chargeRings[0];
       this.chan.update(t, dt, { at, k: c.k, big: 0.95 }, ring ? { from: at.clone(), to: ring.at.clone(), k: c.k } : null);
@@ -319,58 +486,102 @@ class Game {
   endCharge(cast) {
     if (!this.charge) return;
     const k = Math.min(1, this.charge.t / CHARGE_TIME); this.charge = null;
-    this.chargeRings.forEach((r, i) => this.circles.drop(`sky${i}`, cast ? { swell: 0.5 + i * 0.1, fade: 0.5 } : { fade: 0.25 }));
+    this.dim('charge', 1);
+    this.chargeRings.forEach((r, i) => this.circles.drop(`sky${i}`, cast ? { swell: 0.7 + i * 0.14, fade: 0.65 } : { fade: 0.25 }));
     this.chargeRings = [];
     if (this.chargeBeam) { this.scene.remove(this.chargeBeam); this.chargeBeam.material.dispose(); this.chargeBeam = null; }
-    if (cast && this.tryCast('ultimate', true, 1 + k * 0.6) && k > 0.5) {
-      this.shake(0.3 * k); this.ui.flash(0xfff4d0, 0.12 * k);
-      const t = this.targetClamped; this.transients.pillar(t, ELEMENTS[this.roots[0]].color, 10, 1.6 * k, 0.45);
+    if (cast && this.tryCast('ultimate', true, 1 + k * 2.2, null, 1 + k * 1.2) && k > 0.25) {
+      this.shake(0.65 * k); this.ui.flash(0xfff4d0, 0.22 * k);
+      const t = this.targetClamped; this.transients.pillar(t, ELEMENTS[this.roots[0]].color, 24, 3.0 * k, 0.85);
     }
   }
-  // Formation circles gather in the sky over the target, one more with each stage of the charge; a column of
-  // light reaches down as it fills, and at full charge, held a moment longer, it goes off by itself.
+  // Formation circles gather in the sky over the target across 5 stages (5.5s) while the valley darkens;
+  // at full charge you can hold and aim for 3s more before it unleashes at full scale.
   updateCharge(dt) {
     if (!this.charge) return;
     this.charge.t += dt;
     const k = Math.min(1, this.charge.t / CHARGE_TIME), want = 1 + Math.floor(k * 4.99), t = this.targetClamped;
-    const cols = this.kit.roots.map(e => ELEMENTS[e].color), gy = this.world.floorAt(t.x, t.z), sky = gy + 9;
+    this.dim('charge', 1 - 0.45 * k, 1 - 0.32 * k);
+    const cols = this.kit.roots.map(e => ELEMENTS[e].color), gy = this.world.floorAt(t.x, t.z), sky = gy + 12;
     while (this.chargeRings.length < want) {
-      // Each stage opens one more circle, in the next of the caster's phases.
       const i = this.chargeRings.length, rr = this.kit.roots, roots = [...rr.slice(i % rr.length), ...rr.slice(0, i % rr.length)];
-      const m = this.circles.hold(`sky${i}`, { roots, at: new THREE.Vector3(t.x, sky + i * 1.4, t.z), dir: new THREE.Vector3(0, 1, 0), size: 2.6 + i * 0.9, draw: 0.3, grow: 0.3, spin: i % 2 ? -1.5 : 1.5 });
+      const m = this.circles.hold(`sky${i}`, { roots, at: new THREE.Vector3(t.x, sky + i * 2.0, t.z), dir: new THREE.Vector3(0, 1, 0), size: 3.8 + i * 1.6, draw: 0.45, grow: 0.45, spin: i % 2 ? -1.6 : 1.6 });
       this.chargeRings.push(m);
-      this.particles.burst({ x: t.x, z: t.z }, cols, 24, 4, { y: sky + i * 1.4, up: 0.1, size: 0.8 });
-      this.transients.shockwave({ x: t.x, z: t.z }, cols[i % cols.length], 3 + i, 0.5, sky + i * 1.4 - gy);
+      this.particles.burst({ x: t.x, z: t.z }, cols, 40, 6.5, { y: sky + i * 2.0, up: 0.15, size: 1.1 });
+      this.transients.shockwave({ x: t.x, z: t.z }, cols[i % cols.length], 5 + i * 1.6, 0.7, sky + i * 2.0 - gy);
+      this.shake(0.08 + i * 0.04);
     }
     this.chargeRings.forEach((m, i) => {
-      const grow = 1 - (1 - Math.min(1, m.t / 0.35)) ** 3;
-      this.circles.hold(`sky${i}`, { at: V.set(t.x, sky + i * 1.4 + (1 - grow) * 2, t.z), size: 2.6 + i * 0.9 + Math.sin(this.time * 4 + i) * 0.08, spin: (i % 2 ? -1.5 : 1.5) * (1 + k), k: 0.55 + 0.45 * k });
+      const grow = 1 - (1 - Math.min(1, m.t / 0.45)) ** 3;
+      this.circles.hold(`sky${i}`, { at: V.set(t.x, sky + i * 2.0 + (1 - grow) * 2.8, t.z), size: 3.8 + i * 1.6 + Math.sin(this.time * 4 + i) * 0.14, spin: (i % 2 ? -1.6 : 1.6) * (1 + k * 1.6), k: 0.55 + 0.45 * k });
     });
-    // The column of light from the circles to the ground, and the mark it will strike.
     if (!this.chargeBeam) {
-      this.chargeBeam = new THREE.Mesh(GEO.cyl, new THREE.MeshBasicMaterial({ color: hdr(cols[0], 1.6), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 }));
+      this.chargeBeam = new THREE.Mesh(GEO.cyl, new THREE.MeshBasicMaterial({ color: hdr(cols[0], 1.9), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 }));
       this.scene.add(this.chargeBeam);
     }
-    const b = this.chargeBeam, w = 0.15 + 1.4 * k * k + (k >= 1 ? Math.sin(this.time * 30) * 0.12 : 0);
-    b.scale.set(w, sky - gy, w); b.position.set(t.x, (sky + gy) / 2, t.z); b.material.opacity = 0.08 + 0.3 * k * k;
-    if (Math.random() < 0.3 + k) this.particles.emit(t.x + (Math.random() - 0.5) * 2 * w, sky, t.z + (Math.random() - 0.5) * 2 * w, 0, -10 - 10 * k, 0, cols[Math.floor(Math.random() * cols.length)], 0.4, 0.45);
-    if (Math.random() < 0.6) this.particles.emit(t.x + (Math.random() - 0.5) * 3, gy + 0.2, t.z + (Math.random() - 0.5) * 3, 0, 4 + k * 6, 0, cols[Math.floor(Math.random() * cols.length)], 0.5, 0.6);
-    if (this.charge.t >= CHARGE_TIME + 0.4) this.endCharge(true);
+    const b = this.chargeBeam, w = 0.26 + 2.6 * k * k + (k >= 1 ? Math.sin(this.time * 30) * 0.2 : 0);
+    b.scale.set(w, sky - gy, w); b.position.set(t.x, (sky + gy) / 2, t.z); b.material.opacity = 0.12 + 0.4 * k * k;
+    if (Math.random() < 0.55 + k) this.particles.emit(t.x + (Math.random() - 0.5) * 2.6 * w, sky, t.z + (Math.random() - 0.5) * 2.6 * w, 0, -14 - 16 * k, 0, cols[Math.floor(Math.random() * cols.length)], 0.65, 0.55);
+    if (Math.random() < 0.85) this.particles.emit(t.x + (Math.random() - 0.5) * 5.5, gy + 0.25, t.z + (Math.random() - 0.5) * 5.5, 0, 6 + k * 10, 0, cols[Math.floor(Math.random() * cols.length)], 0.75, 0.8);
+    if (this.charge.t >= CHARGE_TIME) this.endCharge(true);
   }
   jump() {
     const p = this.player; if (p.dead) return;
-    if (p.onGround) { p.vel.y = 9.5; p.onGround = false; p.jumps = 1; }
-    else if (p.jumps < 2) { p.vel.y = 8.5; p.jumps = 2; this.particles.burst(p.pos, this.kit.roots.map(e => ELEMENTS[e].color), 14, 3, { y: p.pos.y + 0.2, abs: true, up: 0.1 }); this.transients.shockwave(p.pos, ELEMENTS[this.roots[0]].color, 1.6, 0.3, p.pos.y - this.world.floorAt(p.pos.x, p.pos.z) + 0.1); }
+    if (p.onGround) { p.vel.y = 8.4; p.onGround = false; p.jumps = 1; }
+    else if (p.jumps < 2) { p.vel.y = 7.6; p.jumps = 2; this.particles.burst(p.pos, this.kit.roots.map(e => ELEMENTS[e].color), 14, 3, { y: p.pos.y + 0.2, abs: true, up: 0.1 }); this.transients.shockwave(p.pos, ELEMENTS[this.roots[0]].color, 1.6, 0.3, p.pos.y - this.world.floorAt(p.pos.x, p.pos.z) + 0.1); }
   }
   dodge() {
-    const p = this.player; if (p.dead || p.dashCd > 0 || p.dash) return;
+    const p = this.player; if (p.dead || p.dashCd > 0 || p.dash || p.stunT > 0) return;
+    if (p.guarding) this.endGuard();
     const w = this.wishDir(); const d = w.lengthSq() > 0 ? w : new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
-    p.moveDash = { t: 0.18 }; p.vel.x = d.x * 26; p.vel.z = d.z * 26; p.dashCd = 0.75; p.invuln = Math.max(p.invuln, 0.25);
+    p.moveDash = { t: 0.20 }; p.vel.x = d.x * 20; p.vel.z = d.z * 20; p.dashCd = 0.95; p.invuln = Math.max(p.invuln, 0.30);
+  }
+  toggleLockOn() {
+    const hasTarget = !!(this.duel?.rival?.alive || this.enemies.some(e => e.alive));
+    if (!this.lockOn && !hasTarget) { this.ui.toast('No target to lock onto'); return; }
+    this.lockOn = !this.lockOn;
+    this.lockOffX = 0; this.lockOffY = 0;
+    this.targetYaw = this.yaw; this.targetPitch = this.pitch;
+    this.ui.toast(this.lockOn ? 'Target Lock-On: ON (press T or Mid-Click to unlock)' : 'Target Lock-On: OFF (Free Camera)');
+  }
+  // Universal PvP Defense: Hold V for elemental Qi Ward (80% dmg reduction), tap right before impact for Perfect Parry!
+  beginGuard() {
+    const p = this.player;
+    if (p.dead || p.guardBreakT > 0 || p.stunT > 0 || p.qi < 8) return;
+    // Defensive cancel: raising guard bails out of any greedy channel immediately.
+    if (this.charge) this.endCharge(false);
+    if (this.spellChannel) this.spellChannel = null;
+    this.cancelHolds();
+    p.guarding = true;
+    p.parryWindow = PARRY_WINDOW;
+    this.particles.burst(p.pos, [0xffffff, ELEMENTS[this.roots[0]].color], 10, 3.5, { y: p.pos.y + 1.1, abs: true, size: 0.45, life: 0.25 });
+  }
+  endGuard() {
+    this.player.guarding = false;
+    this.player.parryWindow = 0;
+  }
+  onPerfectParry(src) {
+    const p = this.player;
+    p.parryWindow = 0;
+    p.invuln = Math.max(p.invuln, 0.35);
+    p.qi = Math.min(p.maxQi, p.qi + 18);
+    this.ui.reaction(p.pos, 'PERFECT PARRY!', '#ffe89e');
+    this.ui.flash(0xfff4c8, 0.18);
+    this.transients.shockwave(p.pos, 0xffe89e, 5.2, 0.42);
+    this.particles.burst(p.pos, [0xffffff, 0xffe080, ELEMENTS[this.roots[0]].color], 34, 8, { y: p.pos.y + 1.2, abs: true, size: 0.75, life: 0.5 });
+    this.shake(0.32);
+  }
+  interruptPlayerChannel() {
+    const wasChan = !!(this.charge || this.spellChannel || this.holds.primary || this.holds.secondary);
+    if (!wasChan) return;
+    this.endCharge(false); this.cancelHolds(); this.spellChannel = null;
+    this.player.stunT = Math.max(this.player.stunT, 0.35);
+    this.ui.reaction(this.player.pos, 'INTERRUPTED!', '#ff7060');
   }
   wishDir() {
     const K = this.input.keys, f = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)), r = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw)), w = new THREE.Vector3();
-    if (K.has('KeyW') || K.has('ArrowUp')) w.add(f); if (K.has('KeyS') || K.has('ArrowDown')) w.sub(f);
-    if (K.has('KeyD') || K.has('ArrowRight')) w.add(r); if (K.has('KeyA') || K.has('ArrowLeft')) w.sub(r);
+    if (K.has('KeyW')) w.add(f); if (K.has('KeyS')) w.sub(f);
+    if (K.has('KeyD')) w.add(r); if (K.has('KeyA')) w.sub(r);
     return w.lengthSq() ? w.normalize() : w;
   }
 
@@ -378,6 +589,29 @@ class Game {
   hurtPlayer(dmg, src) {
     const p = this.player;
     if (p.dead || p.invuln > 0 || this.paused) return;
+    // In a duel nobody is hurt during the countdown or between rounds (a death there would never be scored).
+    if (this.mode === 'duel' && this.duel.phase !== 'fight') return;
+    // Perfect Parry negates 100% of incoming strikes & AoEs too!
+    if (p.parryWindow > 0) { this.onPerfectParry(src); return; }
+    // Active Qi Ward absorbs 80% damage in exchange for Qi; hitting 0 Qi causes GUARD BREAK!
+    if (p.guarding && p.qi > 2) {
+      const qiSpend = dmg * 0.5;
+      p.qi = Math.max(0, p.qi - qiSpend);
+      this.particles.burst(p.pos, [0xffffff, 0x9ad8ff], 12, 4.5, { y: p.pos.y + 1.1, abs: true });
+      if (p.qi <= 1) {
+        p.guarding = false; p.guardBreakT = 1.6; p.stunT = 0.85;
+        this.ui.reaction(p.pos, 'GUARD BREAK!', '#ff6050');
+        this.transients.shockwave(p.pos, 0xff6050, 4.2, 0.45);
+        this.shake(0.35);
+        dmg *= 0.6;
+      } else {
+        this.ui.reaction(p.pos, 'GUARDED', '#9ad8ff');
+        dmg *= 0.2;
+      }
+    } else if (dmg >= 22 || src?.heavy) {
+      // Heavy unguarded hits interrupt active channels!
+      this.interruptPlayerChannel();
+    }
     if (p.shield > 0) { const a = Math.min(p.shield, dmg); p.shield -= a; dmg -= a; this.particles.burst(p.pos, 0xffffff, 6, 3, { y: p.pos.y + 1, abs: true }); }
     if (dmg <= 0) return;
     p.hp -= dmg; p.invuln = 0.2; this.ui.hurt(); this.shake(0.25);
@@ -385,8 +619,9 @@ class Game {
     if (p.hp <= 0) this.die();
   }
   die() {
-    const p = this.player; p.hp = 0; p.dead = true; p.mesh.visible = false; this.endCharge(false); this.cancelHolds();
+    const p = this.player; p.hp = 0; p.dead = true; p.guarding = false; p.mesh.visible = false; this.endCharge(false); this.cancelHolds(); this.spellChannel = null;
     this.particles.burst(p.pos, [0xffffff, 0xff5050], 60, 8, { y: p.pos.y + 1, abs: true });
+    if (this.mode === 'duel') { this.duel.onPlayerDefeated(); return; }
     if (document.pointerLockElement) document.exitPointerLock();
     setTimeout(() => this.ui.death(this.stats, this.wave), 900);
   }
@@ -396,8 +631,11 @@ class Game {
     if (!silent && Math.random() < 0.3) this.particles.emit(p.pos.x + (Math.random() - 0.5), p.pos.y + 1 + Math.random(), p.pos.z + (Math.random() - 0.5), 0, 2, 0, 0x7aff9a, 0.5, 0.6);
   }
   killEnemy(e) {
+    // A rival brought down outside the fight (a burn ticking through the countdown) is left standing on its last breath.
+    if (e.isRival && this.duel.phase !== 'fight') { e.hp = Math.max(1, e.hp); return; }
     e.alive = false; this.stats.kills++;
     this.player.qi = Math.min(this.player.maxQi, this.player.qi + 2);
+    if (e.isRival) { this.duel.onRivalDefeated(); return; }
     this.fallDead(e);
   }
   // A beast dies as a body would: no flash of light. A frozen one shatters; any other topples away from you, hits the
@@ -427,7 +665,10 @@ class Game {
     });
   }
   aliveCount() { return this.enemies.filter(e => e.alive && !e.T.dummy).length + (this.spawnQueue?.length || 0); }
-  shake(k) { this.shakeAmt = Math.min(1.6, this.shakeAmt + k); }
+  shake(k) {
+    this.shakeAmt = Math.min(1.6, this.shakeAmt + k);
+    if (k >= 0.25) this.fovKick = Math.min(9.5, this.fovKick + k * 4.2);
+  }
 
   updateSpawner(dt) {
     if (this.mode !== 'waves') return;
@@ -489,14 +730,21 @@ class Game {
   updatePlayer(dt) {
     const p = this.player, I = this.input;
     p.invuln = Math.max(0, p.invuln - dt); p.dashCd = Math.max(0, p.dashCd - dt);
+    p.parryWindow = Math.max(0, p.parryWindow - dt); p.guardBreakT = Math.max(0, p.guardBreakT - dt); p.stunT = Math.max(0, p.stunT - dt);
+    if (p.guarding) {
+      p.qi = Math.max(0, p.qi - 4.5 * dt);
+      if (p.qi <= 1 || p.stunT > 0) p.guarding = false;
+    }
     if (p.moveDash) {
       p.moveDash.t -= dt; if (p.moveDash.t <= 0) p.moveDash = null;
       for (let k = 0; k < 3; k++) this.particles.emit(p.pos.x + (Math.random() - 0.5) * 0.6, p.pos.y + 0.3 + Math.random() * 1.4, p.pos.z + (Math.random() - 0.5) * 0.6, 0, 0.3, 0, ELEMENTS[this.roots[k % this.roots.length]].color, 0.6, 0.35);
     } else if (!p.dash) {
-      const w = this.wishDir(), speed = 9 * (this.passive.moveMul || 1), k = 1 - Math.exp(-dt * (p.onGround ? 14 : 4));
+      const channeling = !!(this.charge || this.spellChannel || (this.holds.primary && this.holds.primary.t > TAP) || this.holds.secondary);
+      const pace = p.stunT > 0 ? 0.18 : p.guarding ? 0.65 : channeling ? 0.70 : 1;
+      const w = this.wishDir(), speed = 7.4 * (this.passive.moveMul || 1) * pace, k = 1 - Math.exp(-dt * (p.onGround ? 12.5 : 4.2));
       p.vel.x += (w.x * speed - p.vel.x) * k; p.vel.z += (w.z * speed - p.vel.z) * k;
     }
-    p.vel.y -= 26 * dt;
+    p.vel.y -= 23 * dt;
     p.pos.addScaledVector(p.vel, dt);
     const r = Math.hypot(p.pos.x, p.pos.z); if (r > ARENA_RADIUS) { p.pos.x *= ARENA_RADIUS / r; p.pos.z *= ARENA_RADIUS / r; }
     const floor = this.world.resolve(p.pos, p.radius, 1.8);
@@ -506,20 +754,55 @@ class Game {
     // Walking on water leaves ripples; standing in flames burns unless Fire is one of your roots.
     if (p.onGround && this.world.isWater(p.pos.x, p.pos.z) && Math.hypot(p.vel.x, p.vel.z) > 2 && Math.random() < 0.3) this.transients.shockwave(p.pos, 0xcfe8f0, 1.2, 0.6, 0.02);
     const cell = this.world.cellAt(p.pos.x, p.pos.z);
-    if (p.onGround && cell?.state === 1 && !this.roots.includes('fire') && p.invuln <= 0) { p.hp -= 6 * dt; if (Math.random() < 0.05) this.ui.hurt(); if (p.hp <= 0) this.die(); }
+    if (p.onGround && cell?.state === 1 && !this.roots.includes('fire') && p.invuln <= 0) {
+      let bd = 6 * dt;
+      if (p.shield > 0) { const a = Math.min(p.shield, bd); p.shield -= a; bd -= a; }
+      if (bd > 0) { p.hp -= bd; if (Math.random() < 0.05) this.ui.hurt(); if (p.hp <= 0) this.die(); }
+    }
     p.qi = Math.min(p.maxQi, p.qi + p.qiRegen * dt);
     for (const s in this.cooldowns) this.cooldowns[s] = Math.max(0, this.cooldowns[s] - dt);
   }
 
   update(dt) {
     this.time += dt;
+    if (!this.player.dead) {
+      const K = this.input.keys;
+      if (K.has('ArrowLeft')) { this.yaw += 1.85 * dt; this.targetYaw = this.yaw; }
+      if (K.has('ArrowRight')) { this.yaw -= 1.85 * dt; this.targetYaw = this.yaw; }
+      if (K.has('ArrowUp')) { this.pitch = Math.min(0.85, this.pitch + 1.2 * dt); this.targetPitch = this.pitch; }
+      if (K.has('ArrowDown')) { this.pitch = Math.max(-1.1, this.pitch - 1.2 * dt); this.targetPitch = this.pitch; }
+      // Optional Target Lock-On (toggle with T or Mid-Click); otherwise direct 1:1 mouse-synced camera & WASD steering.
+      const lockTgt = this.lockOn ? (this.duel?.rival?.alive ? this.duel.rival : this.combat.nearestN(this.player.pos, 45, 1)[0]) : null;
+      if (lockTgt && !this.orbitDrag) {
+        const dx = lockTgt.pos.x - this.player.pos.x, dz = lockTgt.pos.z - this.player.pos.z;
+        const dist = Math.hypot(dx, dz) || 1;
+        const wantYaw = Math.atan2(-dx, -dz) + this.lockOffX;
+        const dy = (lockTgt.pos.y + lockTgt.height * 0.55) - (this.player.pos.y + 1.85);
+        const wantPitch = Math.max(-0.65, Math.min(0.45, Math.atan2(dy, dist) - 0.04 + this.lockOffY));
+        let diff = wantYaw - this.yaw;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        const s = 1 - Math.exp(-dt * 7.5);
+        this.yaw += diff * s;
+        this.pitch += (wantPitch - this.pitch) * s;
+        this.targetYaw = this.yaw; this.targetPitch = this.pitch;
+        const dec = Math.exp(-dt * 3.5);
+        this.lockOffX *= dec; this.lockOffY *= dec;
+      } else if (this.freeLook && this.mouseX != null && !this.orbitDrag) {
+        // Gentle narrow outer-8% edge turn ONLY while cursor is on the canvas (lets you turn 360° smoothly without wild spin).
+        const nx = this.mouseX / Math.max(1, innerWidth);
+        if (nx < 0.08) this.yaw += 1.75 * ((0.08 - nx) / 0.08) * dt;
+        else if (nx > 0.92) this.yaw -= 1.75 * ((nx - 0.92) / 0.08) * dt;
+        this.targetYaw = this.yaw;
+      }
+    }
     this.updateAim();
     if (!this.player.dead) this.updatePlayer(dt);
-    this.updateCharge(dt); this.updateHolds(dt);
-    this.combat.update(dt); this.schoolfx.update(); this.great.update(dt); this.arts.update(dt); this.world.updateMend(dt);
+    this.updateCharge(dt); this.updateHolds(dt); this.updateSpellChannel(dt);
+    this.combat.update(dt); this.schoolfx.update(); this.great.update(dt); this.arts.update(dt); this.duel.update(dt, this.time); this.world.updateMend(dt);
     this.world.update(dt, { debris: (piece, sp) => this.debrisHit(piece, sp), flame: (x, y, z) => this.flame(x, y, z) });
-    for (const e of this.enemies) if (e.alive) updateEnemy(e, dt, this, this.camera);
-    this.enemies = this.enemies.filter(e => e.alive);
+    for (const e of this.enemies) if (e.alive && !e.isRival) updateEnemy(e, dt, this, this.camera);
+    this.enemies = this.enemies.filter(e => e.alive || e.isRival);
     this.updateSpawner(dt);
     this.dpsWindow.push([this.time, this.stats.damage]);
     while (this.dpsWindow.length > 2 && this.time - this.dpsWindow[0][0] > 3) this.dpsWindow.shift();
@@ -558,6 +841,16 @@ class Game {
     this.drawChannel(t, this.paused ? 0 : dt);
     this.particles.update(this.paused ? 0 : dt); this.transients.update(this.paused ? 0 : dt); this.circles.update(this.paused ? 0 : dt); this.haze.update(this.paused ? 0 : dt); this.lens.update(this.paused ? 0 : dt);
     this.shakeAmt = Math.max(0, this.shakeAmt - dt * 2.5);
+    this.fovKick *= Math.exp(-dt * 6.5);
+    const chK = Math.max(
+      this.charge?.t ? Math.min(1, this.charge.t / this.chargeTime) : 0,
+      this.spellChannel ? Math.min(1, this.spellChannel.t / Math.max(0.1, this.spellChannel.max)) : 0,
+    );
+    const targetFov = this.baseFov - chK * 3.8 + this.fovKick;
+    if (Math.abs(targetFov - this.camera.fov) > 0.02) {
+      this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 14);
+      this.camera.updateProjectionMatrix();
+    }
     const sh = this.shakeAmt * this.shakeAmt * 0.5;
     this.camera.position.copy(this.camPos).add(V.set((Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh, (Math.random() - 0.5) * sh));
     this.camera.lookAt(this.camPos.clone().add(this.camFwd));
@@ -573,7 +866,7 @@ class Game {
     this.quality = q;
     this.renderer.setPixelRatio(Q.pr); this.composer.setPixelRatio(Q.pr);
     this.sun.shadow.mapSize.set(Q.sh, Q.sh); if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; }
-    this.world.grassFar.value = Q.far; this.lens.shafts = q < 2 ? 1 : 0;
+    this.world.grassFar.value = Q.far; this.lens.shafts = q < 2 ? 1 : 0; if (this.gtao) this.gtao.enabled = q === 0;
     this.resize();
     if (announce) this.ui.toast(`Graphics: ${['High', 'Medium', 'Low'][q]} · press G to change`);
   }
@@ -587,7 +880,7 @@ class Game {
   }
   resize() {
     const w = innerWidth, h = innerHeight;
-    this.renderer.setSize(w, h); this.composer.setSize(w, h); this.bloom.setSize(w, h);
+    this.renderer.setSize(w, h); this.composer.setSize(w, h); this.bloom.setSize(w, h); this.gtao?.setSize(w, h);
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
     this.particles.mat.uniforms.uScale.value = h * this.renderer.getPixelRatio() / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)));
     this.smoke.mat.uniforms.uScale.value = this.particles.mat.uniforms.uScale.value;

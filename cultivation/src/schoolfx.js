@@ -13,7 +13,7 @@
 //                   a point that pulls, a point that pushes, and the two forced together; slashes in the air.
 // Spells reach these through combat's api.vfx(kind, options); the cast signature comes from main.js.
 import * as THREE from 'three';
-import { hdr, groundDecal, softTexture, spiralTexture, flameMaterial, flameMesh, KIND, tagTexture } from './vfx.js';
+import { hdr, groundDecal, softTexture, spiralTexture, flameMaterial, flameMesh, pyroMaterial, KIND, tagTexture } from './vfx.js';
 import { ELEMENTS } from './elements.js';
 import { sigil } from './circles.js';
 
@@ -37,7 +37,7 @@ function shellMat({ a = 0x000000, b = 0x000000, rim = 0xffffff, op = 0.6, additi
     vertexShader: `varying vec3 vN; varying vec3 vV; varying float vY;
       void main(){ vec4 wp = modelMatrix * vec4(position, 1.0); vN = normalize(mat3(modelMatrix) * normal); vV = normalize(cameraPosition - wp.xyz); vY = position.y; gl_Position = projectionMatrix * viewMatrix * wp; }`,
     fragmentShader: `uniform vec3 uA, uB, uRim; uniform float uOp, uTime, uBands, uFill; varying vec3 vN; varying vec3 vV; varying float vY;
-      void main(){ float f = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.0);
+      void main(){ float f = pow(max(0.0, 1.0 - abs(dot(normalize(vN), normalize(vV)))), 2.0);
         float band = uBands > 0.0 ? smoothstep(0.82, 1.0, 0.5 + 0.5 * sin(vY * uBands - uTime * 2.5)) : 0.0;
         vec3 c = mix(uA, uB, clamp(vY, 0.0, 1.0)) + uRim * (f + band * 0.6);
         gl_FragColor = vec4(c, uOp * clamp(uFill + (1.0 - uFill) * f + band * 0.4, 0.0, 1.0)); }`,
@@ -665,7 +665,7 @@ export class SchoolFX {
       garden: { a: 0x40141a, b: 0x602a10, rim: 0xffb080, op: 0.3, additive: true },
       court: { a: 0x302008, b: 0x504010, rim: 0xffe080, op: 0.3, additive: true, bands: 22 },
       mirror: { a: 0x0a2030, b: 0x204860, rim: 0xd0f4ff, op: 0.28, additive: true },
-      blackflame: { a: 0x08000e, b: 0x1a0428, rim: 0xb050ff, op: 0.8, additive: false, fill: 0.75 },
+      blackflame: { a: 0x040008, b: 0x0c0216, rim: 0x8a24f0, op: 0.45, additive: false, fill: 0.35 },
     }[kind];
     const shell = new THREE.Mesh(HEMI, shellMat(look)); grp.add(shell);
     const parts = [], floor = [];
@@ -705,14 +705,28 @@ export class SchoolFX {
       const steel = new THREE.MeshStandardMaterial({ color: 0xdfe8f0, metalness: 1, roughness: 0.15, emissive: 0x2a5070, emissiveIntensity: 0.5 });
       for (let i = 0; i < 14; i++) { const a = Math.random() * 6.28, d = rnd(0.3, 0.92) * R, x = Math.cos(a) * d, z = Math.sin(a) * d, m = new THREE.Mesh(BOX, steel); m.scale.set(0.12, 2.2, 0.5); m.position.set(x, this.gy(p.x + x, p.z + z) - p.y + 0.6, z); m.rotation.set(rnd(-0.25, 0.25), Math.random() * 6, rnd(-0.25, 0.25)); grp.add(m); parts.push(m); }
     } else if (kind === 'blackflame') {
-      const fl = flameMesh(HEMI, flameMaterial(0xe0a0ff, 0x7a20c0, 0x14001e, { opacity: 0.8, speed: 2.5, scale: 1.6 }).clone()); fl.scale.setScalar(1.04); grp.add(fl); grp.userData.flame = fl;
+      // Menacing obsidian-black void flame dome split by searing violet-crimson plasma fissures + rising black ash.
+      const pm = pyroMaterial({ mode: 1, scale: 2.5, seed: Math.random() * 13.7 });
+      const pyroDome = new THREE.Mesh(HEMI, pm); pyroDome.scale.setScalar(1.03); pyroDome.renderOrder = 4; grp.add(pyroDome); grp.userData.pyro = pyroDome;
+      floorDecal(decalMat(softTexture(), 0x581090, 1.1, 0.65), R * 1.02);
+      this.light(p, 0x8020d0, 75, R * 3.5, life + 0.3, 1.6);
     }
     grp.position.copy(p);
     const t0 = performance.now() / 1000;
     this.add(grp, life + 0.35, (k, g, dt) => {
       const t = k * (life + 0.35), open = ease(t / 0.4), shut = t > life ? (t - life) / 0.35 : 0;
       shell.scale.set(R * open * (1 + shut * 0.08), R * open * (kind === 'blackflame' && shut ? 1 - shut : 1), R * open * (1 + shut * 0.08));
-      if (g.userData.flame) { g.userData.flame.scale.copy(shell.scale).multiplyScalar(1.04); g.userData.flame.material.uniforms.uTime.value = performance.now() / 1000; g.userData.flame.material.uniforms.uO.value = 0.8 * (1 - shut); }
+      if (g.userData.pyro) {
+        g.userData.pyro.scale.copy(shell.scale).multiplyScalar(1.03);
+        g.userData.pyro.material.uniforms.uTime.value += dt || 0.016;
+        g.userData.pyro.material.uniforms.uProg.value = 0.38 + shut * 0.56;
+      }
+      if (g.userData.flame) { g.userData.flame.scale.copy(shell.scale).multiplyScalar(1.08); g.userData.flame.material.uniforms.uTime.value = performance.now() / 1000; g.userData.flame.material.uniforms.uO.value = 0.65 * (1 - shut); }
+      if (kind === 'blackflame' && t < life && Math.random() < 0.75) {
+        const a = Math.random() * 6.28, r = rnd(0.45, 1.02) * R;
+        this.emit(new V3(p.x + Math.cos(a) * r, p.y + rnd(0.2, 2.4), p.z + Math.sin(a) * r), new V3(-Math.sin(a) * 2.2, rnd(2.2, 5.2), Math.cos(a) * 2.2), Math.random() < 0.5 ? 0xd870ff : 0x6a10a8, rnd(0.28, 0.55), rnd(0.5, 0.9), KIND.flame, 1.2, 1.2);
+        if (Math.random() < 0.45) this.smoke(new V3(p.x + Math.cos(a) * r, p.y + rnd(0.4, 2.0), p.z + Math.sin(a) * r), new V3(0, rnd(1.5, 3.2), 0), 0x160c1e, 1.4, 1.4, 1.8, 0.7, 1.1, 0.6);
+      }
       shell.material.uniforms.uTime.value = performance.now() / 1000 - t0; shell.material.uniforms.uOp.value = look.op * (1 - shut);
       for (const d of floor) d.material.opacity = (d.userData.op ??= d.material.opacity) * open * (1 - shut);
       if (kind === 'void') { parts[0].material.opacity = open * (1 - shut) * (0.7 + 0.3 * Math.sin(t * 9)); parts[0].rotation.y += dt * 0.05; parts[1].scale.setScalar(R * open); parts[1].material.opacity = 1 - shut;
@@ -1057,7 +1071,7 @@ export class SchoolFX {
         float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
         void main(){ vec2 p = vec2(vUv.x * 12.0 + vUv.y * 5.0 - uTime * 2.4, vUv.y * 4.0 - uTime * 1.5);
-          float s = smoothstep(0.3, 0.85, n(p) * 0.6 + n(p * 2.7) * 0.4); float edge = pow(1.0 - abs(dot(vN, vV)), 1.3);
+          float s = smoothstep(0.3, 0.85, n(p) * 0.6 + n(p * 2.7) * 0.4); float edge = pow(max(0.0, 1.0 - abs(dot(normalize(vN), normalize(vV)))), 1.3);
           float a = (0.2 + s * 0.8) * (0.3 + edge) * smoothstep(0.0, 0.12, vUv.y) * smoothstep(1.0, 0.7, vUv.y) * uA;
           gl_FragColor = vec4(uC * (0.7 + s * 0.45), a); }`, transparent: true, depthWrite: false, side: DS });
       return m; });
@@ -1185,13 +1199,17 @@ export class SchoolFX {
     for (let i = 0; i < 20; i++) this.smoke(start.clone().add(new V3(rnd(-1, 1), 0.3, rnd(-1, 1))), new V3(rnd(-1, 1), rnd(1, 3), rnd(-1, 1)), 0xe8f0f4, 0.9, 1, 1.4, 0.3, 2);
   }
   fx_fireBreath(o) {
-    const big = o.big || 1, life = 0.25 + 0.4 * big;
+    const big = o.big || 1, life = 0.38 + 0.48 * big;
     for (let i = 0; i < 8; i++) this.chakra(this.handPos(), 2);
-    this.fx.add(new THREE.Group(), life, (k, g, dt) => { const m = this.mouth(), d = this.face, n = Math.ceil(dt * 150 * big);
-      for (let i = 0; i < n; i++) { const sp = rnd(9, 15), v = d.clone().multiplyScalar(sp).add(new V3(rnd(-1, 1) * sp * 0.16 * big, rnd(-0.6, 1) * sp * 0.1, rnd(-1, 1) * sp * 0.16 * big));
-        this.emit(m.clone().addScaledVector(d, rnd(0.3, 1.2)), v, Math.random() < 0.15 ? 0xffc060 : Math.random() < 0.55 ? 0xff6a20 : 0xe83a10, rnd(0.35, 0.8) * (0.6 + big * 0.6), rnd(0.35, 0.6), KIND.flame, 1.2, 1.4); }
-      if (Math.random() < 0.8) this.smoke(m.clone().addScaledVector(d, rnd(3, 6)), d.clone().multiplyScalar(5).add(new V3(0, 1.5, 0)), 0x2e2826, 1.2 * big, 1.6, 1.6, 0.8, 1.4, 1); }, {});
-    this.light(this.mouth().addScaledVector(this.face, 4), 0xff7a2a, 40 * big, 14, life + 0.3, 0);
+    // Volumetric supersonic roaring flame jet following mouth & facing direction.
+    this.fx.plasmaJet(this.mouth(), this.face, 12.5 + 4.5 * big, 0.25, 2.35 * big, life, {
+      mode: 0, speed: 10.5, follow: () => ({ pos: this.mouth(), dir: this.face }),
+    });
+    this.fx.add(new THREE.Group(), life, (k, g, dt) => { const m = this.mouth(), d = this.face, n = Math.ceil(dt * 140 * big);
+      for (let i = 0; i < n; i++) { const sp = rnd(11, 18), v = d.clone().multiplyScalar(sp).add(new V3(rnd(-1, 1) * sp * 0.16 * big, rnd(-0.6, 1) * sp * 0.1, rnd(-1, 1) * sp * 0.16 * big));
+        this.emit(m.clone().addScaledVector(d, rnd(0.4, 1.5)), v, Math.random() < 0.2 ? 0xffd070 : Math.random() < 0.6 ? 0xff6a20 : 0xe83a10, rnd(0.42, 0.9) * (0.6 + big * 0.55), rnd(0.35, 0.6), KIND.flame, 1.3, 1.4); }
+      if (Math.random() < 0.85) this.smoke(m.clone().addScaledVector(d, rnd(3.5, 8.5)), d.clone().multiplyScalar(5.5).add(new V3(0, 1.8, 0)), 0x241f1d, 1.45 * big, 1.8, 1.8, 0.9, 1.3, 1.15); }, {});
+    this.light(this.mouth().addScaledVector(this.face, 4.5), 0xff7a2a, 75 * big, 18, life + 0.3, 0);
   }
   fx_sandTsunami(o) {
     const a = this.at(o.from), b = this.at(o.to), f = new V3(b.x - a.x, 0, b.z - a.z), L = f.length(); f.normalize(); const side = new V3(f.z, 0, -f.x), sand = [0xc8a46a, 0xb89058, 0xd8b880];

@@ -147,26 +147,103 @@ const LAYERS = [
 ];
 export const LAYER = Object.fromEntries(LAYERS.map((l, i) => [l.name, i]));
 
-export function buildSurfaceArray(size = 256) {
+export function buildSurfaceArray(size = 384) {
   const L = LAYERS.length, data = new Uint8Array(size * size * 4 * L);
+  const ndata = new Uint8Array(size * size * 4 * L);
+  const hf = new Float32Array(size * size);
   LAYERS.forEach((layer, li) => {
     let o = li * size * size * 4;
     for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
       const [r, g, b, h] = layer.gen((x + 0.5) / size, (y + 0.5) / size);
-      data[o++] = Math.round(clamp01(r) * 255); data[o++] = Math.round(clamp01(g) * 255); data[o++] = Math.round(clamp01(b) * 255); data[o++] = Math.round(clamp01(h) * 255);
+      hf[y * size + x] = h;
+      const ao = 0.88 + 0.12 * clamp01(h);
+      data[o++] = Math.round(clamp01(r * ao) * 255); data[o++] = Math.round(clamp01(g * ao) * 255); data[o++] = Math.round(clamp01(b * ao) * 255); data[o++] = Math.round(clamp01(h) * 255);
+    }
+    // Precompute smooth tangent-space Sobel normals from full-precision float heights (eliminates 2x2 dFdx pixelation).
+    const str = (layer.bump || 0.5) * 4.2;
+    let no = li * size * size * 4;
+    const H = (x, y) => hf[wrap(y, size) * size + wrap(x, size)];
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const tl = H(x - 1, y - 1), tc = H(x, y - 1), tr = H(x + 1, y - 1);
+      const ml = H(x - 1, y),                      mr = H(x + 1, y);
+      const bl = H(x - 1, y + 1), bc = H(x, y + 1), br = H(x + 1, y + 1);
+      const dx = (tr + 2 * mr + br - (tl + 2 * ml + bl)) * str;
+      const dy = (bl + 2 * bc + br - (tl + 2 * tc + tr)) * str;
+      const inv = 1 / Math.hypot(dx, dy, 1);
+      ndata[no++] = Math.round((-dx * inv * 0.5 + 0.5) * 255);
+      ndata[no++] = Math.round((-dy * inv * 0.5 + 0.5) * 255);
+      ndata[no++] = Math.round((inv * 0.5 + 0.5) * 255);
+      ndata[no++] = 255;
     }
   });
   const tex = new THREE.DataArrayTexture(data, size, size, L);
   tex.format = THREE.RGBAFormat; tex.type = THREE.UnsignedByteType; tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.generateMipmaps = true; tex.needsUpdate = true;
+  const norm = new THREE.DataArrayTexture(ndata, size, size, L);
+  norm.format = THREE.RGBAFormat; norm.type = THREE.UnsignedByteType; norm.colorSpace = THREE.NoColorSpace;
+  norm.wrapS = norm.wrapT = THREE.RepeatWrapping; norm.magFilter = THREE.LinearFilter; norm.minFilter = THREE.LinearMipmapLinearFilter;
+  norm.generateMipmaps = true; norm.needsUpdate = true;
   const arr = k => LAYERS.map(l => l[k] || 0);
-  return { tex, scale: arr('scale'), rough: arr('rough'), metal: arr('metal'), bump: arr('bump'), unit: arr('unit'), emit: arr('emit') };
+  return { tex, norm, size, scale: arr('scale'), rough: arr('rough'), metal: arr('metal'), bump: arr('bump'), unit: arr('unit'), emit: arr('emit') };
 }
 
-// Shared shader code: tri-planar sampling of the array and screen-space relief from its height channel.
+// Asynchronously replace procedural surface array layers with genuine 1K photographic PBR maps (diffuse + OpenGL normal).
+const PBR_LAYERS = ['grassGround', 'dirt', 'rock', 'stone', 'plaster', 'wood', 'trunk', 'tile', 'sand'];
+// Subtle per-layer colour grading so photographic textures harmonize with the lush East Asian mountain valley.
+const PBR_TINT = {
+  grassGround: [0.64, 0.88, 0.50],
+  dirt:        [0.74, 0.65, 0.55],
+  tile:        [0.38, 0.43, 0.50],
+  rock:        [0.82, 0.84, 0.82],
+  stone:       [0.88, 0.87, 0.84],
+  trunk:       [0.82, 0.78, 0.72],
+};
+function loadImage(url) {
+  return new Promise(resolve => {
+    const img = new Image(); img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img); img.onerror = () => resolve(null);
+    img.src = url;
+  });
+}
+export async function upgradeSurfaceArrayWithPBR(surf, baseUrl = '../assets/cultivation/tex') {
+  if (typeof Image === 'undefined' || !surf?.tex || !surf?.norm) return false;
+  const S = surf.size || 384;
+  const c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  let updated = 0;
+  await Promise.all(PBR_LAYERS.map(async name => {
+    const li = LAYER[name]; if (li === undefined) return;
+    const [diff, nor] = await Promise.all([loadImage(`${baseUrl}/${name}_diff.jpg`), loadImage(`${baseUrl}/${name}_nor.jpg`)]);
+    const stride = S * S * 4, baseOff = li * stride, tint = PBR_TINT[name] || [1, 1, 1];
+    if (diff) {
+      g.clearRect(0, 0, S, S); g.drawImage(diff, 0, 0, S, S);
+      const px = g.getImageData(0, 0, S, S).data, dst = surf.tex.image.data;
+      for (let i = 0; i < stride; i += 4) {
+        const r = Math.min(255, Math.round(px[i] * tint[0]));
+        const gr = Math.min(255, Math.round(px[i + 1] * tint[1]));
+        const b = Math.min(255, Math.round(px[i + 2] * tint[2]));
+        dst[baseOff + i] = r; dst[baseOff + i + 1] = gr; dst[baseOff + i + 2] = b;
+        dst[baseOff + i + 3] = Math.round(r * 0.299 + gr * 0.587 + b * 0.114);
+      }
+      updated++;
+    }
+    if (nor) {
+      g.clearRect(0, 0, S, S); g.drawImage(nor, 0, 0, S, S);
+      const px = g.getImageData(0, 0, S, S).data, dst = surf.norm.image.data;
+      for (let i = 0; i < stride; i += 4) {
+        dst[baseOff + i] = px[i]; dst[baseOff + i + 1] = px[i + 1]; dst[baseOff + i + 2] = px[i + 2]; dst[baseOff + i + 3] = 255;
+      }
+    }
+  }));
+  if (updated > 0) { surf.tex.needsUpdate = true; surf.norm.needsUpdate = true; }
+  return updated > 0;
+}
+
+// Shared shader code: tri-planar sampling of albedo + baked Sobel normal maps (no blocky dFdx artifacts).
 export const TRIPLANAR_GLSL = /* glsl */`
 uniform highp sampler2DArray uSurf;
+uniform highp sampler2DArray uNorm;
 vec4 triSample(vec3 p, vec3 n, float layer) {
   vec3 w = pow(abs(n), vec3(4.0)); w /= (w.x + w.y + w.z + 1e-5);
   vec4 s = vec4(0.0);
@@ -175,13 +252,13 @@ vec4 triSample(vec3 p, vec3 n, float layer) {
   if (w.z > 0.01) s += texture(uSurf, vec3(p.xy, layer)) * w.z;
   return s;
 }
-vec3 reliefNormal(vec3 surfPos, vec3 n, float h, float strength, float faceDir) {
-  vec3 sx = dFdx(surfPos), sy = dFdy(surfPos);
-  vec2 dh = vec2(dFdx(h), dFdy(h)) * strength;
-  vec3 r1 = cross(sy, n), r2 = cross(n, sx);
-  float det = dot(sx, r1) * faceDir;
-  vec3 grad = sign(det) * (dh.x * r1 + dh.y * r2);
-  return normalize(abs(det) * n - grad);
+vec3 triNormalObj(vec3 p, vec3 n, float layer, float str) {
+  vec3 w = pow(abs(n), vec3(4.0)); w /= (w.x + w.y + w.z + 1e-5);
+  vec3 res = vec3(0.0);
+  if (w.x > 0.01) { vec3 t = texture(uNorm, vec3(p.zy, layer)).xyz * 2.0 - 1.0; t.xy *= str; res += vec3(n.x, t.y + n.y, t.x + n.z) * w.x; }
+  if (w.y > 0.01) { vec3 t = texture(uNorm, vec3(p.xz, layer)).xyz * 2.0 - 1.0; t.xy *= str; res += vec3(t.x + n.x, n.y, t.y + n.z) * w.y; }
+  if (w.z > 0.01) { vec3 t = texture(uNorm, vec3(p.xy, layer)).xyz * 2.0 - 1.0; t.xy *= str; res += vec3(t.x + n.x, t.y + n.y, n.z) * w.z; }
+  return normalize(mix(n, normalize(res), clamp(str, 0.0, 1.0)));
 }
 `;
 

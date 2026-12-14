@@ -11,19 +11,10 @@
 //     beat them, each with a blow of one of your phases, then vanish.
 import * as THREE from 'three';
 import { ELEMENTS } from './elements.js';
-import { hdr, glowMat, flameMaterial, flameMesh, NOISE_GLSL } from './vfx.js';
+import { hdr, glowMat, flameMaterial, flameMesh, plasmaJetMaterial, NOISE_GLSL } from './vfx.js';
 import { sigil } from './circles.js';
-
-export const ARTS = [
-  { id: 'volley', key: 'Digit1', n: '1', cn: '斉射', name: 'Hundred-Circle Barrage', school: 'mage', anime: 'Frieren', cd: 7, qi: 25, desc: 'The way a mage of the old wars fights: a fan of nine circles opens behind you and each fires a piercing ray at your aim, one after another.' },
-  { id: 'breath', key: 'Digit2', n: '2', cn: '竜咆', name: "Slayer's Breath", school: 'guild', anime: 'Fairy Tail', cd: 9, qi: 30, desc: 'Breathe in your first element and roar it out for two seconds, steered by your aim: fire, a water jet, a gale of blades, spores or sand.' },
-  { id: 'codex', key: 'Digit3', n: '3', cn: '魔典', name: 'Grimoire of Chained Runes', school: 'grimoire', anime: 'Black Clover', cd: 11, qi: 30, desc: 'Your grimoire opens at your side; twelve rune pages fly out, stick to beasts or the ground, and go off in a chain.' },
-  { id: 'gourd', key: 'Digit4', n: '4', cn: '暴食', name: "Glutton's Maw", school: 'monster', anime: 'That Time I Got Reincarnated as a Slime', cd: 15, qi: 35, desc: 'A black orb of hunger opens over your shoulder and swallows rubble and beasts for two seconds, then spits everything it swallowed where you aim.' },
-  { id: 'tribulation', key: 'Digit5', n: '5', cn: '審判', name: 'Super-Tier: Ninefold Judgement', school: 'rite', anime: 'Overlord', cd: 26, qi: 60, desc: 'A super-tier rite: storm and three great rites gather over the target, nine bolts of judgement fall on it, then a pillar of light.' },
-  { id: 'realm', key: 'Digit6', n: '6', cn: '領域', name: 'Realm of My Own', school: 'cursed', anime: 'Jujutsu Kaisen', cd: 32, qi: 70, desc: 'Seal the ground around you in a dome of your own realm for ten seconds: every beast inside is slowed, marked with all your elements and struck each second.' },
-  { id: 'army', key: 'Digit7', n: '7', cn: '千影', name: 'Army of Shadow Doubles', school: 'ninja', anime: 'Naruto', cd: 18, qi: 45, desc: 'Cross your fingers in a seal and a dozen doubles of you burst out of smoke round you. Each runs down a beast, beats it three times with a blow of one of your phases, and vanishes in smoke.' },
-];
-export const artCd = id => `art_${id}`;
+import { ARTS, artCd, artsFor } from './artPool.js';
+export { ARTS, artCd, artsFor };
 
 const V = new THREE.Vector3(), V2 = new THREE.Vector3(), Q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0);
 const clamp01 = k => Math.max(0, Math.min(1, k)), ease = k => 1 - (1 - k) ** 3;
@@ -104,7 +95,7 @@ function realmMaterial(a, b) {
         float fr = fract(y * 7.0 - uTime * 0.08), fm = fract(ang / 6.2831853 * 24.0);
         float rings = 1.0 - smoothstep(0.0, 0.03, min(fr, 1.0 - fr));
         float meridians = (1.0 - smoothstep(0.0, 0.02, min(fm, 1.0 - fm))) * (1.0 - y);
-        float rim = smoothstep(0.12, 0.0, y) + pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 3.0) * 0.6;
+        float rim = smoothstep(0.12, 0.0, y) + pow(max(0.0, 1.0 - abs(dot(normalize(vN), normalize(vV)))), 3.0) * 0.6;
         c += mix(uA, uB, 0.5) * 1.6 * (rings * 0.6 + meridians * 0.45 + rim * 0.6);
         gl_FragColor = vec4(c, uO * (0.7 + 0.2 * n + 0.1 * rings)); }`,
     transparent: true, depthWrite: false, side: THREE.DoubleSide,
@@ -242,9 +233,25 @@ export class Arts {
   breathStart(it) {
     const el = it.el = it.roots[0], B = it.B = BREATH[el];
     it.dur = 2.2; it.tick = 0; it.L = 0;
-    const mk = (r0, r1, opts) => { const geo = new THREE.CylinderGeometry(r1, r0, 1, 32, 16, true).translate(0, 0.5, 0).rotateX(Math.PI / 2); const m = flameMesh(geo, flameMaterial(...B.pal, opts)); m.userData.ownGeo = true; m.frustumCulled = false; return m; };
-    it.outer = mk(0.3, 4.4, { opacity: 0.55, speed: 7, scale: 3 }); it.inner = mk(0.18, 1.8, { opacity: 0.9, speed: 9, scale: 4 });
-    it.group = this.addObj(it, add(new THREE.Group(), it.outer, it.inner), false);
+    it.isFire = el === 'fire';
+    const mk = (r0, r1, opts) => {
+      if (it.isFire) {
+        const geo = new THREE.CylinderGeometry(r1, r0, 1, 32, 18, true).translate(0, 0.5, 0);
+        const mat = plasmaJetMaterial({ mode: 0, speed: opts.speed * 1.25, scale: opts.scale, opacity: opts.opacity });
+        const m = new THREE.Mesh(geo, mat);
+        m.userData.ownGeo = true; m.userData.own = true; m.frustumCulled = false;
+        return m;
+      }
+      const geo = new THREE.CylinderGeometry(r1, r0, 1, 32, 16, true).translate(0, 0.5, 0).rotateX(Math.PI / 2);
+      const m = flameMesh(geo, flameMaterial(...B.pal, opts));
+      m.userData.ownGeo = true; m.frustumCulled = false;
+      return m;
+    };
+    it.outer = mk(0.32, 4.4, { opacity: it.isFire ? 0.88 : 0.55, speed: 7.5, scale: 3 });
+    it.inner = mk(0.18, 1.85, { opacity: 0.95, speed: 9.5, scale: 4 });
+    const innerGrp = add(new THREE.Group(), it.outer, it.inner);
+    if (it.isFire) innerGrp.rotation.x = Math.PI / 2;
+    it.group = this.addObj(it, add(new THREE.Group(), innerGrp), false);
     it.outer.userData.ownGeo = it.inner.userData.ownGeo = true;
   }
   breathUpdate(it, dt) {
@@ -256,7 +263,16 @@ export class Arts {
     const hit = this.march(mouth, d, Lmax), L = Math.min(it.L, hit.dist + 1.5);
     it.group.position.copy(mouth); it.group.quaternion.setFromUnitVectors(V.set(0, 0, 1), d);
     const flick = 1 + Math.sin(it.t * 40) * 0.04;
-    it.outer.scale.set(flick, flick, Math.max(0.01, L)); it.inner.scale.set(1, 1, Math.max(0.01, L * 0.92));
+    if (it.isFire) {
+      it.outer.scale.set(flick, Math.max(0.01, L), flick);
+      it.inner.scale.set(1, Math.max(0.01, L * 0.92), 1);
+      it.outer.material.uniforms.uTime.value += dt;
+      it.inner.material.uniforms.uTime.value += dt;
+      it.outer.material.uniforms.uProg.value = clamp01((it.t - it.dur + 0.35) / 0.55);
+      it.inner.material.uniforms.uProg.value = it.outer.material.uniforms.uProg.value;
+    } else {
+      it.outer.scale.set(flick, flick, Math.max(0.01, L)); it.inner.scale.set(1, 1, Math.max(0.01, L * 0.92));
+    }
     if (on) {
       P.castT = 0.35;
       g.circles.hold('breath', { roots: [el], at: mouth.clone().addScaledVector(d, 0.35), dir: d, size: 0.55, spin: 6, draw: 0.12, grow: 0.12 });

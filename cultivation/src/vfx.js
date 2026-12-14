@@ -60,7 +60,20 @@ export function particleAtlas() {
 const ATLAS_UV = `vec2 atlasUv(vec2 pc, float rot, float kind){
     vec2 q = pc - 0.5; float c = cos(rot), s = sin(rot); q = vec2(c * q.x - s * q.y, s * q.x + c * q.y) + 0.5;
     q = clamp(q, 0.004, 0.996); q.y = 1.0 - q.y;
-    return q * 0.5 + vec2(mod(kind, 2.0) * 0.5, 0.5 - floor(kind / 2.0 + 0.01) * 0.5); }`;
+    return q * 0.5 + vec2(mod(kind, 2.0) * 0.5, 0.5 - floor(kind / 2.0 + 0.01) * 0.5); }
+  float pHash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+  float pNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(pHash(i), pHash(i + vec2(1.0, 0.0)), f.x), mix(pHash(i + vec2(0.0, 1.0)), pHash(i + vec2(1.0, 1.0)), f.x), f.y); }
+  float pFbm(vec2 p){ float v = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { v += a * pNoise(p); p = p * 2.04 + vec2(3.1, 1.7); a *= 0.5; } return v; }
+  // Physical blackbody temperature ramp: soot -> deep crimson -> orange -> blinding gold-white core.
+  vec3 blackbody(float t){
+    t = clamp(t, 0.0, 1.0);
+    vec3 c0 = vec3(0.05, 0.02, 0.015), c1 = vec3(0.75, 0.09, 0.01), c2 = vec3(1.55, 0.52, 0.05), c3 = vec3(2.8, 1.95, 0.85), c4 = vec3(4.2, 3.8, 3.1);
+    if (t < 0.28) return mix(c0, c1, t / 0.28);
+    if (t < 0.58) return mix(c1, c2, (t - 0.28) / 0.30);
+    if (t < 0.84) return mix(c2, c3, (t - 0.58) / 0.26);
+    return mix(c3, c4, (t - 0.84) / 0.16);
+  }`;
 
 export class Particles {
   constructor(scene, max = 12000) {
@@ -85,26 +98,43 @@ export class Particles {
       vertexShader: `attribute float size; attribute float alpha; attribute vec3 color; attribute float kind; attribute float rot; attribute float age; attribute float gy;
         varying vec3 vColor; varying float vAlpha; varying float vKind; varying float vRot; varying float vAge; varying float vY; varying float vGy; varying float vSize; uniform float uScale;
         void main(){ vColor = color; vAlpha = alpha; vKind = kind; vRot = rot; vAge = age; vY = position.y; vGy = gy; vSize = size; vec4 mv = modelViewMatrix * vec4(position,1.0);
-          gl_PointSize = size * uScale / -mv.z * (kind > 0.5 && kind < 1.5 ? 1.35 : 1.0); gl_Position = projectionMatrix * mv; }`,
+          gl_PointSize = (alpha > 0.0 && mv.z < -0.2) ? clamp(size * uScale / -mv.z * (kind > 0.5 && kind < 1.5 ? 1.35 : 1.0), 0.0, 512.0) : 0.0; gl_Position = projectionMatrix * mv; }`,
       fragmentShader: `varying vec3 vColor; varying float vAlpha; varying float vKind; varying float vRot; varying float vAge; varying float vY; varying float vGy; varying float vSize; uniform sampler2D uMap; uniform float uTime;
         ${ATLAS_UV}
         void main(){
-          vec4 t = texture2D(uMap, atlasUv(gl_PointCoord, vRot, vKind));
-          float a = t.a * vAlpha;
           float flame = step(0.5, vKind) * step(vKind, 1.5);
+          float spark = step(2.5, vKind);
+          float a = 0.0;
+          vec3 c = vColor;
+          if (flame > 0.5) {
+            // Live animated domain-warped turbulent fire with physical blackbody ramp (crisp licking tongues, not static blobs).
+            vec2 q = gl_PointCoord * 2.0 - 1.0; q.y = -q.y;
+            float seed = vRot * 13.7;
+            float rise = uTime * 3.8 + vAge * 2.6;
+            vec2 wp = q * 2.1 + vec2(seed, -rise);
+            float warp = pFbm(wp * 1.15);
+            float turb = pFbm(wp * 1.85 + vec2(warp * 1.4 - 0.7, -rise * 0.5));
+            // Teardrop fire silhouette pinched toward the licking tip.
+            float y01 = clamp((q.y + 0.88) / 1.78, 0.0, 1.0);
+            float rad = abs(q.x + (warp - 0.5) * 0.55 * y01) / max(0.08, 0.78 * sqrt(max(0.0, y01)) * pow(max(0.0, 1.0 - y01), 0.55) + 0.06);
+            float mask = smoothstep(1.18, 0.35, rad + (turb - 0.5) * 1.15) * smoothstep(1.0, 0.78, y01) * smoothstep(0.0, 0.14, y01);
+            float temp = clamp(mask * (1.05 - y01 * 0.58) * (1.08 - vAge * 0.65) + (turb - 0.45) * 0.55, 0.0, 1.0);
+            a = mask * vAlpha * smoothstep(0.06, 0.35, temp) * 0.82;
+            vec3 bb = blackbody(temp);
+            // Respect elemental flame tints (e.g. violet/blue/green flames) while keeping realistic orange fire true blackbody.
+            float warmFire = step(vColor.g, vColor.r * 1.05) * step(vColor.b, vColor.r * 0.65);
+            c = mix(vColor * (0.45 + temp * 2.4) + vec3(1.0) * smoothstep(0.75, 1.0, temp) * 1.6, bb, warmFire);
+            c *= 0.92 + 0.16 * sin(uTime * 27.0 + seed);
+          } else {
+            vec4 t = texture2D(uMap, atlasUv(gl_PointCoord, vRot, vKind));
+            a = t.a * vAlpha;
+            c = vColor * mix(1.45, 2.2, spark);
+          }
           // Soft where they meet the ground, instead of a hard line cut through the sprite.
           float fy = vY + (0.5 - gl_PointCoord.y) * vSize * 1.2;
-          a *= mix(smoothstep(vGy - 0.02, vGy + 0.12 + vSize * 0.22, fy), 1.0, flame * 0.6);
-          if (a < 0.003) discard;
-          // Flames burn white-yellow when young and cool as they rise: through their own colour to a deep, dim ember.
-          float spark = step(2.5, vKind);
-          vec3 c = vColor * mix(mix(1.7, 2.2, spark), 0.55 + 0.9 * t.r, flame);
-          c = mix(c, vec3(1.0, 0.8, 0.48) * 1.9, flame * 0.75 * smoothstep(0.55, 1.0, t.r) * (1.0 - smoothstep(0.15, 0.6, vAge)));
-          vec3 cool = vColor * vColor * 1.3;
-          c = mix(c, cool, flame * smoothstep(0.35, 1.0, vAge));
-          // A flicker, different for every flame.
-          c *= 1.0 + flame * 0.18 * sin(uTime * 23.0 + vRot * 40.0);
-          gl_FragColor = vec4(c, a * mix(1.0, 0.8, flame)); }`,
+          a *= mix(smoothstep(vGy - 0.02, vGy + 0.12 + vSize * 0.22, fy), 1.0, flame * 0.55);
+          if (!(a >= 0.004)) discard;
+          gl_FragColor = vec4(c, a); }`,
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     });
     this.points = new THREE.Points(g, this.mat); this.points.frustumCulled = false;
@@ -203,26 +233,37 @@ export class Smoke {
     g.setAttribute('warm', new THREE.BufferAttribute(this.warm, 1).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('gy', new THREE.BufferAttribute(this.gy, 1).setUsage(THREE.DynamicDrawUsage));
     this.mat = new THREE.ShaderMaterial({
-      uniforms: { uScale: { value: 600 }, uMap: { value: particleAtlas() }, uSun: { value: new THREE.Vector3(0.4, 0.8, 0.3) } },
+      uniforms: { uScale: { value: 600 }, uMap: { value: particleAtlas() }, uSun: { value: new THREE.Vector3(0.4, 0.8, 0.3) }, uTime: { value: 0 } },
       vertexShader: `attribute float size; attribute float alpha; attribute vec3 color; attribute float rot; attribute float warm; attribute float gy;
         varying vec3 vC; varying float vA; varying float vRot; varying float vWarm; varying float vY; varying float vGy; varying float vSize; varying vec2 vSun; uniform float uScale; uniform vec3 uSun;
         void main(){ vC = color; vA = alpha; vRot = rot; vWarm = warm; vY = position.y; vGy = gy; vSize = size; vec4 mv = modelViewMatrix * vec4(position, 1.0);
           vec3 s = mat3(viewMatrix) * uSun; vSun = normalize(vec2(s.x, -s.y) + 1e-4);
-          gl_PointSize = size * uScale / -mv.z; gl_Position = projectionMatrix * mv; }`,
-      fragmentShader: `varying vec3 vC; varying float vA; varying float vRot; varying float vWarm; varying float vY; varying float vGy; varying float vSize; varying vec2 vSun; uniform sampler2D uMap;
+          gl_PointSize = (alpha > 0.0 && mv.z < -0.2) ? clamp(size * uScale / -mv.z, 0.0, 512.0) : 0.0; gl_Position = projectionMatrix * mv; }`,
+      fragmentShader: `varying vec3 vC; varying float vA; varying float vRot; varying float vWarm; varying float vY; varying float vGy; varying float vSize; varying vec2 vSun; uniform sampler2D uMap; uniform float uTime;
         ${ATLAS_UV}
-        void main(){ vec4 t = texture2D(uMap, atlasUv(gl_PointCoord, vRot, 2.0)); float a = t.a * vA;
+        void main(){
+          vec2 q = gl_PointCoord - 0.5;
+          float cs = cos(vRot), sn = sin(vRot);
+          vec2 qr = vec2(cs * q.x - sn * q.y, sn * q.x + cs * q.y);
+          float r = length(q) * 2.0;
+          if (r > 1.0) discard;
+          // Live animated curling volumetric smoke wisps with Beer-Lambert-style self-shadowing & internal fire scatter.
+          vec2 np = qr * 3.4 + vec2(vRot * 3.7, -uTime * 0.45);
+          float w1 = pFbm(np);
+          float dens = pFbm(np * 1.45 + vec2(w1 * 1.1, -w1 * 0.9));
+          float billow = smoothstep(0.96, 0.22, r + (dens - 0.48) * 0.85);
+          float a = billow * (0.58 + 0.42 * dens) * vA;
           float fy = vY + (0.5 - gl_PointCoord.y) * vSize * 1.1;
           a *= smoothstep(vGy - 0.05, vGy + 0.2 + vSize * 0.3, fy);
-          if (a < 0.004) discard;
-          // Lit by the sun: the side of the billow toward it catches the light, the far side and the underside are in
-          // shade, and thin edges let light through.
-          vec2 q = gl_PointCoord - 0.5;
-          float sun = clamp(0.5 + dot(q, vSun) * 1.6, 0.0, 1.0);
-          float lit = 0.42 + 0.55 * t.r * (0.6 + 0.6 * sun) + 0.2 * (0.5 - gl_PointCoord.y) + 0.25 * (1.0 - t.a);
-          vec3 c = vC * lit * vec3(1.02, 1.0, 0.97);
-          // Smoke over fire glows from inside while it is young.
-          c += vec3(1.0, 0.42, 0.12) * vWarm * (0.4 + 0.8 * gl_PointCoord.y) * 1.6;
+          if (!(a >= 0.005)) discard;
+          float sun = clamp(0.5 + dot(q, vSun) * 1.9 + (dens - 0.5) * 0.55, 0.0, 1.0);
+          float rim = pow(clamp(1.0 - billow, 0.0, 1.0), 1.6) * (0.35 + 0.65 * sun);
+          // Deep shaded core + warm sunlit upper billows + subtle silver-lining rim.
+          float lit = 0.26 + 0.68 * sun * (0.55 + 0.45 * dens) + 0.22 * (0.5 - gl_PointCoord.y) + rim * 0.45;
+          vec3 c = vC * lit * mix(vec3(0.86, 0.90, 0.96), vec3(1.08, 1.03, 0.96), sun);
+          // Firelight scattering through thin billowing crevices when over an active blast or fire.
+          float crevice = smoothstep(0.32, 0.82, 1.0 - dens) * smoothstep(-0.4, 0.5, gl_PointCoord.y);
+          c += blackbody(0.35 + 0.48 * crevice) * vWarm * (0.45 + 1.15 * crevice);
           gl_FragColor = vec4(c, a); }`,
       transparent: true, depthWrite: false,
     });
@@ -238,13 +279,16 @@ export class Smoke {
     this.rot[i] = Math.random() * 6.28; this.spin[i] = (Math.random() - 0.5) * 0.8;
   }
   update(dt) {
+    this.mat.uniforms.uTime.value += dt;
     for (let i = 0; i < this.max; i++) {
       if (this.life[i] <= 0) { this.alpha[i] = 0; continue; }
-      this.life[i] -= dt; const i3 = i * 3, k = 1 - this.life[i] / this.max0[i], drag = Math.exp(-dt * this.drag[i]);
+      this.life[i] -= dt;
+      if (this.life[i] <= 0) { this.alpha[i] = 0; continue; }
+      const i3 = i * 3, k = Math.max(0, Math.min(1, 1 - this.life[i] / this.max0[i])), drag = Math.exp(-dt * this.drag[i]);
       this.vel[i3] *= drag; this.vel[i3 + 1] = this.vel[i3 + 1] * drag + dt * this.buoy[i]; this.vel[i3 + 2] *= drag;
       this.pos[i3] += this.vel[i3] * dt; this.pos[i3 + 1] += this.vel[i3 + 1] * dt; this.pos[i3 + 2] += this.vel[i3 + 2] * dt;
       this.size[i] += this.grow[i] * dt; this.rot[i] += this.spin[i] * dt;
-      this.alpha[i] = Math.min(1, k * 8) * (1 - k) ** 1.3 * 0.8;
+      this.alpha[i] = Math.min(1, k * 8) * Math.max(0, 1 - k) ** 1.3 * 0.8;
       if (this.warm[i] > 0) this.warm[i] = Math.max(0, this.warm[i] - dt * 0.9);
     }
     const a = this.points.geometry.attributes; a.position.needsUpdate = a.size.needsUpdate = a.alpha.needsUpdate = a.color.needsUpdate = a.rot.needsUpdate = a.warm.needsUpdate = a.gy.needsUpdate = true;
@@ -274,7 +318,9 @@ export class Streaks {
           vec3 ax = head - tail; float L = length(ax); ax = L > 1e-4 ? ax / L : vec3(0.0, 1.0, 0.0);
           // Never shorter than it is wide, so a spark at rest is still a round point.
           tail = head - ax * max(L, iW * 2.0);
-          vec3 side = normalize(cross(ax, normalize(head))) * iW;
+          vec3 hv = length(head) > 1e-4 ? normalize(head) : vec3(0.0, 0.0, -1.0);
+          vec3 cr = cross(ax, hv);
+          vec3 side = (dot(cr, cr) > 1e-6 ? normalize(cr) : vec3(1.0, 0.0, 0.0)) * iW;
           vec3 p = mix(tail - ax * iW, head + ax * iW, position.y) + side * position.x;
           gl_Position = projectionMatrix * vec4(p, 1.0); }`,
       fragmentShader: solid ? `varying vec3 vC; varying float vA; varying vec2 vQ;
@@ -299,7 +345,8 @@ export class Streaks {
     const { pos, vel, life, max0, alpha, grav, drag, gy } = this;
     for (let i = 0; i < this.max; i++) {
       if (life[i] <= 0) { if (alpha[i] !== 0) alpha[i] = 0; continue; }
-      life[i] -= dt; const i3 = i * 3, k = Math.exp(-drag[i] * dt);
+      life[i] -= dt; if (life[i] <= 0) { alpha[i] = 0; continue; }
+      const i3 = i * 3, k = Math.exp(-drag[i] * dt);
       vel[i3] *= k; vel[i3 + 1] = vel[i3 + 1] * k + grav[i] * dt; vel[i3 + 2] *= k;
       pos[i3] += vel[i3] * dt; pos[i3 + 1] += vel[i3 + 1] * dt; pos[i3 + 2] += vel[i3 + 2] * dt;
       // Skip off the ground, losing most of the speed.
@@ -429,11 +476,11 @@ const AURA_VS = `varying vec3 vN; varying vec3 vV; varying vec2 vUv;
   void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vN = normalize(mat3(modelMatrix) * normal); vV = normalize(cameraPosition - w.xyz); vUv = uv;
     gl_Position = projectionMatrix * viewMatrix * w; }`;
 const AURA_FS = `uniform vec3 uColor; uniform float uOpacity; uniform float uTime; varying vec3 vN; varying vec3 vV; varying vec2 vUv;
-  void main(){ float f = abs(dot(normalize(vN), normalize(vV)));
+  void main(){ float f = clamp(abs(dot(normalize(vN), normalize(vV))), 0.0, 1.0);
   #ifdef RIM
-    float a = pow(1.0 - f, 3.0) * 0.85 + 0.03; vec3 c = uColor;
+    float a = pow(max(0.0, 1.0 - f), 3.0) * 0.85 + 0.03; vec3 c = uColor;
   #else
-    float a = pow(f, POW); vec3 c = mix(uColor, vec3(max(uColor.r, max(uColor.g, uColor.b))) * 1.15, smoothstep(0.7, 1.0, f) * 0.7);
+    float a = pow(max(0.0, f), POW); vec3 c = mix(uColor, vec3(max(uColor.r, max(uColor.g, uColor.b))) * 1.15, smoothstep(0.7, 1.0, f) * 0.7);
   #endif
   #ifdef BEAM
     a *= smoothstep(0.0, 0.03, vUv.y) * (1.0 - smoothstep(0.35, 1.0, vUv.y)) * (0.82 + 0.18 * sin(vUv.y * 90.0 - uTime * 40.0 + vUv.x * 6.28));
@@ -494,6 +541,214 @@ export function flameMaterial(hot = 0xfff1c0, mid = 0xff8a2a, cool = 0xc0300c, {
 }
 // A mesh drawn with a flame material: its clock follows the frame.
 export function flameMesh(geo, mat) { const m = new THREE.Mesh(geo, mat); m.onBeforeRender = () => { mat.uniforms.uTime.value = performance.now() / 1000; }; return m; }
+
+// Shared blackbody + cauliflower-billow 3D pyro GLSL block for volumetric fireballs, vortex rings, and solar fire.
+const PYRO_GLSL = `${NOISE_GLSL}
+  float ridged3(vec3 p){
+    float a = 0.0, w = 0.55;
+    for (int i = 0; i < 4; i++) {
+      float n = 1.0 - abs(vnoise(p) * 2.0 - 1.0);
+      a += w * n * n;
+      p = p * 2.07 + vec3(1.7, 3.1, 2.3);
+      w *= 0.5;
+    }
+    return a;
+  }
+  vec3 pyroBlackbody(float t){
+    t = clamp(t, 0.0, 1.0);
+    vec3 c0 = vec3(0.03, 0.02, 0.018), c1 = vec3(0.68, 0.07, 0.008), c2 = vec3(1.65, 0.42, 0.03), c3 = vec3(2.85, 1.55, 0.42), c4 = vec3(3.8, 3.3, 2.4);
+    if (t < 0.28) return mix(c0, c1, t / 0.28);
+    if (t < 0.58) return mix(c1, c2, (t - 0.28) / 0.30);
+    if (t < 0.84) return mix(c2, c3, (t - 0.58) / 0.26);
+    return mix(c3, c4, (t - 0.84) / 0.16);
+  }
+  vec3 darkFirePalette(float t){
+    t = clamp(t, 0.0, 1.0);
+    vec3 c0 = vec3(0.012, 0.006, 0.018), c1 = vec3(0.14, 0.015, 0.18), c2 = vec3(0.75, 0.06, 0.36), c3 = vec3(1.85, 0.32, 1.15), c4 = vec3(3.2, 2.1, 3.6);
+    if (t < 0.38) return mix(c0, c1, t / 0.38);
+    if (t < 0.68) return mix(c1, c2, (t - 0.38) / 0.30);
+    if (t < 0.88) return mix(c2, c3, (t - 0.68) / 0.20);
+    return mix(c3, c4, (t - 0.88) / 0.12);
+  }`;
+
+// 3D volumetric cauliflower pyro explosion material (NormalBlending: dark sunlit carbon soot cracking open with searing blackbody fire inside).
+export function pyroMaterial({ mode = 0, scale = 2.4, seed = 0, roll = 0 } = {}) {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uProg: { value: 0 },
+      uMode: { value: mode },
+      uScale: { value: scale },
+      uSeed: { value: seed },
+      uRoll: { value: roll },
+      uSun: { value: new THREE.Vector3(0.55, 0.76, 0.35).normalize() },
+    },
+    vertexShader: `${PYRO_GLSL}
+      uniform float uTime, uProg, uScale, uSeed, uRoll;
+      varying vec3 vObj; varying vec3 vWPos; varying vec3 vWNorm; varying float vDisp;
+      void main(){
+        vec3 p = position;
+        vec3 nrm = normalize(normal);
+        // Optional toroidal poloidal vortex roll for mushroom caps.
+        vec3 flow = vec3(uSeed * 3.7, -uTime * (1.35 + uRoll * 0.9), uSeed * 2.1);
+        vec3 sp = p * uScale + flow;
+        float billow = ridged3(sp * 0.85);
+        float fine = fbm3(sp * 1.9 + vec3(0.0, -uTime * 1.6, 0.0));
+        float disp = billow * 0.72 + fine * 0.28;
+        // Swell cauliflower lobes smoothly outward without jagged polygon edges.
+        float amp = mix(0.18, 0.36, smoothstep(0.0, 0.6, uProg));
+        vec3 displaced = p + nrm * ((disp - 0.42) * amp);
+        // Buoyant upward stretch of the top crown.
+        displaced.y += smoothstep(-0.3, 1.0, p.y) * uProg * 0.22;
+        vDisp = disp;
+        vObj = p;
+        vec4 wp = modelMatrix * vec4(displaced, 1.0);
+        vWPos = wp.xyz;
+        vWNorm = normalize(mat3(modelMatrix) * normalize(nrm + (disp - 0.5) * 0.45 * vec3(p.x, p.y * 0.6, p.z)));
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }`,
+    fragmentShader: `${PYRO_GLSL}
+      uniform float uTime, uProg, uMode, uScale, uSeed;
+      uniform vec3 uSun;
+      varying vec3 vObj; varying vec3 vWPos; varying vec3 vWNorm; varying float vDisp;
+      void main(){
+        vec3 V = normalize(cameraPosition - vWPos);
+        vec3 N = normalize(vWNorm);
+        float ndv = clamp(abs(dot(N, V)), 0.0, 1.0);
+        // Fine turbulent domain-warped noise to carve sharp glowing fire fissures between dense dark carbon smoke lobes.
+        vec3 q = vObj * (uScale * 1.45) + vec3(uSeed * 4.1, -uTime * 2.1, uSeed * 1.9);
+        float w = fbm3(q * 0.9);
+        float turb = ridged3(q + vec3(w * 1.35 - 0.65, -uTime * 0.9, w * 0.9 - 0.45));
+        float fine = fbm3(q * 2.8 - vec3(0.0, uTime * 2.5, 0.0));
+        // Sharp deep valleys burn fiercely while ~65% of outer protruding cauliflower billows stay dark sunlit carbon soot!
+        float valley = clamp(1.04 - (vDisp * 0.78 + turb * 0.58), 0.0, 1.0);
+        float fissure = pow(max(0.0, valley), 1.45);
+        float coolCurve = smoothstep(0.08, 0.85, uProg);
+        float flash = 1.0 - smoothstep(0.0, 0.14, uProg);
+        float heat = clamp(fissure * (1.52 - coolCurve * 1.08) + flash * 0.65 + (fine - 0.52) * 0.34, 0.0, 1.0);
+        // Underside of mushroom/fireball stays hotter from rising stem convection.
+        heat = clamp(heat + smoothstep(0.2, -0.85, vObj.y) * 0.18 * (1.0 - uProg * 0.65), 0.0, 1.0);
+        // High-contrast sunlit dark charcoal/obsidian soot shading.
+        float sunL = clamp(dot(N, uSun) * 0.5 + 0.5, 0.0, 1.0);
+        float rim = pow(max(0.0, 1.0 - ndv), 2.4);
+        vec3 sootDark = uMode > 0.5 ? vec3(0.012, 0.007, 0.022) : vec3(0.032, 0.026, 0.024);
+        vec3 sootLit  = uMode > 0.5 ? vec3(0.08, 0.03, 0.13)    : vec3(0.21, 0.175, 0.15);
+        vec3 soot = mix(sootDark, sootLit, pow(sunL, 1.5) * (0.62 + 0.38 * fine)) + sootLit * rim * 0.28;
+        vec3 fireCol = uMode > 0.5 ? darkFirePalette(heat) : pyroBlackbody(heat);
+        // Crisp transition so dark billowing soot frames the incandescent magma/plasma cracks dramatically.
+        float fireMask = smoothstep(0.42, 0.76, heat);
+        vec3 col = mix(soot, fireCol, fireMask);
+        // Warm internal scattering illuminating soot crevices right alongside the fire cracks.
+        vec3 bounceTint = uMode > 0.5 ? vec3(0.55, 0.06, 0.34) : vec3(0.95, 0.24, 0.025);
+        col += bounceTint * smoothstep(0.18, 0.55, heat) * (1.0 - fireMask) * 0.68 * (1.0 - uProg * 0.55);
+        // Organic turbulent erosion at end of life.
+        float erode = smoothstep(0.58, 1.0, uProg);
+        float edgeSoft = smoothstep(0.02, 0.30, ndv + (turb - 0.5) * 0.35);
+        float alpha = smoothstep(erode * 1.15 - 0.12, erode * 1.15 + 0.34, vDisp * 0.65 + fine * 0.55) * edgeSoft;
+        alpha *= smoothstep(0.0, 0.04, uProg) * (1.0 - smoothstep(0.86, 1.0, uProg));
+        if (!(alpha >= 0.008)) discard;
+        gl_FragColor = vec4(col, clamp(alpha * 0.97, 0.0, 0.98));
+      }`,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.NormalBlending,
+  });
+}
+
+// Boiling solar photosphere material (NASA SDO-style convection granulation + incandescent limb corona, zero flat washout).
+export function solarMaterial({ dark = false } = {}) {
+  return new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 }, uHeat: { value: 1.0 }, uDark: { value: dark ? 1.0 : 0.0 } },
+    vertexShader: `${PYRO_GLSL}
+      uniform float uTime;
+      varying vec3 vObj; varying vec3 vWNorm; varying vec3 vWPos; varying float vCell;
+      void main(){
+        vec3 p = position;
+        float g = ridged3(p * 3.2 + vec3(uTime * 0.55, -uTime * 0.42, uTime * 0.35));
+        vec3 disp = p * (1.0 + (g - 0.45) * 0.11);
+        vObj = p; vCell = g;
+        vec4 wp = modelMatrix * vec4(disp, 1.0);
+        vWPos = wp.xyz;
+        vWNorm = normalize(mat3(modelMatrix) * normal);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }`,
+    fragmentShader: `${PYRO_GLSL}
+      uniform float uTime, uHeat, uDark;
+      varying vec3 vObj; varying vec3 vWNorm; varying vec3 vWPos; varying float vCell;
+      void main(){
+        vec3 N = normalize(vWNorm);
+        vec3 V = normalize(cameraPosition - vWPos);
+        float ndv = clamp(abs(dot(N, V)), 0.0, 1.0);
+        vec3 q = vObj * 4.2 + vec3(uTime * 0.48, -uTime * 0.62, uTime * 0.31);
+        float w = fbm3(q * 0.75);
+        float gran = ridged3(q + vec3(w * 1.1, -w * 0.8, w * 0.9));
+        float lanes = fbm3(q * 2.5 - vec3(0.0, uTime * 1.1, 0.0));
+        // Sharp solar granulation: blinding white-gold convection cells separated by cooler crimson plasma lanes & sunspots.
+        float spot = smoothstep(0.22, 0.42, fbm3(vObj * 2.1 + vec3(uTime * 0.18)));
+        float temp = clamp((gran * 0.72 + lanes * 0.38) * (0.45 + 0.55 * spot) * (0.72 + 0.32 * ndv) * uHeat, 0.0, 1.0);
+        // Blazing incandescent rim prominence.
+        float corona = pow(max(0.0, 1.0 - ndv), 2.8);
+        vec3 base = uDark > 0.5 ? darkFirePalette(temp) : pyroBlackbody(clamp(temp * 0.95 + 0.12, 0.0, 1.0));
+        vec3 rimC = uDark > 0.5 ? vec3(2.4, 0.28, 0.85) : vec3(2.8, 0.85, 0.12);
+        vec3 col = base * 0.78 + rimC * corona * (0.9 + 0.5 * gran);
+        gl_FragColor = vec4(col, 1.0);
+      }`,
+    transparent: false,
+    depthWrite: true,
+  });
+}
+
+// High-velocity volumetric plasma/flame jet material (for Great Fire Breath, flame lances, beam sheaths).
+export function plasmaJetMaterial({ mode = 0, speed = 8.5, scale = 3.2, opacity = 1.0 } = {}) {
+  return new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 }, uProg: { value: 0 }, uMode: { value: mode }, uSpeed: { value: speed }, uScale: { value: scale }, uOpacity: { value: opacity } },
+    vertexShader: `${PYRO_GLSL}
+      uniform float uTime, uSpeed, uScale;
+      varying vec2 vUv; varying vec3 vWNorm; varying vec3 vWPos; varying float vTurb;
+      void main(){
+        vUv = uv;
+        // Cylinder UV.y runs 0 (nozzle/origin) -> 1 (distant expanding tip).
+        float t = vUv.y;
+        float n = fbm3(vec3(position.x * uScale, position.y * uScale * 1.4 - uTime * uSpeed, position.z * uScale));
+        // Jet billows dramatically outward as it travels away from the mouth/nozzle.
+        float flare = (0.14 + t * 0.62) * (n - 0.35);
+        vec3 p = position + vec3(normal.x * flare, 0.0, normal.z * flare);
+        vTurb = n;
+        vec4 wp = modelMatrix * vec4(p, 1.0);
+        vWPos = wp.xyz;
+        vWNorm = normalize(mat3(modelMatrix) * normal);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }`,
+    fragmentShader: `${PYRO_GLSL}
+      uniform float uTime, uProg, uMode, uSpeed, uScale, uOpacity;
+      varying vec2 vUv; varying vec3 vWNorm; varying vec3 vWPos; varying float vTurb;
+      void main(){
+        vec3 N = normalize(vWNorm);
+        vec3 V = normalize(cameraPosition - vWPos);
+        float ndv = clamp(abs(dot(N, V)), 0.0, 1.0);
+        float along = vUv.y;
+        // Fast scrolling helical/turbulent flow along the cone.
+        float ang = vUv.x * 6.28318;
+        vec3 sp = vec3(cos(ang) * 1.4, along * uScale * 2.4 - uTime * uSpeed, sin(ang) * 1.4);
+        float w = fbm3(sp * 0.8);
+        float flames = ridged3(sp * 1.35 + vec3(w * 1.2, -uTime * uSpeed * 0.35, w * 1.2));
+        // Mach shock diamonds near the nozzle + roaring turbulent tongues further out.
+        float mach = 0.5 + 0.5 * sin(along * 26.0 - uTime * uSpeed * 2.2);
+        float nozzleHot = (1.0 - smoothstep(0.0, 0.42, along)) * (0.75 + 0.25 * mach);
+        float edgeMask = pow(max(0.0, ndv), 0.72);
+        float endFade = smoothstep(0.0, 0.07, along) * (1.0 - smoothstep(0.58, 1.0, along + (flames - 0.5) * 0.32));
+        float temp = clamp(nozzleHot * 0.52 + flames * 0.68 * (1.0 - along * 0.58) + edgeMask * 0.24 - 0.22, 0.0, 1.0);
+        vec3 col = uMode > 0.5 ? darkFirePalette(temp) : pyroBlackbody(temp);
+        float alpha = smoothstep(0.22, 0.66, flames * 0.88 + edgeMask * 0.42) * endFade * uOpacity * (1.0 - smoothstep(0.75, 1.0, uProg));
+        if (!(alpha >= 0.006)) discard;
+        gl_FragColor = vec4(col * 0.56, alpha * 0.82);
+      }`,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+  });
+}
 
 // Real-looking stuff for the things techniques throw: polished steel, water, ice, leaves.
 let REAL = null;
@@ -569,6 +824,9 @@ const G = {
   hexLance: new THREE.LatheGeometry([new THREE.Vector2(0, -0.5), new THREE.Vector2(0.5, -0.38), new THREE.Vector2(0.45, 0.2), new THREE.Vector2(0, 0.5)], 6),
   crescent: new THREE.RingGeometry(0.62, 0.7, 40, 1, Math.PI * 0.15, Math.PI * 0.7), arcRing: new THREE.TorusGeometry(1, 0.02, 3, 12, Math.PI * 1.2),
   beam: new THREE.CylinderGeometry(1, 1, 1, 24, 1, true),
+  fireball: new THREE.IcosahedronGeometry(1, 5),
+  pyroTorus: new THREE.TorusGeometry(1, 0.44, 24, 56).rotateX(Math.PI / 2),
+  jetCyl: new THREE.CylinderGeometry(1, 0.22, 1, 24, 16, true).translate(0, 0.5, 0),
 };
 export { G as GEO };
 
@@ -586,50 +844,165 @@ export class Transients {
   // Puffs of smoke or dust, shared out so that a frame full of blasts does not bury the valley. Returns how many it may make.
   take(n) { const k = Math.max(0, Math.min(n, this.budget)); this.budget -= k; return k; }
   // The front of a blast. Not a hoop of light: the air it shoves out bends the light behind it, and along the ground it
-  // rolls a ring of dust outward, its leading edge the faint pale band you see.
-  shockwave(p, color, radius, life = 0.45, y = 0.08, peak = 1) {
-    const gy = this.ground(p.x, p.z), dust = dustOf(color);
+  // rolls a thick ring of dust and kicked-up grit outward, its leading edge a faint pale band.
+  shockwave(p, color, radius, life = 0.55, y = 0.08, peak = 1) {
+    const gy = this.ground(p.x, p.z), dust = dustOf(color), R = radius * 1.3;
     const m = new THREE.Mesh(G.plane, new THREE.MeshBasicMaterial({ map: ringTexture(), color: dust, transparent: true, depthWrite: false, opacity: 0, polygonOffset: true, polygonOffsetFactor: -2 }));
     m.position.set(p.x, y + gy, p.z); m.renderOrder = 2;
-    if (this.haze && radius >= 1.2) this.haze.shock({ x: p.x, y: m.position.y, z: p.z }, radius * 1.1, Math.min(0.7, life * 1.2), Math.min(1.4, 0.5 + radius * 0.12), 1.2);
+    if (this.haze && R >= 1.1) this.haze.shock({ x: p.x, y: m.position.y, z: p.z }, R * 1.25, Math.min(0.85, life * 1.35), Math.min(1.8, 0.7 + R * 0.14), 1.3);
     if (this.smoke && y < 0.6) {
-      const n = this.take(Math.round(5 + radius * 2.2)), sp = radius / Math.max(0.25, life) * 0.9;
-      for (let i = 0; i < n; i++) { const a = (i + Math.random() * 0.6) / n * 6.28, v = sp * (0.7 + Math.random() * 0.4);
-        this.smoke.emit(p.x + Math.cos(a) * 0.5, gy + 0.25 + Math.random() * 0.3, p.z + Math.sin(a) * 0.5, Math.cos(a) * v, 0.3 + Math.random() * 0.7, Math.sin(a) * v,
-          dust, 0.55 + radius * 0.12, 0.9 + radius * 0.08 + Math.random() * 0.4, 0.5 + radius * 0.15, 0.15, 2.6); }
+      const n = this.take(Math.round(8 + R * 3.0)), sp = R / Math.max(0.25, life) * 1.05;
+      for (let i = 0; i < n; i++) { const a = (i + Math.random() * 0.6) / n * 6.28, v = sp * (0.7 + Math.random() * 0.45);
+        this.smoke.emit(p.x + Math.cos(a) * 0.6, gy + 0.25 + Math.random() * 0.35, p.z + Math.sin(a) * 0.6, Math.cos(a) * v, 0.45 + Math.random() * 0.9, Math.sin(a) * v,
+          dust, 0.75 + R * 0.16, 1.15 + R * 0.1 + Math.random() * 0.45, 0.7 + R * 0.2, 0.18, 2.3); }
     }
-    const top = (y < 0.6 ? 0.5 : 0.2) * peak;
-    return this.add(m, life, (k, o) => { const s = 0.3 + radius * (1 - (1 - k) ** 3); o.scale.set(s, 1, s); o.material.opacity = (1 - k) * (1 - k) * top; }, { dispose: true });
+    if (this.chunks && y < 0.6 && R >= 1.5) {
+      const cn = Math.min(14, Math.round(4 + R * 1.4));
+      for (let i = 0; i < cn; i++) { const a = Math.random() * 6.28, v = R * (1.2 + Math.random() * 1.4);
+        this.chunks.emit(p.x + Math.cos(a) * R * 0.25, gy + 0.2, p.z + Math.sin(a) * R * 0.25, Math.cos(a) * v, 2.5 + Math.random() * 4.5, Math.sin(a) * v, Math.random() < 0.5 ? 0x3b2f22 : 0x5c4b37, 0.14, 0.8 + Math.random() * 0.4, -18, 0.3); }
+    }
+    const top = (y < 0.6 ? 0.55 : 0.22) * peak;
+    return this.add(m, life, (k, o) => { const s = 0.35 + R * (1 - (1 - k) ** 3); o.scale.set(s, 1, s); o.material.opacity = (1 - k) * (1 - k) * top; }, { dispose: true });
   }
-  // The flash of an impact is the light it throws on the ground round it: a lamp lit for an instant, with only a faint
-  // warm bloom where it touched.
-  groundFlash(p, color, radius, life = 0.35) {
-    this.light?.(p, color, 25 + radius * 22, radius * 5 + 3, life * 1.2, 1.2);
-    const m = new THREE.Mesh(G.plane, new THREE.MeshBasicMaterial({ map: softTexture(), color: hdr(color, 0.7), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-    const d = groundDecal(m.material, radius * 0.8, this.ground, p.x, p.z);
-    return this.add(d, life, (k, o) => { o.material.opacity = (1 - k) * (1 - k) * 0.22; }, { dispose: true, geo: true });
+  // The flash of an impact is the light it throws on the ground round it: a bright lamp lit for an instant,
+  // illuminating nearby trees, grass and buildings.
+  groundFlash(p, color, radius, life = 0.42) {
+    this.light?.(p, color, 45 + radius * 36, radius * 7.5 + 6, life * 1.35, 1.6);
+    const m = new THREE.Mesh(G.plane, new THREE.MeshBasicMaterial({ map: softTexture(), color: hdr(color, 0.95), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    const d = groundDecal(m.material, radius * 1.05, this.ground, p.x, p.z);
+    return this.add(d, life, (k, o) => { o.material.opacity = (1 - k) * (1 - k) * 0.28; }, { dispose: true, geo: true });
   }
-  // Rock (or wood, or ice) that bursts out of the ground and sinks back, throwing up a little dirt as it breaks through.
-  spike(p, color, h = 1.8, w = 0.35, life = 0.8, mat = null, geo = G.cone) {
+  // Rock (or wood, or ice) that bursts out of the ground and sinks back, throwing up dirt as it breaks through.
+  spike(p, color, h = 2.2, w = 0.44, life = 0.9, mat = null, geo = G.cone) {
     const m = new THREE.Mesh(geo, mat || matterMat(color));
-    m.position.set(p.x + (Math.random() - 0.5) * 0.6, 0, p.z + (Math.random() - 0.5) * 0.6);
+    m.position.set(p.x + (Math.random() - 0.5) * 0.7, 0, p.z + (Math.random() - 0.5) * 0.7);
     const gy = this.ground(m.position.x, m.position.z);
     m.rotation.set((Math.random() - 0.5) * 0.5, Math.random() * 6, (Math.random() - 0.5) * 0.5); m.castShadow = true;
-    if (this.smoke && Math.random() < 0.5 && this.take(1)) this.smoke.emit(m.position.x, gy + 0.2, m.position.z, (Math.random() - 0.5) * 1.5, 0.6, (Math.random() - 0.5) * 1.5, 0x8a7c66, 0.5 + w, 1.1, 0.6, 0.1, 2);
-    if (this.chunks) for (let i = 0; i < 2; i++) { const a = Math.random() * 6.28; this.chunks.emit(m.position.x, gy + 0.2, m.position.z, Math.cos(a) * 2, 3 + Math.random() * 3, Math.sin(a) * 2, Math.random() < 0.5 ? 0x3a2c20 : 0x5a4a36, 0.12, 0.7, -18, 0.3); }
+    if (this.smoke && Math.random() < 0.65 && this.take(1)) this.smoke.emit(m.position.x, gy + 0.2, m.position.z, (Math.random() - 0.5) * 1.8, 0.8, (Math.random() - 0.5) * 1.8, 0x8a7c66, 0.7 + w, 1.3, 0.8, 0.15, 2);
+    if (this.chunks) for (let i = 0; i < 3; i++) { const a = Math.random() * 6.28; this.chunks.emit(m.position.x, gy + 0.2, m.position.z, Math.cos(a) * 2.5, 3.5 + Math.random() * 3.5, Math.sin(a) * 2.5, Math.random() < 0.5 ? 0x3a2c20 : 0x5a4a36, 0.14, 0.8, -18, 0.3); }
     return this.add(m, life, k => { const up = k < 0.15 ? k / 0.15 : k > 0.7 ? 1 - (k - 0.7) / 0.3 : 1; const e = 1 - (1 - up) ** 3; m.scale.set(w, h * e, w); m.position.y = gy + h * e / 2 - 0.05; });
   }
-  // A shaft of light: a thin white-hot core in a soft column that thins out with height and shimmers, the air bent round
-  // it by its heat, and the ground under it lit.
-  pillar(p, color, h = 8, r = 0.6, life = 0.5, k = 2.5) {
-    const gy = this.ground(p.x, p.z), g = new THREE.Group(), outer = auraMaterial(color, k * 0.9, 1, { beam: true, pow: 2.2 }), inner = auraMaterial(0xffffff, k * 1.3, 1, { beam: true, pow: 1.2 });
+  // A shaft of light: a white-hot core in a wide shimmering column, bending air with heat and lighting the valley.
+  pillar(p, color, h = 11, r = 0.85, life = 0.65, k = 2.8) {
+    const gy = this.ground(p.x, p.z), g = new THREE.Group(), R = r * 1.45, H = h * 1.25;
+    const outer = auraMaterial(color, k * 1.05, 1, { beam: true, pow: 2.0 }), inner = auraMaterial(0xffffff, k * 1.5, 1, { beam: true, pow: 1.15 });
     const mo = new THREE.Mesh(G.beam, outer), mi = new THREE.Mesh(G.beam, inner); g.add(mo, mi);
-    g.position.set(p.x, gy + h / 2 - 0.1, p.z);
-    if (this.haze) for (let i = 0; i < 3; i++) this.haze.heat(p.x, gy + 0.6 + i * Math.min(h, 6) / 3, p.z, r * 3 + 0.8, life * 1.8, 1);
-    this.light?.(p, color, 40 + r * 70, 8 + r * 8, life * 1.1, 1.5);
-    return this.add(g, life, (q, o, dt) => { const s = r * (1 - q * 0.7), f = (1 - q) ** 1.5;
-      mo.scale.set(s, h, s); mi.scale.set(s * 0.22, h, s * 0.22);
+    g.position.set(p.x, gy + H / 2 - 0.1, p.z);
+    if (this.haze) for (let i = 0; i < 5; i++) this.haze.heat(p.x, gy + 0.8 + i * Math.min(H, 10) / 5, p.z, R * 3.5 + 1.2, life * 2.0, 1.2);
+    this.light?.(p, color, 70 + R * 105, 12 + R * 12, life * 1.25, 2.0);
+    return this.add(g, life, (q, o, dt) => { const s = R * (1 - q * 0.65), f = (1 - q) ** 1.4;
+      mo.scale.set(s, H, s); mi.scale.set(s * 0.25, H, s * 0.25);
       outer.uniforms.uOpacity.value = f; inner.uniforms.uOpacity.value = f; outer.uniforms.uTime.value += dt || 0.016; inner.uniforms.uTime.value = outer.uniforms.uTime.value; }, { dispose: true });
+  }
+  // 3D volumetric cauliflower pyro explosion: dark carbon soot shell cracking open with blinding blackbody fire inside.
+  fireballBlast(p, radius = 2.6, life = 1.65, { mode = 0, rise = 0.65, yOff = 0.35, lobes = 1 } = {}) {
+    const gy = this.ground(p.x, p.z);
+    const grp = new THREE.Group();
+    const baseY = (p.y != null ? Math.max(gy + yOff, p.y) : gy + yOff);
+    grp.position.set(p.x, baseY, p.z);
+    const mats = [];
+    const count = Math.max(1, Math.min(3, lobes));
+    for (let i = 0; i < count; i++) {
+      const mat = pyroMaterial({ mode, scale: 2.1 + i * 0.45, seed: Math.random() * 17.3 });
+      const m = new THREE.Mesh(G.fireball, mat);
+      m.renderOrder = 4 + i;
+      if (i > 0) {
+        const a = Math.random() * 6.28;
+        m.position.set(Math.cos(a) * radius * 0.32, radius * (0.18 + i * 0.14), Math.sin(a) * radius * 0.32);
+        m.userData.sMul = 0.68 - i * 0.1;
+      } else m.userData.sMul = 1.0;
+      m.rotation.set(Math.random() * 6.28, Math.random() * 6.28, Math.random() * 6.28);
+      grp.add(m);
+      mats.push(mat);
+    }
+    return this.add(grp, life, (k, o, dt) => {
+      // Explosive rapid expansion (1 - (1-k)^4) then slower buoyant billow + upward climb.
+      const expand = 0.22 + 0.78 * (1 - (1 - Math.min(1, k * 1.45)) ** 4) + k * 0.32;
+      const rNow = radius * expand;
+      o.position.y = baseY + k * radius * rise;
+      for (let i = 0; i < o.children.length; i++) {
+        const ch = o.children[i];
+        ch.scale.setScalar(rNow * (ch.userData.sMul || 1));
+        ch.rotation.y += (dt || 0.016) * (0.28 + i * 0.14);
+        mats[i].uniforms.uTime.value += dt || 0.016;
+        mats[i].uniforms.uProg.value = k;
+      }
+    }, { dispose: true });
+  }
+  // Buoyant boiling pyro vortex ring (mushroom cap) rolling outward and climbing above huge detonations.
+  vortexRing(p, radius = 4.5, riseHeight = 14, life = 3.2, { mode = 0 } = {}) {
+    const gy = this.ground(p.x, p.z);
+    const mat = pyroMaterial({ mode, scale: 2.0, seed: Math.random() * 23.1, roll: 1.0 });
+    const m = new THREE.Mesh(G.pyroTorus, mat);
+    m.position.set(p.x, gy + 1.2, p.z);
+    m.renderOrder = 5;
+    return this.add(m, life, (k, o, dt) => {
+      const climb = 1 - (1 - k) ** 2.4;
+      const sx = radius * (0.42 + climb * 0.92);
+      const sy = radius * (0.32 + climb * 0.52);
+      o.scale.set(sx, sy, sx);
+      o.position.y = gy + 1.2 + climb * riseHeight;
+      o.rotation.y += (dt || 0.016) * 0.22;
+      mat.uniforms.uTime.value += dt || 0.016;
+      mat.uniforms.uProg.value = k;
+    }, { dispose: true });
+  }
+  // Supersonic Wilson condensation / shockwave dome snapping outward ahead of massive blasts.
+  machRing(p, radius = 8, life = 0.55, { color = 0xeaf4ff, opacity = 0.58 } = {}) {
+    const gy = this.ground(p.x, p.z);
+    const mat = new THREE.ShaderMaterial({
+      uniforms: { uColor: { value: new THREE.Color(color) }, uOpacity: { value: opacity }, uProg: { value: 0 } },
+      vertexShader: `varying vec3 vN; varying vec3 vV; varying float vY;
+        void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vN = normalize(mat3(modelMatrix) * normal); vV = normalize(cameraPosition - w.xyz); vY = position.y;
+          gl_Position = projectionMatrix * viewMatrix * w; }`,
+      fragmentShader: `uniform vec3 uColor; uniform float uOpacity, uProg; varying vec3 vN; varying vec3 vV; varying float vY;
+        void main(){
+          float ndv = clamp(abs(dot(normalize(vN), normalize(vV))), 0.0, 1.0);
+          float rim = pow(max(0.0, 1.0 - ndv), 3.4);
+          float band = smoothstep(-0.08, 0.14, vY) * (1.0 - smoothstep(0.65, 1.0, vY));
+          float a = (rim * 0.92 + 0.04) * band * uOpacity * (1.0 - uProg) * (1.0 - uProg);
+          if (!(a >= 0.005)) discard;
+          gl_FragColor = vec4(uColor * (1.25 + rim * 0.8), a);
+        }`,
+      transparent: true, depthWrite: false, blending: THREE.NormalBlending, side: THREE.DoubleSide,
+    });
+    const m = new THREE.Mesh(G.fsphere, mat);
+    m.position.set(p.x, gy + 0.1, p.z);
+    m.renderOrder = 6;
+    return this.add(m, life, (k, o) => {
+      const s = radius * (0.18 + 0.95 * (1 - (1 - k) ** 3));
+      o.scale.set(s, s * 0.62, s);
+      mat.uniforms.uProg.value = k;
+    }, { dispose: true });
+  }
+  // Volumetric roaring plasma/flame jet shooting along a 3D direction vector (for Great Fire Breath, flame lances, beams).
+  plasmaJet(from, dir, len = 14, r0 = 0.25, r1 = 2.6, life = 0.85, { mode = 0, speed = 9.0, follow = null } = {}) {
+    const grp = new THREE.Group();
+    const outerMat = plasmaJetMaterial({ mode, speed, scale: 2.8, opacity: 0.92 });
+    const innerMat = plasmaJetMaterial({ mode, speed: speed * 1.35, scale: 4.0, opacity: 0.95 });
+    const outer = new THREE.Mesh(G.jetCyl, outerMat);
+    const inner = new THREE.Mesh(G.jetCyl, innerMat);
+    outer.renderOrder = 5; inner.renderOrder = 6;
+    grp.add(outer, inner);
+    const up = new THREE.Vector3(0, 1, 0);
+    const dVec = new THREE.Vector3(dir.x, dir.y, dir.z).normalize();
+    grp.position.set(from.x, from.y, from.z);
+    grp.quaternion.setFromUnitVectors(up, dVec);
+    return this.add(grp, life, (k, o, dt) => {
+      if (follow) {
+        const f = follow(k);
+        if (f?.pos) o.position.set(f.pos.x, f.pos.y, f.pos.z);
+        if (f?.dir) { dVec.set(f.dir.x, f.dir.y, f.dir.z).normalize(); o.quaternion.setFromUnitVectors(up, dVec); }
+      }
+      const reach = len * Math.min(1, 0.25 + k * 4.2);
+      const swell = Math.min(1, k * 5.0) * (1 - Math.max(0, (k - 0.72) / 0.28) * 0.45);
+      outer.scale.set(r1 * swell, reach, r1 * swell);
+      inner.scale.set(Math.max(r0, r1 * 0.44) * swell, reach * 0.86, Math.max(r0, r1 * 0.44) * swell);
+      outerMat.uniforms.uTime.value += dt || 0.016;
+      outerMat.uniforms.uProg.value = k;
+      innerMat.uniforms.uTime.value += dt || 0.016;
+      innerMat.uniforms.uProg.value = k;
+    }, { dispose: true });
   }
 }
 
@@ -670,10 +1043,12 @@ export function projectileMesh(style, color, size = 1) {
     case 'droplet': core = add(G.sphere, realMats().water, 0.26, 0.26, 0.38); break;
     case 'orb': core = add(G.sphere, auraMat(0xffffff, 2.2, 1, { pow: 2.5 }), 0.12, 0.12, 0.12); add(G.sphere, auraMat(color, 1.8, 1, { pow: 1.3 }), 0.38, 0.38, 0.38); break;
     case 'fireball': {
-      // A white-hot heart inside rolling flame that streams back along its flight.
-      core = add(G.sphere, glowMat(0xffe0a0, 2.2), 0.16, 0.16, 0.16);
-      const f1 = flameMesh(G.fsphere, flameMaterial(0xfff1c0, 0xff8a2a, 0xb02a08, { speed: 4 })); f1.scale.set(0.42, 0.42, 0.6); f1.position.z = -0.08; grp.add(f1);
-      const f2 = flameMesh(G.fsphere, flameMaterial(0xffc070, 0xff5a14, 0x601004, { opacity: 0.55, speed: 5, scale: 3.4 })); f2.scale.set(0.6, 0.6, 0.95); f2.position.z = -0.2; grp.add(f2);
+      // A boiling solar-granulated incandescent core inside multi-layer turbulent plasma streaming back into a bow-shock wake.
+      const solMat = solarMaterial();
+      core = flameMesh(G.fsphere, solMat); core.scale.set(0.36, 0.36, 0.42); grp.add(core);
+      const f1 = flameMesh(G.fsphere, flameMaterial(0xfff6d8, 0xff8a22, 0xa81c04, { speed: 5.5, scale: 3.2 })); f1.scale.set(0.58, 0.58, 0.92); f1.position.z = -0.14; grp.add(f1);
+      const f2 = flameMesh(G.fsphere, flameMaterial(0xffb858, 0xe8440a, 0x3a0802, { opacity: 0.72, speed: 6.8, scale: 4.1 })); f2.scale.set(0.86, 0.86, 1.55); f2.position.z = -0.36; grp.add(f2);
+      const f3 = flameMesh(G.fsphere, flameMaterial(0xff6a20, 0x8a1604, 0x160301, { opacity: 0.42, speed: 7.5, scale: 4.8 })); f3.scale.set(1.08, 1.08, 2.15); f3.position.z = -0.62; grp.add(f3);
       break;
     }
     case 'ember': core = add(G.sphere, glowMat(0xffd8a0, 2.4), 0.08, 0.08, 0.08); add(G.sphere, auraMat(color, 1.8, 1, { pow: 1.4 }), 0.24, 0.24, 0.24); break;
@@ -761,7 +1136,7 @@ export function projectileMesh(style, color, size = 1) {
     case 'chaos': core = add(G.sphere, auraMat(0xffffff, 2.6, 1, { pow: 2.2 }), 0.22, 0.22, 0.22); add(G.sphere, auraMat(0x9a7aff, 1.6, 1, { pow: 1.2 }), 0.62, 0.62, 0.62); break;
     default: core = add(G.sphere, auraMat(0xffffff, 2, 1, { pow: 2.5 }), 0.12, 0.12, 0.12); add(G.sphere, auraMat(color, 1.8, 1, { pow: 1.3 }), 0.38, 0.38, 0.38);
   }
-  grp.scale.setScalar(size); grp.userData.core = core;
+  grp.scale.setScalar(size * 1.45); grp.userData.core = core;
   return grp;
 }
 
@@ -779,7 +1154,15 @@ export function strikeMesh(style, color) {
       if (style === 'sword') add(G.sphere, R.gold, 0.32, 0.32, 0.32, 9.1);
       break; }
     case 'moltenSword': add(G.box, glowMat(color, 2.4), 0.18, 1.9, 0.05, 0.95); add(G.box, glowMat(color, 1.2), 0.6, 0.09, 0.1, 1.95); break;
-    case 'meteor': { add(rockMats().geo, rockMats().magma, 3.6, 3.2, 3.4); const f = flameMesh(G.fsphere, flameMaterial(0xffe0a0, 0xff6a1a, 0x701808, { opacity: 0.35, speed: 3, scale: 1.4 })); f.scale.set(1.6, 2.6, 1.6); f.position.y = 1.2; grp.add(f); break; } // the rock leads, burning glowing-cracked; the flame streams back above it
+    case 'meteor': {
+      // Superheated magma-cracked asteroid with blazing atmospheric re-entry plasma bow-shock cone streaming above it.
+      add(rockMats().geo, rockMats().magma, 3.8, 3.3, 3.6);
+      const bow = flameMesh(G.fsphere, flameMaterial(0xfff4d0, 0xff7a18, 0x6a1004, { opacity: 0.82, speed: 6.2, scale: 2.4 }));
+      bow.scale.set(2.3, 4.4, 2.3); bow.position.y = 2.4; grp.add(bow);
+      const wake = flameMesh(G.fsphere, flameMaterial(0xffa038, 0xc82806, 0x220401, { opacity: 0.45, speed: 7.4, scale: 3.2 }));
+      wake.scale.set(3.0, 6.2, 3.0); wake.position.y = 4.2; grp.add(wake);
+      break;
+    }
     case 'pillar': add(rockMats().column, rockMats().stone, 0.75, 5, 0.75, 2.5); add(rockMats().geo, rockMats().stone, 1.7, 0.9, 1.6, 5.0); break;
     case 'orbFall': add(G.sphere, auraMat(0xffffff, 2.4, 1, { pow: 2.4 }), 0.35, 0.35, 0.35); add(G.sphere, auraMat(color, 2, 1, { pow: 1.3 }), 1.1, 1.1, 1.1); break;
     default: add(G.sphere, auraMat(0xffffff, 2.2, 1, { pow: 2.4 }), 0.4, 0.4, 0.4); add(G.sphere, auraMat(color, 1.8, 1, { pow: 1.3 }), 1.2, 1.2, 1.2);

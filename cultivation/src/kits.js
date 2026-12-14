@@ -9,6 +9,7 @@ import { rootKey, isHarmonious, pairRelation } from './roots.js';
 import { rot, add, fan, ring, around, spellbookFor, SCHOOLS } from './spells.js';
 import { ACCENTS } from './accents.js';
 import { ninjaize } from './ninja.js';
+import { artsFor } from './artPool.js';
 export { rot, SCHOOLS };
 
 const name = e => ELEMENTS[e].name;
@@ -557,9 +558,10 @@ export function kitFor(els) {
   else if (roots.length === 4) kit = quadKit(roots);
   else kit = fiveKit();
   // One ability of every root is a ninja art (ninja.js), swapped in before the accents are laid on.
-  return { key, roots, ...kit, spells: spellbookFor(roots).map(ninjaize).map(s => accented(s, s.els)),
-    slots: ['primary', 'secondary', 'ultimate'].map(slot => { const def = ninjaize({ ...kit[slot] });
-      return accented({ slot, input: { primary: 'LMB', secondary: 'RMB', ultimate: 'Q' }[slot], ...def, qi: def.qi || 0, channel: channelOf(slot, def) }, roots); }) };
+  const spells = spellbookFor(roots).map(ninjaize).map(s => accented(s, s.els));
+  const slots = ['primary', 'secondary', 'ultimate'].map(slot => { const def = ninjaize({ ...kit[slot] });
+    return accented({ slot, input: { primary: 'LMB', secondary: 'RMB', ultimate: 'Q' }[slot], ...def, qi: def.qi || 0, channel: channelOf(slot, def) }, roots); });
+  return { key, roots, ...kit, spells, slots, arts: artsFor(roots, [...slots, ...spells]) };
 }
 
 export const DUAL_KEYS = Object.keys(DUAL_BY_KEY);

@@ -21,7 +21,7 @@ export class HazePass extends Pass {
     this.mat = new THREE.ShaderMaterial({
       uniforms: { uScale: { value: 600 }, uTime: { value: 0 } },
       vertexShader: `attribute float size; attribute float alpha; attribute float seed; varying float vA; varying float vS; uniform float uScale;
-        void main(){ vA = alpha; vS = seed; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = alpha > 0.0 ? size * uScale / -mv.z : 0.0; gl_Position = projectionMatrix * mv; }`,
+        void main(){ vA = alpha; vS = seed; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = (alpha > 0.0 && mv.z < -0.2) ? clamp(size * uScale / -mv.z, 0.0, 256.0) : 0.0; gl_Position = projectionMatrix * mv; }`,
       fragmentShader: `varying float vA; varying float vS; uniform float uTime;
         void main(){ vec2 q = gl_PointCoord - 0.5; float r = length(q) * 2.0; if (r > 1.0) discard;
           float f = (1.0 - r * r); f *= f;
@@ -38,10 +38,12 @@ export class HazePass extends Pass {
       uniforms: { tDiffuse: { value: null }, tHaze: { value: this.rt.texture } },
       vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
       fragmentShader: `uniform sampler2D tDiffuse, tHaze; varying vec2 vUv;
-        void main(){ vec2 o = texture2D(tHaze, vUv).xy; float ol = length(o); o *= ol > 0.0 ? min(ol, 0.014 * (1.0 - exp(-ol / 0.014))) / ol : 0.0;
+        void main(){ vec2 o = texture2D(tHaze, vUv).xy; if (any(isnan(o)) || any(isinf(o))) o = vec2(0.0);
+          float ol = length(o); o = ol > 1e-6 ? o * (min(ol, 0.014 * (1.0 - exp(-ol / 0.014))) / ol) : vec2(0.0);
           // Bent light splits a little by colour, as it does through hot air.
-          vec4 c = texture2D(tDiffuse, vUv + o);
-          c.r = texture2D(tDiffuse, vUv + o * 1.06).r; c.b = texture2D(tDiffuse, vUv + o * 0.94).b;
+          vec4 c = texture2D(tDiffuse, clamp(vUv + o, 0.001, 0.999));
+          c.r = texture2D(tDiffuse, clamp(vUv + o * 1.06, 0.001, 0.999)).r; c.b = texture2D(tDiffuse, clamp(vUv + o * 0.94, 0.001, 0.999)).b;
+          if (any(isnan(c.rgb)) || any(isinf(c.rgb))) c.rgb = vec3(0.0);
           gl_FragColor = c; }`,
       depthTest: false, depthWrite: false,
     }));
@@ -61,7 +63,7 @@ export class HazePass extends Pass {
       uniforms: { uR: { value: 0 }, uA: { value: k } },
       vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
       fragmentShader: `uniform float uR, uA; varying vec2 vUv;
-        void main(){ vec2 q = vUv - 0.5; float r = length(q) * 2.0; float band = exp(-pow((r - uR) / 0.09, 2.0)) - 0.5 * exp(-pow((r - uR + 0.12) / 0.07, 2.0));
+        void main(){ vec2 q = vUv - 0.5; float r = length(q) * 2.0; float d1 = (r - uR) / 0.09, d2 = (r - uR + 0.12) / 0.07; float band = exp(-d1 * d1) - 0.5 * exp(-d2 * d2);
           gl_FragColor = vec4(normalize(q + 1e-5) * band * uA * 0.016, 0.0, 1.0); }`,
       transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending,
     });
@@ -117,7 +119,8 @@ export class LensPass extends Pass {
     const q = (fs, uniforms) => new FullScreenQuad(new THREE.ShaderMaterial({ uniforms, vertexShader: VS, fragmentShader: fs, depthTest: false, depthWrite: false }));
     // Metering: log brightness, weighted toward the middle of the frame as a camera meters.
     this.qLum = q(`uniform sampler2D tIn; varying vec2 vUv;
-      void main(){ float s = 0.0; for (int i = 0; i < 4; i++) { vec2 o = vec2(float(i % 2), float(i / 2)) * 0.5 - 0.25; vec3 c = texture2D(tIn, vUv + o / 32.0).rgb; s += log(dot(c, vec3(0.2126, 0.7152, 0.0722)) + 0.02); }
+      void main(){ float s = 0.0; for (int i = 0; i < 4; i++) { vec2 o = vec2(float(i % 2), float(i / 2)) * 0.5 - 0.25; vec3 c = texture2D(tIn, vUv + o / 32.0).rgb;
+        float lm = dot(max(c, vec3(0.0)), vec3(0.2126, 0.7152, 0.0722)); if (isnan(lm) || isinf(lm)) lm = 0.25; s += log(clamp(lm, 0.0, 100.0) + 0.02); }
         float w = 1.0 - 0.6 * smoothstep(0.15, 0.7, length(vUv - 0.5)); gl_FragColor = vec4(s * 0.25 * w, w, 0.0, 1.0); }`, { tIn: { value: null } });
     // 4 x 4 box down-sample (weighted sums carried in red, weights in green).
     this.qDown = q(`uniform sampler2D tIn; uniform vec2 uTex; varying vec2 vUv;
@@ -126,8 +129,9 @@ export class LensPass extends Pass {
     // Adaptation: red follows the frame quickly (what the eye has just been hit by), green follows it slowly (what it is used to).
     this.qAdapt = q(`uniform sampler2D tLum, tPrev; uniform float uDt, uFirst; varying vec2 vUv;
       void main(){ vec2 s = vec2(0.0); for (int i = 0; i < 4; i++) s += texture2D(tLum, vec2(float(i % 2), float(i / 2)) * 0.5 + 0.25).rg;
-        float cur = exp(s.x / max(s.y, 1e-3)); vec2 p = texture2D(tPrev, vec2(0.5)).rg;
-        if (uFirst > 0.5 || p.x <= 0.0 || p.y <= 0.0) p = vec2(cur);
+        float cur = exp(clamp(s.x / max(s.y, 1e-3), -6.0, 6.0)); if (isnan(cur) || isinf(cur) || cur <= 0.0) cur = 0.25;
+        vec2 p = texture2D(tPrev, vec2(0.5)).rg;
+        if (uFirst > 0.5 || !(p.x > 0.0) || !(p.y > 0.0) || any(isnan(p)) || any(isinf(p))) p = vec2(cur);
         float fast = p.x + (cur - p.x) * (1.0 - exp(-uDt * (cur > p.x ? 9.0 : 2.5)));
         float slow = p.y + (cur - p.y) * (1.0 - exp(-uDt * 0.45));
         gl_FragColor = vec4(fast, slow, 0.0, 1.0); }`, { tLum: { value: null }, tPrev: { value: null }, uDt: { value: 0 }, uFirst: { value: 1 } });
@@ -150,8 +154,9 @@ export class LensPass extends Pass {
         vec2 ca = c * r2 * 0.006;
         vec3 col = vec3(texture2D(tIn, vUv + ca).r, texture2D(tIn, vUv).g, texture2D(tIn, vUv - ca).b);
         col += texture2D(tShaft, vUv).rgb * uShaft * vec3(1.0, 0.92, 0.78);
-        vec2 a = texture2D(tAdapt, vec2(0.5)).rg; float ex = clamp(pow(max(a.y, 1e-4) / max(a.x, 1e-4), 0.75), 0.45, 1.18);
+        vec2 a = texture2D(tAdapt, vec2(0.5)).rg; float ex = (a.x > 1e-4 && a.y > 1e-4 && !any(isnan(a)) && !any(isinf(a))) ? clamp(pow(a.y / a.x, 0.75), 0.45, 1.18) : 1.0;
         col *= mix(1.0, ex, uAdaptOn);
+        if (any(isnan(col)) || any(isinf(col))) col = vec3(0.0);
         // Grade: shadows lean cool, lit parts lean warm; a touch more saturation.
         float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
         col *= mix(vec3(0.96, 0.99, 1.05), vec3(1.035, 1.0, 0.95), smoothstep(0.02, 0.7, l));

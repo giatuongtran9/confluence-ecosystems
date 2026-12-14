@@ -304,7 +304,7 @@ const NEW = {
         fx(a, ['dome', { pos: at, radius: 5.2, duration: 3, kind: 'blackflame' }]);
         a.after(3, api => api.explode({ pos: at, radius: 5, dmg: 60, style: 'fire', color: 0xa040e0, els: [F], shake: 0.6 })); }),
     N('cursed', 'Flame Arrow', [F], '焰矢', 'Opening Flame Arrow', 10, 35, 'You draw a bow of fire and loose one great arrow down your aim. It goes through everything and bursts where it ends in a great blast.',
-      a => a.after(0.4, api => fx(api, ['trench', { from: api.pos, dir: api.dir, length: 32, width: 1.8, speed: 42, life: 2, color: 0xff6a20 }]) || api.projectile({ dir: api.dir, style: 'fireball', size: 2.2, speed: 42, dmg: 40, pierce: 99, range: 32, els: [F],
+      a => a.after(0.4, api => fx(api, ['fireBreath', { big: 1.25 }], ['trench', { from: api.pos, dir: api.dir, length: 32, width: 1.8, speed: 42, life: 2, color: 0xff6a20 }]) || api.projectile({ dir: api.dir, style: 'fireball', size: 2.2, speed: 42, dmg: 40, pierce: 99, range: 32, els: [F],
         onEnd: (b, p) => b.explode({ pos: p, radius: 6, dmg: 70, kb: 8, style: 'fire', els: [F], shake: 0.7 }) }))),
   ],
   earth: [

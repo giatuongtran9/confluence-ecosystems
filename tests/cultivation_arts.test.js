@@ -25,3 +25,19 @@ test('the bigger arts cost more and cool down longer', () => {
     assert.ok(by(big).qi > by(small).qi && by(big).cd > by(small).cd, `${big} > ${small}`);
   }
 });
+
+test('secret arts are variable and integrated per root (1-3 per unit, never all 7)', async () => {
+  const { allRoots, variantRoots } = await import('../cultivation/src/roots.js');
+  const { kitFor } = await import('../cultivation/src/kits.js');
+  const counts = new Set(), sets = new Set();
+  for (const r of [...allRoots(), ...variantRoots()]) {
+    const kit = kitFor(r);
+    assert.ok(Array.isArray(kit.arts) && kit.arts.length >= 1 && kit.arts.length <= 3, `${r} has 1-3 integrated arts`);
+    assert.deepEqual(kit.arts.map(a => a.input), kit.arts.map((_, i) => String(i + 1)));
+    assert.equal(new Set(kit.arts.map(a => a.id)).size, kit.arts.length, `${r} has no duplicate art`);
+    counts.add(kit.arts.length);
+    sets.add(kit.arts.map(a => a.id).join('+'));
+  }
+  assert.deepEqual([...counts].sort(), [1, 2, 3], 'units vary across 1, 2, and 3 integrated secret arts');
+  assert.ok(sets.size >= 10, `expected rich variety of secret art sets, got ${sets.size}`);
+});

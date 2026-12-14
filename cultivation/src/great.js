@@ -4,7 +4,7 @@
 // world's own pieces and height field, so what they break stays broken until the valley is mended.
 import * as THREE from 'three';
 import { ELEMENTS } from './elements.js';
-import { hdr, projectileMesh, softTexture, flameMaterial, flameMesh, NOISE_GLSL } from './vfx.js';
+import { hdr, projectileMesh, softTexture, flameMaterial, flameMesh, solarMaterial, NOISE_GLSL } from './vfx.js';
 
 const V = new THREE.Vector3(), V2 = new THREE.Vector3(), Q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0);
 const ease = k => k * k * (3 - 2 * k), clamp01 = k => Math.max(0, Math.min(1, k));
@@ -21,7 +21,7 @@ function rimMaterial(color, power = 2, k = 2.4, rough = 0) {
     vertexShader: `varying vec3 vN; varying vec3 vV; varying vec3 vP; void main(){ vP = position; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
     fragmentShader: `${NOISE_GLSL}
       varying vec3 vN; varying vec3 vV; varying vec3 vP; uniform vec3 uC; uniform float uO;
-      void main(){ float r = pow(1.0 - abs(dot(vN, vV)), ${power.toFixed(1)});
+      void main(){ float r = pow(max(0.0, 1.0 - abs(dot(normalize(vN), normalize(vV)))), ${power.toFixed(1)});
         float n = ${rough ? 'fbm3(vP * 5.0)' : '0.5'}, a = mix(0.08 + r, smoothstep(0.35, 0.75, n) * (0.25 + r * 1.2), ${rough.toFixed(2)});
         gl_FragColor = vec4(uC * (0.8 + n * 0.6), a * uO); }`,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
@@ -37,7 +37,7 @@ function funnelMaterial(color, alpha) {
       float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
       void main(){ vec2 p = vec2(vUv.x * 10.0 + vUv.y * 6.0 - uTime * 1.6, vUv.y * 3.0 - uTime * 2.2);
         float s = n(p) * 0.6 + n(p * 2.3) * 0.4; s = smoothstep(0.35, 0.85, s);
-        float edge = pow(1.0 - abs(dot(vN, vV)), 1.5);
+        float edge = pow(max(0.0, 1.0 - abs(dot(normalize(vN), normalize(vV)))), 1.5);
         float a = (0.25 + s * 0.75) * (0.35 + edge) * smoothstep(0.0, 0.08, vUv.y) * smoothstep(1.0, 0.75, vUv.y) * uA;
         gl_FragColor = vec4(uC * (0.75 + s * 0.5), a); }`,
     transparent: true, depthWrite: false, side: THREE.DoubleSide,
@@ -372,40 +372,55 @@ export class Great {
   // A small sun forms high over the target, then falls into the valley.
   sunStart(it) {
     const o = it.o; it.c = new THREE.Vector3(o.pos.x, this.gy(o.pos.x, o.pos.z), o.pos.z); it.R = o.radius || 20;
-    const core = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 20), new THREE.MeshBasicMaterial({ color: new THREE.Color(6, 4.2, 2.4) }));
-    const corona = new THREE.Mesh(new THREE.SphereGeometry(1.45, 32, 20), rimMaterial(0xff8a2a, 1.6, 2.2));
-    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTexture(), color: new THREE.Color(1.5, 0.72, 0.22), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-    halo.scale.setScalar(7);
+    // Boiling NASA SDO-style photosphere granulation core with crisp limb corona (never a flat orange blob).
+    it.solMat = solarMaterial();
+    const core = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 28), it.solMat);
+    const corona = new THREE.Mesh(new THREE.SphereGeometry(1.36, 32, 20), rimMaterial(0xff8a22, 2.5, 1.85));
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTexture(), color: new THREE.Color(1.25, 0.55, 0.14), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    halo.scale.setScalar(4.4);
     core.userData.ownGeo = corona.userData.ownGeo = true;
-    // Its surface boils: two shells of flame turning through each other.
-    const boil = flameMesh(GEO_FS, flameMaterial(0xfff4d0, 0xffa040, 0xc03a0a, { speed: 1.4, scale: 1.8 })); boil.scale.setScalar(1.18);
-    const boil2 = flameMesh(GEO_FS, flameMaterial(0xffd080, 0xff6a1a, 0x701808, { opacity: 0.6, speed: 1.1, scale: 1.2 })); boil2.scale.setScalar(1.4);
-    it.sun = this.addObj(it, add(new THREE.Group(), core, boil, boil2, corona, halo), false);
+    // Magnetic solar-flare prominence loops arcing off the boiling star.
+    it.proms = [];
+    const promGeo = new THREE.TorusGeometry(1.16, 0.055, 8, 40, Math.PI * 1.15);
+    const promMat = flameMaterial(0xfff4d0, 0xff7818, 0x701404, { opacity: 0.85, speed: 3.2, scale: 2.6 });
+    const grp = add(new THREE.Group(), core, corona, halo);
+    for (let i = 0; i < 3; i++) {
+      const arc = flameMesh(promGeo, promMat);
+      arc.rotation.set(0.6 + i * 1.05, i * 2.1, i * 0.85);
+      arc.userData.ownGeo = i === 0;
+      grp.add(arc); it.proms.push(arc);
+    }
+    const boil = flameMesh(GEO_FS, flameMaterial(0xffd888, 0xff6214, 0x580c02, { opacity: 0.48, speed: 2.4, scale: 2.4 })); boil.scale.setScalar(1.16);
+    grp.add(boil);
+    it.sun = this.addObj(it, grp, false);
     for (const m of [core, corona, halo]) m.userData.own = true;
     it.corona = corona; it.halo = halo;
   }
   sunUpdate(it, dt) {
     const o = it.o, FORM = 1.3, FALL = 0.75, c = it.c, R = it.R;
     if (!it.landed) {
-      const k = clamp01(it.t / FORM), f = clamp01((it.t - FORM) / FALL), size = 1 + 5 * ease(k);
+      const k = clamp01(it.t / FORM), f = clamp01((it.t - FORM) / FALL), size = 1.1 + 5.2 * ease(k);
       const y = c.y + 48 - k * 8 - (40 - size * 0.4) * f * f;
       it.sun.position.set(c.x, y, c.z); it.sun.scale.setScalar(size * (1 + Math.sin(it.t * 23) * 0.02));
-      it.corona.material.uniforms.uO.value = 0.8 + 0.2 * Math.sin(it.t * 9);
-      this.light.position.copy(it.sun.position); this.light.color.set(0xffa050); this.light.intensity = 700 * k + 1600 * f;
-      if (Math.random() < 0.8) for (let i = 0; i < 4; i++) { V.randomDirection().multiplyScalar(size * 1.2); this.P.emit(it.sun.position.x + V.x, it.sun.position.y + V.y, it.sun.position.z + V.z, V.x * 1.5, V.y * 1.5 - 3, V.z * 1.5, Math.random() < 0.5 ? 0xffb040 : 0xff5a10, 0.9, 0.8, -6); }
+      if (it.solMat) it.solMat.uniforms.uTime.value += dt;
+      if (it.proms) it.proms.forEach((arc, i) => { arc.rotation.z += dt * (1.6 + i * 0.7); arc.rotation.y += dt * (0.9 - i * 0.35); });
+      it.corona.material.uniforms.uO.value = 0.72 + 0.22 * Math.sin(it.t * 11);
+      this.light.position.copy(it.sun.position); this.light.color.set(0xff9840); this.light.intensity = 650 * k + 1150 * f;
+      if (Math.random() < 0.85) for (let i = 0; i < 4; i++) { V.randomDirection().multiplyScalar(size * 1.15); this.P.emit(it.sun.position.x + V.x, it.sun.position.y + V.y, it.sun.position.z + V.z, V.x * 1.4, V.y * 1.4 - 3.5, V.z * 1.4, Math.random() < 0.5 ? 0xffc050 : 0xff5a10, 0.85, 0.75, -6); }
+      if (f > 0.15 && Math.random() < 0.8) this.smoke.emit(it.sun.position.x + (Math.random() - 0.5) * size, it.sun.position.y + size * 0.7, it.sun.position.z + (Math.random() - 0.5) * size, (Math.random() - 0.5) * 3, 4.5, (Math.random() - 0.5) * 3, 0x2a2422, size * 0.75, 1.8, size * 0.9, 0.8, 1.1, 1.0);
       if (f > 0.2) this.g.shake(dt * 2);
       if (f >= 1) { it.landed = true; it.t0 = it.t; it.sun.visible = false; this.sunImpact(it); }
       return true;
     }
     const s = it.t - it.t0;
-    this.light.position.set(c.x, c.y + 6 + s * 4, c.z); this.light.color.set(0xff7a30); this.light.intensity = 2400 * Math.exp(-s * 2.6);
-    // The smoke column and its spreading cap.
-    if (s < 3.5) for (let i = 0; i < 4; i++) {
-      const a = Math.random() * 6.28, r = Math.random() * 3.5, up = 8 + Math.random() * 10;
-      this.smoke.emit(c.x + Math.cos(a) * r, c.y + 2 + s * up * 0.8, c.z + Math.sin(a) * r, Math.cos(a) * 2, up * (1 - s / 4), Math.sin(a) * 2, s < 0.6 ? 0x6a4a3a : 0x3e3a38, 6 + s * 2, 3 + Math.random() * 2, 5);
+    this.light.position.set(c.x, c.y + 6 + s * 4, c.z); this.light.color.set(0xff7a30); this.light.intensity = 680 * Math.exp(-s * 3.2);
+    // Dark billowing convection stem feeding the rising mushroom vortex cap.
+    if (s < 3.6) for (let i = 0; i < 4; i++) {
+      const a = Math.random() * 6.28, r = Math.random() * 3.2, up = 8 + Math.random() * 9;
+      this.smoke.emit(c.x + Math.cos(a) * r, c.y + 1.8 + s * up * 0.75, c.z + Math.sin(a) * r, Math.cos(a) * 1.8, up * (1 - s / 4.2), Math.sin(a) * 1.8, s < 0.8 ? 0x2c221d : 0x1e1b1a, 5.0 + s * 1.6, 3.2 + Math.random() * 2, 4.2, 0.75, 1.0, Math.max(0, 1.1 - s * 0.75));
     }
-    if (s < 2 && Math.random() < 0.8) { const a = Math.random() * 6.28, r = Math.random() * R; this.P.emit(c.x + Math.cos(a) * r, c.y + 18 + Math.random() * 10, c.z + Math.sin(a) * r, 0, -4, 0, 0xff8a2a, 0.5, 1.5, -12, 0, 0.2); }
-    return s < 4.5;
+    if (s < 2.2 && Math.random() < 0.8) { const a = Math.random() * 6.28, r = Math.random() * R; this.P.emit(c.x + Math.cos(a) * r, c.y + 18 + Math.random() * 10, c.z + Math.sin(a) * r, 0, -4, 0, 0xff8a2a, 0.45, 1.5, -12, 0, 0.2); }
+    return s < 4.8;
   }
   sunImpact(it) {
     const o = it.o, c = it.c, R = it.R, W = this.W;
@@ -416,12 +431,16 @@ export class Great {
     this.hitArea(c, R * 1.1, { dmg: o.dmg, els: ['fire'], kb: 16 });
     this.C.zone({ pos: { x: c.x, z: c.z }, radius: R * 0.35, duration: 6, tick: 0.4, dmg: 10, style: 'lava', els: ['fire'] });
     const top = new THREE.Vector3(c.x, this.gy(c.x, c.z), c.z);
-    this.dome(top, 0xffc070, R * 1.3, 0.7, 1.5); this.dome(top, 0xff5a20, R * 0.9, 1.2, 1.2);
+    // High-contrast volumetric thermobaric detonation: framed dark carbon soot+plasma fireball + soaring mushroom vortex cap + Mach condensation dome.
+    this.fx.fireballBlast(top, R * 0.44, 3.8, { mode: 0, lobes: 3, rise: 0.95, yOff: 0.8 });
+    this.fx.vortexRing(top, R * 0.42, Math.min(28, R * 1.28), 4.4, { mode: 0 });
+    this.fx.machRing(top, R * 1.48, 0.78, { color: 0xf6f0e8, opacity: 0.62 });
     this.fx.shockwave(c, 0xffa050, R * 1.8, 0.9); this.fx.shockwave(c, 0xffffff, R * 1.1, 0.5);
-    this.P.burst({ x: c.x, z: c.z }, [0xffd070, 0xff6a2b, 0xff3010], 400, R * 1.6, { up: 1.2, size: 1.4, life: 1.2, grav: -10 });
-    this.dust(c.x, c.z, R * 1.2, 90, 0x5a4a40, 3, 7);
+    // Crisp high-velocity molten sparks & embers instead of flat additive soup.
+    this.P.burst({ x: c.x, z: c.z }, [0xffe090, 0xff6a2b, 0xff3010], 110, R * 1.7, { up: 1.25, size: 1.05, life: 1.1, grav: -11 });
+    this.dust(c.x, c.z, R * 1.2, 85, 0x4a3d34, 3, 7);
     this.rocks(top, 30, 18, 0.8);
-    this.g.shake(2.2); this.g.ui.flash(0xfff0c0, 0.25);
+    this.g.shake(2.2); this.g.ui.flash(0xfff0c0, 0.16);
   }
 
   // --- Wood: Jianmu, the Sky-Ladder Tree --------------------------------------------------------------------------

@@ -73,6 +73,13 @@ export class Combat {
     if (e.marks.metal) dmg *= 1.2;
     if (P.frozenDmg && e.frozen > 0) dmg *= P.frozenDmg;
     if (P.stunDmg && e.stunned > 0) dmg *= P.stunDmg;
+    // PvP Duel hooks: Rival dash i-frames, Qi Guard damage reduction / Guard Break, channel interrupts, and single-hit softcap.
+    if (e.isRival) {
+      if (dmg > 95) dmg = 95 + (dmg - 95) * 0.22;
+      const res = this.g.duel?.handleRivalHit(dmg, h);
+      if (res?.negated) return;
+      if (res?.mult != null) dmg *= res.mult;
+    }
     const charged = !!e.marks.thunder;
     const els = h.els || [];
     // Reactions use the marks present before this hit; then the hit leaves its own marks.
@@ -204,8 +211,8 @@ export class Combat {
             p.dir.lerp(want, Math.min(1, o.homing * dt * 0.6)).normalize();
           }
         }
-        // Move in short substeps so thin walls and fast swords still meet.
-        const total = (o.speed || 20) * dt, n = Math.ceil(total / 0.35), step = total / n;
+        // Move in short substeps so thin walls and fast swords still meet (0.72x pace for readable cinematic clashes).
+        const total = (o.speed || 20) * 0.72 * dt, n = Math.ceil(total / 0.35), step = total / n;
         for (let k = 0; k < n && !done; k++) {
           p.x += p.dir.x * step; p.y += p.dir.y * step; p.z += p.dir.z * step; p.dist += step;
           if (p.dist > (o.range || 20) * 1.3 || Math.hypot(p.x, p.z) > ARENA_RADIUS + 6) { done = true; break; }
@@ -296,17 +303,78 @@ export class Combat {
     ACID ??= new THREE.MeshStandardMaterial({ color: 0x8ab02a, roughness: 0.12, metalness: 0, emissive: 0x4a8a10, emissiveIntensity: 0.8 });
     const mesh = new THREE.Mesh(GEO.sphere, ACID); mesh.scale.set(0.26, 0.24, 0.32);
     mesh.position.set(e.pos.x, y, e.pos.z); this.scene.add(mesh);
-    this.hostile.push({ mesh, x: e.pos.x, y, z: e.pos.z, d, t: 0, dmg });
+    this.hostile.push({ mesh, x: e.pos.x, y, z: e.pos.z, d, speed: 11, radius: 0.35, t: 0, dmg, color: 0x8ab02a });
+  }
+  // Rival Cultivator elemental projectile: clashable mid-air and deflectable via Perfect Parry!
+  rivalShot(rival, { dir, style = 'fireball', color = 0xff6a2b, dmg = 14, speed = 22, size = 1, els = ['fire'], explode = false } = {}) {
+    const y = rival.pos.y + 1.42;
+    const mesh = projectileMesh(style, color, size);
+    const x = rival.pos.x + dir.x * 0.7, z = rival.pos.z + dir.z * 0.7;
+    mesh.position.set(x, y, z);
+    mesh.rotation.y = Math.atan2(dir.x, dir.z);
+    this.scene.add(mesh);
+    this.hostile.push({ mesh, x, y, z, d: dir.clone().normalize(), speed, radius: 0.42 * size + 0.12, t: 0, dmg, color, style, els, explode, isRivalShot: true, src: rival });
   }
   updateHostile(dt) {
     const pl = this.g.player;
     for (let i = this.hostile.length - 1; i >= 0; i--) {
-      const h = this.hostile[i]; h.t += dt; h.x += h.d.x * 11 * dt; h.y += h.d.y * 11 * dt; h.z += h.d.z * 11 * dt;
+      const h = this.hostile[i], spd = h.speed || 11;
+      h.t += dt; h.x += h.d.x * spd * dt; h.y += h.d.y * spd * dt; h.z += h.d.z * spd * dt;
       h.mesh.position.set(h.x, h.y, h.z);
-      if (Math.random() < 0.5) (this.pfx.chunks || this.pfx.streaks)?.emit(h.x, h.y - 0.1, h.z, 0, -1, 0, 0x6a8a20, 0.06, 0.5, -10, 0.2);
-      if (Math.random() < 0.15) this.g.smoke.emit(h.x, h.y, h.z, 0, 0.3, 0, 0x8a9a6a, 0.3, 0.8, 0.6, 0.2, 1.5);
-      let gone = h.t > 2.5 || h.y < this.gy(h.x, h.z) || !!this.W.solidAt(h.x, h.y, h.z);
-      if (!gone && Math.hypot(pl.pos.x - h.x, pl.pos.z - h.z) < pl.radius + 0.3 && h.y > pl.pos.y - 0.2 && h.y < pl.pos.y + 2) { this.g.hurtPlayer(h.dmg, null); gone = true; }
+      if (h.isRivalShot) {
+        h.mesh.rotation.y = Math.atan2(h.d.x, h.d.z);
+        h.mesh.rotation.x = -Math.asin(Math.max(-1, Math.min(1, h.d.y)));
+        if (Math.random() < 0.7) this.pfx.emit(h.x, h.y, h.z, (Math.random() - 0.5) * 1.2, 0.8, (Math.random() - 0.5) * 1.2, h.color, 0.45, 0.28, 0, 1.4, 0.2, h.style === 'fireball' ? KIND.flame : KIND.glow);
+      } else {
+        if (Math.random() < 0.5) (this.pfx.chunks || this.pfx.streaks)?.emit(h.x, h.y - 0.1, h.z, 0, -1, 0, 0x6a8a20, 0.06, 0.5, -10, 0.2);
+        if (Math.random() < 0.15) this.g.smoke.emit(h.x, h.y, h.z, 0, 0.3, 0, 0x8a9a6a, 0.3, 0.8, 0.6, 0.2, 1.5);
+      }
+      let gone = h.t > 2.8 || h.y < this.gy(h.x, h.z) || !!this.W.solidAt(h.x, h.y, h.z);
+      // Mid-air Spell Clashing: opposing projectiles collide and detonate (or heavier charged casts overpower weaker bolts).
+      if (!gone) {
+        for (let j = this.projectiles.length - 1; j >= 0; j--) {
+          const p = this.projectiles[j];
+          if (p.delay > 0 || p.lob) continue;
+          const dist = Math.hypot(p.x - h.x, p.y - h.y, p.z - h.z);
+          if (dist < p.radius + (h.radius || 0.35) + 0.55) {
+            const pPow = (p.o.dmg || 12) + (p.o.explode?.dmg || 0);
+            const at = { x: (p.x + h.x) * 0.5, y: (p.y + h.y) * 0.5, z: (p.z + h.z) * 0.5 };
+            this.pfx.burst(at, [0xffffff, p.color, h.color || 0xffd080], 26, 7, { y: at.y, abs: true, size: 0.75, life: 0.45 });
+            this.fx.shockwave(at, 0xffe8a0, 3.2, 0.35, Math.max(0.2, at.y - this.gy(at.x, at.z)));
+            this.g.ui.reaction(at, 'CLASH!', '#ffe89e');
+            this.g.shake(0.18);
+            gone = true;
+            if (pPow < h.dmg * 1.55) {
+              this.scene.remove(p.mesh);
+              this.projectiles.splice(j, 1);
+            }
+            break;
+          }
+        }
+      }
+      // Player hit / Perfect Parry Reflection / Qi Guard check.
+      const hitR = pl.radius + (h.radius || 0.32) + (pl.guarding ? 0.5 : 0.04);
+      if (!gone && Math.hypot(pl.pos.x - h.x, pl.pos.z - h.z) < hitR && h.y > pl.pos.y - 0.25 && h.y < pl.pos.y + 2.15) {
+        if (pl.parryWindow > 0) {
+          this.g.onPerfectParry(h);
+          // Deflect the rival's projectile straight back at them supercharged!
+          const r = this.g.duel?.rival;
+          const backDir = r && r.alive
+            ? new V3(r.pos.x - h.x, r.pos.y + 1.15 - h.y, r.pos.z - h.z).normalize()
+            : h.d.clone().negate();
+          this.projectile({
+            from: { x: h.x, z: h.z }, y: h.y, dir: backDir,
+            style: h.style || 'fireball', color: 0xffe89e,
+            speed: spd * 1.48, dmg: Math.max(18, h.dmg * 1.5), size: 1.25, range: 38,
+            els: h.els || this.g.roots.slice(0, 1),
+            explode: h.explode ? { radius: 2.6, dmg: 16 } : { radius: 1.6, dmg: 10 },
+          });
+        } else {
+          this.g.hurtPlayer(h.dmg, { x: h.x, z: h.z, color: h.color, el: h.els?.[0], projectile: true });
+          if (h.explode) this.fx.fireballBlast({ x: h.x, y: h.y, z: h.z }, 1.6, 0.9, { lobes: 1 });
+        }
+        gone = true;
+      }
       if (gone) { this.scene.remove(h.mesh); this.hostile.splice(i, 1); }
     }
   }
@@ -324,72 +392,82 @@ export class Combat {
     const r = o.radius, s = o.style, els = o.els || [], pot = this.g.passive.potency, dmg = (o.dmg || 0) * pot;
     // The land and the buildings take the blast too.
     const gyv = this.gy(at.x, at.z);
-    // Ultimate-sized blasts reach further and dig deeper.
-    const huge = dmg >= 60 && r >= 4.5;
-    this.W.blast(new V3(at.x, gyv + 0.7, at.z), r * (huge ? 1.45 : 1.05), 2 + dmg * (huge ? 0.12 : 0.08) + (o.kb || 0) * 0.6, { metal: els.includes('metal') });
-    this.W.affect(at.x, at.z, r * 0.9, o.colors && !els.length ? [] : els);
-    if (dmg >= 40 && r >= 3.5 && s !== 'quiet' && !o.noCrater) this.W.crater(at.x, at.z, r * (huge ? 0.7 : 0.55), Math.min(huge ? 4 : 2.4, 0.35 + dmg / (huge ? 70 : 110)) * (els.includes('earth') || s === 'eruption' ? 1.5 : 1));
+    // Ultimate-sized and big blasts reach further, dig deeper, and raise towering plumes.
+    const huge = dmg >= 45 && r >= 3.0;
+    const rVis = r * 1.38;
+    this.W.blast(new V3(at.x, gyv + 0.7, at.z), r * (huge ? 1.55 : 1.15), 2.5 + dmg * (huge ? 0.14 : 0.09) + (o.kb || 0) * 0.65, { metal: els.includes('metal') });
+    this.W.affect(at.x, at.z, r * 1.05, o.colors && !els.length ? [] : els);
+    if (dmg >= 32 && r >= 2.8 && s !== 'quiet' && !o.noCrater) this.W.crater(at.x, at.z, r * (huge ? 0.78 : 0.6), Math.min(huge ? 4.4 : 2.6, 0.4 + dmg / (huge ? 62 : 95)) * (els.includes('earth') || s === 'eruption' ? 1.5 : 1));
     if (s === 'quiet') return;
     const sfx = this.g.schoolfx;
     // Thunder from the sky: a real bolt, its light thrown on the valley, scorched ground.
-    if (s === 'thunder') { sfx?.fx_lightning({ to: at, big: r >= 3.5 || o.big }); if (Math.random() < 0.35) this.W.affect(at.x, at.z, Math.min(2, r * 0.5), ['fire']); // a strike sometimes sets the grass alight
-      this.fx.shockwave(at, 0xc8b8ff, r, 0.3); P.dust(at, r * 0.7, { color: 0x6a6258, life: 1 }); return; }
+    if (s === 'thunder') { sfx?.fx_lightning({ to: at, big: r >= 3.0 || o.big }); if (Math.random() < 0.45) this.W.affect(at.x, at.z, Math.min(2.5, r * 0.6), ['fire']);
+      this.fx.shockwave(at, 0xc8b8ff, rVis, 0.4); P.dust(at, rVis * 0.85, { color: 0x6a6258, life: 1.2 }); return; }
     // Ice: crystals burst up out of the ground and shatter, frost left behind.
-    if (s === 'shatter') { sfx?.crystals(at, { n: 4 + Math.round(r * 2), size: 0.8 + r * 0.5, spread: r * 0.45, life: 0.7, grow: 0.08 }); sfx?.scar(at, r * 1.1, 'frost', 9); sfx?.light(at, 0xa8d8ff, 20 + r * 10, r * 6, 0.3, 3);
-      P.dust(at, r * 0.8, { color: 0xe6eef4, life: 1.2 }); return; }
+    if (s === 'shatter') { sfx?.crystals(at, { n: 6 + Math.round(r * 2.5), size: 1.1 + r * 0.65, spread: r * 0.55, life: 0.9, grow: 0.08 }); sfx?.scar(at, rVis * 1.1, 'frost', 11); sfx?.light(at, 0xa8d8ff, 35 + r * 18, r * 8, 0.45, 3);
+      P.dust(at, rVis * 0.9, { color: 0xe6eef4, life: 1.4 }); return; }
     // Wind: a burst of air, dust and grass flung out in a ring.
-    if (s === 'gust') { P.dust(at, r, { color: 0x9a8c74, life: 0.9 }); for (let i = 0; i < 8; i++) { const a = i / 8 * 6.28; sfx?.smoke({ x: at.x, y: gyv + 0.3, z: at.z }, { x: Math.cos(a) * r * 3, y: 0.6, z: Math.sin(a) * r * 3 }, 0xa89a80, 1, 0.8, 1.6, 0.1, 2); }
-      this.matter(at, gyv, r, ['wind'], col); return; }
+    if (s === 'gust') { P.dust(at, rVis, { color: 0x9a8c74, life: 1.1 }); for (let i = 0; i < 12; i++) { const a = i / 12 * 6.28; sfx?.smoke({ x: at.x, y: gyv + 0.3, z: at.z }, { x: Math.cos(a) * rVis * 3.2, y: 0.8, z: Math.sin(a) * rVis * 3.2 }, 0xa89a80, 1.3, 1.0, 2.0, 0.1, 2); }
+      this.matter(at, gyv, rVis, ['wind'], col); return; }
     // Fire and frost light the ground round them and leave their mark on it.
     if (sfx && r >= 1) {
-      if (s === 'fire' || s === 'lava' || s === 'eruption') { sfx.light(at, 0xff8a3a, Math.min(220, 30 + r * 20 + dmg * 0.8), r * 7, 0.45, 3); sfx.scar(at, r * 0.85, 'scorch', 12); }
-      else if (s === 'frost') { sfx.light(at, 0xa8d8ff, 20 + r * 12, r * 6, 0.4, 3); sfx.scar(at, r * 1.05, 'frost', 12); }
-      else if (s === 'mud' || s === 'steam' || (els.includes('water') && !els.includes('fire'))) sfx.scar(at, r * 0.75, 'wet', 9);
-      else if (s === 'ray') sfx.light(at, col, 40 + r * 15, r * 8, 0.3, 4);
+      if (s === 'fire' || s === 'lava' || s === 'eruption') { sfx.light(at, 0xff8a3a, Math.min(340, 55 + r * 34 + dmg * 1.1), r * 9.5, 0.65, 3.5); sfx.scar(at, rVis * 0.9, 'scorch', 15); }
+      else if (s === 'frost') { sfx.light(at, 0xa8d8ff, 35 + r * 18, r * 8, 0.5, 3); sfx.scar(at, rVis * 1.05, 'frost', 14); }
+      else if (s === 'mud' || s === 'steam' || (els.includes('water') && !els.includes('fire'))) sfx.scar(at, rVis * 0.85, 'wet', 11);
+      else if (s === 'ray') sfx.light(at, col, 65 + r * 24, r * 10, 0.4, 4);
     }
     if (s === 'ray') { // a shaft of light straight down from the sky
-      this.fx.pillar(at, col, 40, Math.max(0.14, r * 0.16), 0.3, 1.2); this.fx.groundFlash(at, col, r * 1.2, 0.3); this.fx.shockwave(at, col, r * 1.1, 0.3);
+      this.fx.pillar(at, col, 48, Math.max(0.24, r * 0.24), 0.45, 1.5); this.fx.groundFlash(at, col, rVis * 1.25, 0.4); this.fx.shockwave(at, col, rVis * 1.15, 0.4);
       // Where it strikes the ground glows white-hot and spits molten specks; it leaves the ground burnt.
-      if (P.streaks) for (let i = 0; i < 10 + r * 6; i++) { const a = Math.random() * 6.28, v = rnd(2, 4 + r * 2); P.streaks.emit(at.x, gyv + 0.2, at.z, Math.cos(a) * v, rnd(3, 7), Math.sin(a) * v, Math.random() < 0.5 ? 0xfff0d0 : 0xffc070, 0.09, rnd(0.4, 0.8), -14, 0.4); }
-      if (r >= 1) sfx?.scar(at, r * 0.6, 'scorch', 8);
+      if (P.streaks) for (let i = 0; i < 16 + r * 9; i++) { const a = Math.random() * 6.28, v = rnd(2.5, 5 + r * 2.6); P.streaks.emit(at.x, gyv + 0.2, at.z, Math.cos(a) * v, rnd(3.5, 9), Math.sin(a) * v, Math.random() < 0.5 ? 0xfff0d0 : 0xffc070, 0.11, rnd(0.5, 0.95), -14, 0.4); }
+      if (r >= 1) sfx?.scar(at, rVis * 0.7, 'scorch', 10);
       return;
     }
     if (s === 'chaos') {
       const cols = (o.colors || []).map(e => ELEMENTS[e].color);
-      // Every phase at once: one blast front, and the stuff of each phase flung out of it together.
-      this.fx.shockwave(at, 0xffffff, r * 1.1, 0.55);
-      this.matter(at, gyv, r, o.colors?.length ? o.colors : els, col);
-      P.burst(at, cols.length ? cols : [0xffffff], 24, r * 1.6, { up: 0.8, size: 0.6, life: 0.6 });
-      this.fx.pillar(at, 0xffffff, 14, Math.min(1.6, r * 0.15), 0.6, 1.6); this.fx.groundFlash(at, 0xffffff, r, 0.5);
-      if (r >= 1.6) P.dust(at, r * 0.8, { life: 1.3 });
+      this.fx.shockwave(at, 0xffffff, rVis * 1.15, 0.7);
+      this.fx.fireballBlast(at, Math.max(1.8, rVis * 0.85), 1.85, { mode: 1, lobes: r >= 2.5 ? 3 : 2, rise: 0.72 });
+      this.fx.machRing(at, rVis * 1.45, 0.58, { color: 0xe8dcff, opacity: 0.6 });
+      this.matter(at, gyv, rVis, o.colors?.length ? o.colors : els, col);
+      P.burst(at, cols.length ? cols : [0xffffff], 28, rVis * 1.8, { up: 1.0, size: 0.85, life: 0.75 });
+      this.fx.pillar(at, 0xffffff, 20, Math.min(2.4, rVis * 0.18), 0.8, 1.9); this.fx.groundFlash(at, 0xffffff, rVis, 0.65);
+      if (r >= 1.4) P.dust(at, rVis * 0.95, { life: 1.6 });
       return;
     }
-    // A soft ring of disturbed air and a brief glow, not a neon hoop: the dust and the light carry the blast.
-    this.fx.shockwave(at, new THREE.Color(col).lerp(new THREE.Color(0xffffff), 0.5).getHex(), r, 0.35, 0.08, 0.35);
-    this.fx.groundFlash(at, col, r * 0.9, 0.25);
-    // A ring of dust (or mist, over water and ice) rolls out along the ground, and fire leaves smoke climbing.
+    // A forceful pressure wave, refractive air shock and ground flash; dust and debris carry the physical blast.
+    this.fx.shockwave(at, new THREE.Color(col).lerp(new THREE.Color(0xffffff), 0.45).getHex(), rVis, 0.48, 0.08, 0.48);
+    this.fx.groundFlash(at, col, rVis * 1.0, 0.35);
     const wet = els.includes('water') || s === 'frost' || s === 'steam';
-    if (r >= 1.2) P.dust(at, r * 0.85, { color: wet ? 0xe2e9ee : 0x8f826c, life: 1.1 + r * 0.12 });
-    if (s === 'fire' || s === 'lava' || s === 'eruption') for (let i = 0; i < 4 + r * 2; i++) {
-      const a = Math.random() * 6.28, d = Math.random() * r * 0.5;
-      this.g.smoke.emit(at.x + Math.cos(a) * d, gyv + 0.5 + Math.random(), at.z + Math.sin(a) * d, Math.cos(a), 2 + Math.random() * 2.5, Math.sin(a), Math.random() < 0.5 ? 0x3a3432 : 0x55493f, 1 + r * 0.3, 2 + Math.random() * 1.5, 1 + r * 0.3, 0.9, 1.2, 1);
+    if (r >= 1.0) P.dust(at, rVis * 0.95, { color: wet ? 0xe2e9ee : 0x8f826c, life: 1.35 + r * 0.15 });
+    const isPyro = s === 'fire' || s === 'lava' || s === 'eruption';
+    if (isPyro) {
+      const darkPyro = col === 0xa040e0 || col === 0x7a2aa0;
+      // Volumetric 3D pyro fireball: dark billowing carbon soot cracking open with blinding blackbody plasma inside.
+      this.fx.fireballBlast(at, Math.max(1.35, rVis * 0.82), 1.45 + Math.min(1.8, r * 0.24), {
+        mode: darkPyro ? 1 : 0, lobes: r >= 2.8 ? 3 : r >= 1.5 ? 2 : 1, rise: huge ? 0.85 : 0.62,
+      });
+      if (r >= 2.2) this.fx.machRing(at, rVis * 1.42, 0.5, { color: darkPyro ? 0xe8d0ff : 0xf4eee8, opacity: 0.54 });
+      for (let i = 0; i < 8 + r * 3.5; i++) {
+        const a = Math.random() * 6.28, d = Math.random() * rVis * 0.55;
+        this.g.smoke.emit(at.x + Math.cos(a) * d, gyv + 0.6 + Math.random() * 1.2, at.z + Math.sin(a) * d, Math.cos(a) * 1.5, 2.8 + Math.random() * 3.6, Math.sin(a) * 1.5, Math.random() < 0.5 ? 0x26211f : 0x423831, 1.5 + r * 0.44, 2.5 + Math.random() * 1.9, 1.55 + r * 0.42, 1.05, 1.1, 1.25);
+      }
+      // Crisp licking flame tongues bursting outward around the volumetric fireball core (kept controlled so contrast pops).
+      if (r >= 1.1) for (let i = 0; i < 10 + r * 4; i++) {
+        const a = Math.random() * 6.28, e = Math.random() * 1.25, sp = rVis * (0.75 + Math.random() * 1.05);
+        P.emit(at.x + Math.cos(a) * 0.4, gyv + 0.5 + Math.random() * 0.8, at.z + Math.sin(a) * 0.4, Math.cos(a) * Math.cos(e) * sp, Math.sin(e) * sp + 3.2, Math.sin(a) * Math.cos(e) * sp,
+          Math.random() < 0.42 ? 0xffc050 : Math.random() < 0.68 ? 0xff6a2b : 0xff3c10, 1.15 + r * 0.28, 0.55 + Math.random() * 0.35, 1.8, 2.4, 2.0 + r * 0.35, KIND.flame);
+      }
     }
-    // A real fireball: a rolling ball of flame that swells, lifts and burns out into its own smoke.
-    if ((s === 'fire' || s === 'eruption') && r >= 1.8) for (let i = 0; i < 10 + r * 5; i++) {
-      const a = Math.random() * 6.28, e = Math.random() * 1.2, sp = r * (0.6 + Math.random() * 0.9);
-      P.emit(at.x + Math.cos(a) * 0.3, gyv + 0.6 + Math.random() * 0.6, at.z + Math.sin(a) * 0.3, Math.cos(a) * Math.cos(e) * sp, Math.sin(e) * sp + 2.5, Math.sin(a) * Math.cos(e) * sp,
-        Math.random() < 0.4 ? 0xffb040 : Math.random() < 0.6 ? 0xff6a2b : 0xff3c10, 0.9 + r * 0.22, 0.55 + Math.random() * 0.35, 1.5, 2.6, 1.6 + r * 0.3, KIND.flame);
+    // Earth thrown up by heavy blasts: tumbling stones and streaking hot sparks/grit.
+    if (sfx && r >= 1.3 && !wet && (dmg >= 18 || els.includes('earth') || s === 'eruption' || s === 'fire')) {
+      sfx.acc_debris(new THREE.Vector3(at.x, gyv, at.z), null, col, Math.min(1.8, 0.65 + r * 0.18));
+      for (let i = 0; i < 18 + r * 7; i++) { const a = Math.random() * 6.28, sp = 4.5 + Math.random() * rVis * 2.6;
+        P.emit(at.x, gyv + 0.25, at.z, Math.cos(a) * sp, 5.5 + Math.random() * 8.5, Math.sin(a) * sp, Math.random() < 0.5 ? 0xffc070 : 0xfff0d0, 0.14, 1.05, -18, 0.3, 0, KIND.spark); }
     }
-    // Earth thrown up by a heavy blast: real stones that arc, fall and skip, and grit that streaks out.
-    if (sfx && r >= 1.6 && !wet && (dmg >= 25 || els.includes('earth') || s === 'eruption')) {
-      sfx.acc_debris(new THREE.Vector3(at.x, gyv, at.z), null, col, Math.min(1.3, 0.45 + r * 0.14));
-      for (let i = 0; i < 10 + r * 4; i++) { const a = Math.random() * 6.28, sp = 3 + Math.random() * r * 2;
-        P.emit(at.x, gyv + 0.2, at.z, Math.cos(a) * sp, 4 + Math.random() * 6, Math.sin(a) * sp, Math.random() < 0.5 ? 0xd8b080 : 0xfff0d0, 0.12, 0.9, -18, 0.3, 0, KIND.spark); }
-    }
-    // Embers drift up out of a fire and come down slowly; the biggest blasts raise a column of smoke with a rolling cap.
-    if ((s === 'fire' || s === 'lava' || s === 'eruption') && r >= 1.4) this.embers(at, gyv, r);
-    if (huge && !wet) this.mushroom(at, gyv, r, s === 'fire' || s === 'lava' || s === 'eruption');
-    if (s === 'fire' || s === 'lava') P.burst(at, [0xffd070, 0xff6a2b, 0xff3010], 18 + r * 10, r * 2.6, { up: 0.9, size: 1, life: 0.5 });
+    // Embers drift up out of a fire and come down slowly; bigger blasts raise a towering smoke stem & cap.
+    if (isPyro && r >= 1.1) this.embers(at, gyv, rVis);
+    if (huge && !wet) this.mushroom(at, gyv, rVis, isPyro);
+    if (s === 'fire' || s === 'lava') P.burst(at, [0xffe080, 0xff6a2b, 0xff3010], 14 + r * 6, rVis * 2.6, { up: 1.05, size: 1.05, life: 0.52 });
     else if (s === 'eruption') {
       P.burst(at, [o.color ?? 0xff6a2b, 0xffc040, 0x553322], 50, r * 2.5, { up: 2, size: 1.1, life: 0.9, grav: -16 });
       for (let i = 0; i < 6; i++) this.fx.spike({ x: at.x + Math.cos(i) * r * 0.5, z: at.z + Math.sin(i) * r * 0.5 }, 0x4a3020, 1.8, 0.5, 1.1);
@@ -471,6 +549,7 @@ export class Combat {
   mushroom(at, gy, r, hot) {
     const S = this.g.smoke; if (!S) return;
     const top = gy + Math.min(26, 8 + r * 2.2), x = at.x, z = at.z;
+    if (hot) this.fx.vortexRing(at, Math.max(2.6, r * 0.72), Math.min(20, 6.5 + r * 1.6), 3.1, { mode: 0 });
     this.fx.add(new THREE.Group(), 2.6, (k, o, dt) => {
       const t = k * 2.6, n = Math.ceil(dt * 40);
       for (let i = 0; i < n; i++) {

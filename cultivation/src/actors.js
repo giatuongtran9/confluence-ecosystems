@@ -105,6 +105,7 @@ export function createPlayer(scene) {
     pos: new THREE.Vector3(0, 0, 0), aim: { x: 0, z: -1 }, radius: 0.5, vel: new THREE.Vector3(), onGround: true, jumps: 0, dashCd: 0, moveDash: null,
     hp: 120, maxHp: 120, qi: 100, maxQi: 100, qiRegen: 9, speed: 9,
     shield: 0, shieldT: 0, shieldEnd: null, invuln: 0, hurtT: 0, dash: null, dead: false,
+    guarding: false, parryWindow: 0, guardBreakT: 0, stunT: 0,
   };
 }
 
@@ -153,8 +154,17 @@ export function updatePlayerVisuals(player, t, dt = 0.016) {
   rig.head.rotation.x = -walk * 0.06;
   aura.rotation.y = t * (0.6 + 3 * (player.chW || 0) * ((player.chLast?.k) || 0)); aura.scale.setScalar(1.25 + 0.4 * (player.chW || 0) * ((player.chLast?.k) || 0));
   motes.forEach((m, i) => { const a = t * 1.8 + i / motes.length * Math.PI * 2; m.position.set(Math.cos(a) * 0.95, 1.2 + Math.sin(t * 3 + i) * 0.15, Math.sin(a) * 0.95); });
-  player.shieldMesh.visible = player.shield > 0;
-  if (player.shield > 0) { player.shieldMesh.rotation.y = t; player.shieldMesh.material.uniforms.uOpacity.value = 0.85 + Math.sin(t * 3) * 0.12; }
+  const wardOn = player.shield > 0 || player.guarding;
+  player.shieldMesh.visible = wardOn;
+  if (wardOn) {
+    player.shieldMesh.rotation.y = t * (player.parryWindow > 0 ? 5.5 : 1.2);
+    const parrying = player.parryWindow > 0;
+    player.shieldMesh.scale.setScalar(parrying ? 1.48 : 1.3);
+    player.shieldMesh.material.uniforms.uOpacity.value = parrying ? 1.0 : (player.guarding ? 0.92 : 0.85) + Math.sin(t * 4) * 0.1;
+    if (player.guarding) {
+      player.shieldMesh.material.uniforms.uColor.value.setRGB(parrying ? 2.6 : 1.1, parrying ? 2.2 : 1.55, parrying ? 1.1 : 2.1);
+    }
+  }
   body.visible = !player.firstPerson && !(player.invuln > 0 && player.dash == null && !player.moveDash && Math.floor(t * 20) % 2 === 0);
 }
 
