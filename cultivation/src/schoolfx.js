@@ -13,7 +13,7 @@
 //                   a point that pulls, a point that pushes, and the two forced together; slashes in the air.
 // Spells reach these through combat's api.vfx(kind, options); the cast signature comes from main.js.
 import * as THREE from 'three';
-import { hdr, groundDecal, softTexture, spiralTexture, flameMaterial, flameMesh, pyroMaterial, KIND, tagTexture } from './vfx.js';
+import { hdr, groundDecal, softTexture, spiralTexture, flameMaterial, flameMesh, pyroMaterial, KIND, tagTexture, soften } from './vfx.js';
 import { ELEMENTS } from './elements.js';
 import { sigil } from './circles.js';
 
@@ -27,6 +27,10 @@ const rnd = (a, b) => a + Math.random() * (b - a);
 
 // --- materials (one per effect: their opacity is animated, and each is disposed with its effect) ------------------
 const glow = (hex, k = 2, op = 1, side = DS) => new THREE.MeshBasicMaterial({ color: hdr(hex, k), transparent: true, opacity: op, depthWrite: false, blending: ADD, side });
+// The same glow on a round shape (ball, rod, cone, ring), soft at its edge. A bright, solid ball of light is also a
+// lamp: when an effect carrying one is shown, it lights the ground and bodies round it.
+const sglow = (hex, k = 2, op = 1) => { const m = soften(glow(hex, k, op), 1.4); if (k >= 2.5 && op >= 0.9) m.userData.lamp = hex; return m; };
+const inScene = o => { while (o.parent) o = o.parent; return !!o.isScene; };
 const shade = (hex, op = 0.85) => new THREE.MeshBasicMaterial({ color: hex, transparent: true, opacity: op, depthWrite: false, side: DS });
 const decalMat = (tex, hex, k = 1.4, op = 0) => new THREE.MeshBasicMaterial({ map: tex, color: hdr(hex, k), transparent: true, opacity: op, depthWrite: false, blending: ADD, side: DS });
 
@@ -250,23 +254,28 @@ export class SchoolFX {
     // (always present, so lending one never recompiles a shader).
     this.lights = []; for (let i = 0; i < 4; i++) { const L = new THREE.PointLight(0xffffff, 0, 30, 1.5); this.scene.add(L); this.lights.push(L); }
     // And three that ride with burning or crackling shots, lighting the ground under them as they fly.
-    this.riders = []; for (let i = 0; i < 3; i++) { const L = new THREE.PointLight(0xffffff, 0, 10, 1.6); L.userData.obj = null; this.scene.add(L); this.riders.push(L); }
+    this.riders = []; for (let i = 0; i < 4; i++) { const L = new THREE.PointLight(0xffffff, 0, 10, 1.6); L.userData.obj = null; this.scene.add(L); this.riders.push(L); }
   }
   // Lend a riding light to a moving object, if one is free; it follows the object until it leaves the scene.
   follow(obj, col, power = 14, range = 9) {
-    const L = this.riders.find(l => !l.userData.obj || !l.userData.obj.parent); if (!L) return;
+    const L = this.riders.find(l => !l.userData.obj || !inScene(l.userData.obj)); if (!L) return;
     L.userData.obj = obj; L.userData.power = power; L.color.set(col); L.distance = range;
   }
   update() {
     for (const L of this.riders) { const o = L.userData.obj;
-      if (o && o.parent) { L.position.copy(o.position); L.intensity = L.userData.power * (0.85 + Math.random() * 0.3); }
+      // A rider follows its object wherever it is in the scene, dimming as the object fades or hides.
+      if (o && inScene(o)) { o.getWorldPosition(L.position); L.intensity = o.visible ? L.userData.power * (0.85 + Math.random() * 0.3) * (o.material?.opacity ?? 1) : 0; }
       else if (L.intensity) { L.intensity = 0; L.userData.obj = null; } }
   }
   gy(x, z) { return this.g.world.floorAt(x, z); }
   get me() { return this.g.player.pos; }
   get face() { const a = this.g.aim3, l = Math.hypot(a.x, a.z) || 1; return new V3(a.x / l, 0, a.z / l); }
   at(p, y = 0) { return new V3(p.x, (p.y !== undefined && p.abs ? p.y : this.gy(p.x, p.z)) + y, p.z); }
-  add(obj, life, update, end) { return this.fx.add(obj, life, update, { dispose: true, end }); }
+  add(obj, life, update, end) {
+    // A ball of light lights what is round it while it lasts.
+    if (life > 0.15) { let lamp = 0; obj.traverse(o => { if (!lamp && o.material?.userData?.lamp) lamp = o; }); if (lamp) this.follow(lamp, lamp.material.userData.lamp, 16, 9); }
+    return this.fx.add(obj, life, update, { dispose: true, end });
+  }
   // A disc that lies on the ground; its geometry goes with it.
   decal(mat, r, p) { const d = groundDecal(mat, r, (x, z) => this.gy(x, z), p.x, p.z); return d; }
   addDecal(mat, r, p, life, update) { const d = this.decal(mat, r, p); return this.add(d, life, update, o => o.geometry.dispose()); }
@@ -355,7 +364,7 @@ export class SchoolFX {
     const grp = new THREE.Group(), cover = new THREE.MeshStandardMaterial({ color: 0x3a2418, roughness: 0.6, metalness: 0.2, emissive: col, emissiveIntensity: 0.25 }), page = glow(0xfff4dc, 1.1, 0.95);
     for (const s of [-1, 1]) { const c = new THREE.Mesh(BOX, cover); c.scale.set(0.34, 0.03, 0.46); c.position.x = s * 0.17; c.rotation.z = s * 0.25; grp.add(c); }
     const pages = []; for (let i = 0; i < 5; i++) { const p = new THREE.Mesh(PH, page); p.scale.set(0.16, 1, 0.21); p.position.set(0.16, 0.03, 0); const pivot = new THREE.Group(); pivot.add(p); grp.add(pivot); pages.push(pivot); }
-    const beam = new THREE.Mesh(CONE, glow(col, 1.2, 0.35)); beam.scale.set(0.3, 0.9, 0.3); beam.position.y = 0.5; beam.rotation.x = Math.PI; grp.add(beam);
+    const beam = new THREE.Mesh(CONE, sglow(col, 1.2, 0.35)); beam.scale.set(0.3, 0.9, 0.3); beam.position.y = 0.5; beam.rotation.x = Math.PI; grp.add(beam);
     this.add(grp, life, (k, o, dt) => {
       const f = this.face, side = new V3(f.z, 0, -f.x), p = this.me;
       o.position.set(p.x - side.x * 0.75 + f.x * 0.25, p.y + 1.95 + Math.sin(k * 9) * 0.04, p.z - side.z * 0.75 + f.z * 0.25);
@@ -572,7 +581,7 @@ export class SchoolFX {
   acc_magmaCracks(p, d, c, s) { this.addDecal(decalMat(crackTex(), 0xff5a10, 2.2), 2.2 * s, p, 3.5, (k, o) => { o.material.opacity = (k < 0.1 ? k / 0.1 : 1 - (k - 0.1) / 0.9) * 0.95; }); this.light(p, 0xff6a1a, 40, 8, 2, 0.8); }
   acc_ashFall(p, d, c, s) { this.spray(p, Math.round(40 * s), () => [new V3(rnd(-2.5, 2.5) * s, rnd(3, 5), rnd(-2.5, 2.5) * s), new V3(rnd(-0.4, 0.4), -rnd(0.2, 0.6), rnd(-0.4, 0.4))], [0x9a9490, 0x6a6460, 0xff8a4a], 0.07, 3.2, KIND.spark, -0.6, 1.5); this.scar(p, 1.6 * s, 'scorch', 8); }
   acc_smokeRing(p, d, c, s) { for (let i = 0; i < 24; i++) { const a = i / 24 * Math.PI * 2; this.smoke(p.clone().add(new V3(Math.cos(a) * 0.5, 0.6, Math.sin(a) * 0.5)), new V3(Math.cos(a) * 2.2 * s, 3, Math.sin(a) * 2.2 * s), 0x4a4440, 0.7 * s, 1.8, 1.6, 0.4, 1.4); } }
-  acc_lanterns(p, d, c, s) { const list = []; for (let i = 0; i < 4; i++) { const m = new THREE.Mesh(CYL, glow(0xffa040, 1.5, 0.85)); m.scale.set(0.18, 0.3, 0.18); m.position.copy(p).add(new V3(rnd(-1.2, 1.2), 0.8, rnd(-1.2, 1.2))); m.userData.v = rnd(0.6, 1.1); list.push(m); }
+  acc_lanterns(p, d, c, s) { const list = []; for (let i = 0; i < 4; i++) { const m = new THREE.Mesh(CYL, sglow(0xffa040, 1.5, 0.85)); m.scale.set(0.18, 0.3, 0.18); m.position.copy(p).add(new V3(rnd(-1.2, 1.2), 0.8, rnd(-1.2, 1.2))); m.userData.v = rnd(0.6, 1.1); list.push(m); }
     this.movers(list, 3, (m, t, dt) => { m.position.y += m.userData.v * dt; m.rotation.y += dt; m.material.opacity = 0.85 * (t > 2.4 ? (3 - t) / 0.6 : 1); }); this.light(p, 0xffa040, 18, 6, 2.5, 1.6); }
   // --- Metal ---
   acc_sparkShower(p, d, c, s) { this.spray(p, Math.round(50 * s), () => [new V3(0, 1, 0), new V3(rnd(-3, 3), rnd(4, 8), rnd(-3, 3))], [0xffe0a0, 0xffffff, 0xffb050], 0.07, 1, KIND.spark, -16, 0.3); this.light(p, 0xffd890, 30, 6, 0.4, 1.2); }
@@ -582,9 +591,9 @@ export class SchoolFX {
     this.movers(list, 1.2, (m, t, dt) => { m.userData.v.y -= 16 * dt; m.position.addScaledVector(m.userData.v, dt); m.rotation.x += m.userData.w.x * dt; m.rotation.y += m.userData.w.y * dt; if (t > 0.9) m.scale.multiplyScalar(0.85); }, false); }
   acc_bell(p, d, c, s) { const m = new THREE.Mesh(BELL, glow(0xffd877, 1.6, 0.5)); m.position.copy(p).add(new V3(0, 2.6 * s, 0)); m.scale.setScalar(1.2 * s);
     this.add(m, 1.2, (k, o) => { o.scale.setScalar(1.2 * s * (1 + Math.sin(k * 30) * 0.04 * (1 - k))); o.material.opacity = 0.5 * (1 - k); });
-    for (let i = 0; i < 3; i++) this.add(new THREE.Mesh(TORUS, glow(0xffe8a0, 2, 0.8)), 0.6 + i * 0.2, (k, o) => { o.position.copy(p).add(new V3(0, 2.6 * s, 0)); o.rotation.x = Math.PI / 2; o.scale.setScalar((1.1 + k * (3 + i)) * s); o.material.opacity = 0.8 * (1 - k); }); }
+    for (let i = 0; i < 3; i++) this.add(new THREE.Mesh(TORUS, sglow(0xffe8a0, 2, 0.8)), 0.6 + i * 0.2, (k, o) => { o.position.copy(p).add(new V3(0, 2.6 * s, 0)); o.rotation.x = Math.PI / 2; o.scale.setScalar((1.1 + k * (3 + i)) * s); o.material.opacity = 0.8 * (1 - k); }); }
   acc_goldDust(p, d, c, s) { this.spray(p, Math.round(50 * s), () => [new V3(rnd(-1.8, 1.8) * s, rnd(2, 3.5), rnd(-1.8, 1.8) * s), new V3(rnd(-0.3, 0.3), -rnd(0.5, 1), rnd(-0.3, 0.3))], [0xffe08a, 0xfff4c8], 0.05, 2.2, KIND.spark, -0.4, 0.8); }
-  acc_orbitRings(p, d, c, s) { const list = [0, 1, 2].map(i => { const m = new THREE.Mesh(TORUS, glow(i ? c : 0xffffff, 2, 0.8)); m.userData.ax = new V3(rnd(-1, 1), 1, rnd(-1, 1)).normalize(); m.userData.sp = (i + 1) * 3; return m; });
+  acc_orbitRings(p, d, c, s) { const list = [0, 1, 2].map(i => { const m = new THREE.Mesh(TORUS, sglow(i ? c : 0xffffff, 2, 0.8)); m.userData.ax = new V3(rnd(-1, 1), 1, rnd(-1, 1)).normalize(); m.userData.sp = (i + 1) * 3; return m; });
     this.movers(list, 1.4, (m, t, dt, k) => { m.position.copy(this.me).add(new V3(0, 1.2, 0)); m.rotateOnAxis(m.userData.ax, dt * m.userData.sp); m.scale.setScalar(1.1 * s * ease(t / 0.2)); m.material.opacity = 0.8 * (1 - k); }); }
   // --- Earth ---
   acc_debris(p, d, c, s) { const list = []; for (let i = 0; i < 12; i++) { const m = new THREE.Mesh(DODEC, mats().stone), k = rnd(0.1, 0.32) * s; m.scale.set(k * rnd(0.7, 1.3), k * rnd(0.5, 1), k * rnd(0.7, 1.3)); m.position.copy(p).add(new V3(rnd(-0.4, 0.4), 0.3, rnd(-0.4, 0.4)));
@@ -608,7 +617,7 @@ export class SchoolFX {
   // --- Wind ---
   acc_feathers(p, d, c, s) { const list = []; for (let i = 0; i < 7; i++) { const m = new THREE.Mesh(PV, shade(0xf8f8f4, 0.9)); m.scale.set(0.05, 0.2, 1); m.position.copy(p).add(new V3(rnd(-1.5, 1.5) * s, rnd(2, 3.5), rnd(-1.5, 1.5) * s)); m.userData.ph = Math.random() * 6; list.push(m); }
     this.movers(list, 3, (m, t, dt) => { m.position.y -= dt * 0.6; m.position.x += Math.sin(t * 2.4 + m.userData.ph) * dt * 1.2; m.rotation.z = Math.sin(t * 2.4 + m.userData.ph) * 0.9; m.rotation.y += dt; }); }
-  acc_shockCone(p, d, c, s) { const at = this.me.clone().add(new V3(0, 1.4, 0)); for (let i = 0; i < 3; i++) { const m = new THREE.Mesh(TORUS, glow(0xf4fbff, 1.6, 0.5)), q = at.clone().addScaledVector(d, 1.2 + i * 1.4); m.position.copy(q); m.lookAt(q.clone().add(d)); const t0 = i * 0.05;
+  acc_shockCone(p, d, c, s) { const at = this.me.clone().add(new V3(0, 1.4, 0)); for (let i = 0; i < 3; i++) { const m = new THREE.Mesh(TORUS, sglow(0xf4fbff, 1.6, 0.5)), q = at.clone().addScaledVector(d, 1.2 + i * 1.4); m.position.copy(q); m.lookAt(q.clone().add(d)); const t0 = i * 0.05;
     this.add(m, t0 + 0.4, (k, o) => { const t = k * (t0 + 0.4) - t0; o.visible = t > 0; if (t > 0) { o.scale.setScalar((0.4 + i * 0.35 + t * 2) * s); o.material.opacity = 0.5 * (1 - t / 0.4); } }); } }
   acc_speedLines(p, d, c, s) { for (let i = 0; i < 16; i++) { const m = new THREE.Mesh(STREAK, new THREE.MeshBasicMaterial({ map: streakTex(), color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, side: DS })), a = i / 16 * Math.PI * 2, y = rnd(0.3, 2.6);
     this.add(m, 0.45, (k, o) => { const q = this.me, r = (5 - k * 4.5) * s; o.position.set(q.x + Math.cos(a) * r, q.y + y, q.z + Math.sin(a) * r); o.lookAt(q.x, q.y + y, q.z); o.rotateY(Math.PI / 2); o.scale.set(2.2, 0.05, 1); o.material.opacity = 0.5 * Math.sin(k * Math.PI); }); } }
@@ -619,13 +628,13 @@ export class SchoolFX {
     this.movers(list, 0.7, (m, t, dt, k) => { m.position.addScaledVector(m.userData.v, dt); m.scale.setScalar(0.6 * s * (1 - k)); }); }
   acc_lensFlare(p, d, c, s) { const at = p.clone().add(new V3(0, 1.5, 0)), core = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTexture(), color: hdr(0xffffff, 3), transparent: true, blending: ADD, depthWrite: false })), bar = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTexture(), color: hdr(c, 2), transparent: true, blending: ADD, depthWrite: false }));
     core.position.copy(at); bar.position.copy(at); this.add(core, 0.35, (k, o) => { o.scale.setScalar(3 * s * (1 - k)); }); this.add(bar, 0.35, (k, o) => { o.scale.set(9 * s * (1 - k * 0.5), 0.25 * s, 1); o.material.opacity = 1 - k; }); this.light(p, c, 60, 12, 0.3, 1.5); }
-  acc_softPillar(p, d, c, s) { const m = new THREE.Mesh(CYL, glow(c, 1.2, 0.3)); m.position.copy(p).add(new V3(0, 7, 0)); this.add(m, 1.1, (k, o) => { o.scale.set(0.9 * s * (1 - k * 0.6), 14, 0.9 * s * (1 - k * 0.6)); o.material.opacity = 0.3 * (1 - k); }); this.light(p, c, 40, 10, 0.8, 2); }
+  acc_softPillar(p, d, c, s) { const m = new THREE.Mesh(CYL, sglow(c, 1.2, 0.3)); m.position.copy(p).add(new V3(0, 7, 0)); this.add(m, 1.1, (k, o) => { o.scale.set(0.9 * s * (1 - k * 0.6), 14, 0.9 * s * (1 - k * 0.6)); o.material.opacity = 0.3 * (1 - k); }); this.light(p, c, 40, 10, 0.8, 2); }
   // --- Schools ---
   acc_shadowTendrils(p, d, c, s) { const mat = new THREE.MeshBasicMaterial({ color: 0x07040c }), list = [];
     for (let j = 0; j < 5; j++) { const a = j / 5 * 6.28, pts = []; for (let i = 0; i <= 12; i++) { const t = i / 12; pts.push(new V3(p.x + Math.cos(a) * (0.8 + Math.sin(t * 5 + j) * 0.4) * s, p.y + t * 2.6 * s, p.z + Math.sin(a) * (0.8 + Math.cos(t * 4 + j) * 0.4) * s)); }
       list.push(this.growTube(new THREE.CatmullRomCurve3(pts), 0.07 * s, mat, 1.8, 30)); }
     this.movers(list, 1.8, (m, t) => m.userData.grow(t < 1.2 ? t / 0.4 : 1 - (t - 1.2) / 0.6)); this.scar(p, 1.6 * s, 'scorch', 5); }
-  acc_wisps(p, d, c, s) { const list = []; for (let i = 0; i < 5; i++) { const m = new THREE.Mesh(SPH, glow(i % 2 ? c : 0x9ad8ff, 2.4, 0.9)); m.scale.setScalar(0.12 * s); m.userData.a = i / 5 * Math.PI * 2; list.push(m); }
+  acc_wisps(p, d, c, s) { const list = []; for (let i = 0; i < 5; i++) { const m = new THREE.Mesh(SPH, sglow(i % 2 ? c : 0x9ad8ff, 2.4, 0.9)); m.scale.setScalar(0.12 * s); m.userData.a = i / 5 * Math.PI * 2; list.push(m); }
     this.movers(list, 2.4, (m, t, dt, k) => { const a = m.userData.a + t * 2.2, r = 1.3 * s; m.position.set(p.x + Math.cos(a) * r, p.y + 0.6 + t * 0.8, p.z + Math.sin(a) * r); m.material.opacity = 0.9 * (1 - k); if (Math.random() < 0.4) this.emit(m.position, new V3(0, 0.3, 0), m.material.color.getHex(), 0.08, 0.5, KIND.glow); }); }
   acc_inkSplash(p, d, c, s) { this.addDecal(new THREE.MeshBasicMaterial({ map: scorchTex(), color: 0x0a0812, transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }), 1.8 * s, p, 6, (k, o) => { o.material.opacity = Math.min(1, k * 30) * 0.85 * (k > 0.7 ? (1 - k) / 0.3 : 1); });
     this.spray(p, 18, () => [new V3(0, 0.2, 0), new V3(rnd(-3, 3), rnd(2, 4), rnd(-3, 3))], 0x2a1838, 0.1, 0.6, KIND.spark, -16, 0.2); }
@@ -677,7 +686,7 @@ export class SchoolFX {
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
       const stars = new THREE.Points(g, new THREE.PointsMaterial({ color: hdr(0xdff0ff, 2), size: 0.12, transparent: true, depthWrite: false, blending: ADD })); grp.add(stars); parts.push(stars);
       floorDecal(shade(0x02030a, 0.9), R);
-      const edge = new THREE.Mesh(TORUS, glow(0xbfe8ff, 2.5, 1)); edge.rotation.x = Math.PI / 2; edge.position.y = 0.12; grp.add(edge); parts.push(edge);
+      const edge = new THREE.Mesh(TORUS, sglow(0xbfe8ff, 2.5, 1)); edge.rotation.x = Math.PI / 2; edge.position.y = 0.12; grp.add(edge); parts.push(edge);
     } else if (kind === 'shrine') {
       floorDecal(decalMat(softTexture(), 0xff2030, 0.8, 0.7), R);
       const sh = new THREE.Group(), wood = new THREE.MeshStandardMaterial({ color: 0x2a0a0a, roughness: 0.7, emissive: 0x400008, emissiveIntensity: 0.6 }), roof = new THREE.MeshStandardMaterial({ color: 0x701018, roughness: 0.5, emissive: 0x500010, emissiveIntensity: 0.8 });
@@ -686,14 +695,14 @@ export class SchoolFX {
     } else if (kind === 'shore') {
       floorDecal(new THREE.MeshBasicMaterial({ map: softTexture(), color: 0xe8d4a0, transparent: true, opacity: 0.75, depthWrite: false }), R);
       const sea = floorDecal(decalMat(softTexture(), 0x40a8ff, 1.2, 0.8), R * 0.6); const f = this.face; sea.position.x += f.x * R * 0.35; sea.position.z += f.z * R * 0.35;
-      const sun = new THREE.Mesh(SPH, glow(0xfff8e0, 3, 0.9)); sun.scale.setScalar(R * 0.08); sun.position.set(f.x * R * 0.5, R * 0.75, f.z * R * 0.5); grp.add(sun);
+      const sun = new THREE.Mesh(SPH, sglow(0xfff8e0, 3, 0.9)); sun.scale.setScalar(R * 0.08); sun.position.set(f.x * R * 0.5, R * 0.75, f.z * R * 0.5); grp.add(sun);
     } else if (kind === 'volcano') {
-      const top = new THREE.Mesh(TORUS, glow(0xff7a20, 2.5, 1)); top.rotation.x = Math.PI / 2; top.position.y = 0.97; top.scale.setScalar(0.24); grp.add(top); parts.push(top);
+      const top = new THREE.Mesh(TORUS, sglow(0xff7a20, 2.5, 1)); top.rotation.x = Math.PI / 2; top.position.y = 0.97; top.scale.setScalar(0.24); grp.add(top); parts.push(top);
     } else if (kind === 'garden') {
       const petal = new THREE.CircleGeometry(1, 12); petal.scale(0.5, 1, 1);
       for (let i = 0; i < 26; i++) { const a = Math.random() * 6.28, d = Math.sqrt(Math.random()) * R * 0.9, fl = new THREE.Group(), col = [0xffa060, 0xff6a80, 0xffe080][i % 3];
         for (let j = 0; j < 5; j++) { const m = new THREE.Mesh(petal, glow(col, 1.6, 0.85)); m.position.set(Math.cos(j * 1.256) * 0.35, 0, Math.sin(j * 1.256) * 0.35); m.rotation.set(-Math.PI / 2 + 0.5, 0, 0); m.rotation.order = 'YXZ'; m.rotation.y = -j * 1.256 + Math.PI / 2; m.scale.setScalar(0.35); fl.add(m); }
-        const c = new THREE.Mesh(SPH, glow(0xfff0b0, 2.5)); c.scale.setScalar(0.14); fl.add(c);
+        const c = new THREE.Mesh(SPH, sglow(0xfff0b0, 2.5)); c.scale.setScalar(0.14); fl.add(c);
         const x = Math.cos(a) * d, z = Math.sin(a) * d; fl.position.set(x, this.gy(p.x + x, p.z + z) - p.y + 0.15, z); fl.userData.delay = Math.random() * 0.4; grp.add(fl); parts.push(fl); }
       grp.userData.geo = petal;
     } else if (kind === 'court') {
@@ -765,8 +774,8 @@ export class SchoolFX {
   // The point that pulls: a blue sphere that space falls into. o: { pos, y, radius, duration, size }.
   fx_blue(o) {
     const p = this.at(o.pos || this.me, o.y ?? 1.4), life = o.duration || 2, R = o.radius || 5, s = o.size || 0.7, grp = new THREE.Group();
-    const core = new THREE.Mesh(SPH, glow(0xbfd8ff, 3, 1)), mid = new THREE.Mesh(SPH, glow(0x2a50ff, 2.2, 0.55)), dark = new THREE.Mesh(SPH, shade(0x020418, 0.5));
-    const r1 = new THREE.Mesh(TORUS, glow(0x4a7aff, 2.4, 0.9)), r2 = new THREE.Mesh(TORUS, glow(0x4a7aff, 2.4, 0.9)); grp.add(dark, mid, core, r1, r2); grp.position.copy(p);
+    const core = new THREE.Mesh(SPH, sglow(0xbfd8ff, 3, 1)), mid = new THREE.Mesh(SPH, sglow(0x2a50ff, 2.2, 0.55)), dark = new THREE.Mesh(SPH, shade(0x020418, 0.5));
+    const r1 = new THREE.Mesh(TORUS, sglow(0x4a7aff, 2.4, 0.9)), r2 = new THREE.Mesh(TORUS, sglow(0x4a7aff, 2.4, 0.9)); grp.add(dark, mid, core, r1, r2); grp.position.copy(p);
     this.add(grp, life, (k, g, dt) => { const t = k * life, on = ease(t / 0.25) * (k > 0.9 ? (1 - k) / 0.1 : 1), pulse = 1 + 0.12 * Math.sin(t * 22);
       core.scale.setScalar(s * 0.45 * on * pulse); mid.scale.setScalar(s * 0.8 * on); dark.scale.setScalar(s * 1.5 * on * (1.1 - 0.1 * pulse));
       r1.scale.setScalar(s * 1.6 * on); r2.scale.setScalar(s * 2 * on); r1.rotation.set(t * 3, t * 2, 0); r2.rotation.set(-t * 2, 0, t * 3);
@@ -776,22 +785,22 @@ export class SchoolFX {
   // The point that pushes: a red sphere that swells and bursts outward. o: { pos, y, size, life }.
   fx_red(o) {
     const p = this.at(o.pos || this.me, o.y ?? 1.4), life = o.life || 0.6, s = o.size || 0.7, grp = new THREE.Group();
-    const core = new THREE.Mesh(SPH, glow(0xffd0c0, 3, 1)), shell = new THREE.Mesh(SPH, glow(0xff2a2a, 2.2, 0.6)), rays = [];
+    const core = new THREE.Mesh(SPH, sglow(0xffd0c0, 3, 1)), shell = new THREE.Mesh(SPH, sglow(0xff2a2a, 2.2, 0.6)), rays = [];
     for (let i = 0; i < 12; i++) { const r = new THREE.Mesh(BOX, glow(0xff4040, 2.5, 0.8)); r.scale.set(0.05, 0.05, 1); r.lookAt(new V3(rnd(-1, 1), rnd(-0.5, 1), rnd(-1, 1))); grp.add(r); rays.push(r); }
     grp.add(shell, core); grp.position.copy(p);
     this.add(grp, life, (k, g) => { const on = ease(k * 3), burst = k > 0.6 ? (k - 0.6) / 0.4 : 0;
       core.scale.setScalar(s * 0.5 * on * (1 - burst)); shell.scale.setScalar(s * (0.8 + burst * 4) * on); shell.material.opacity = 0.6 * (1 - burst);
       rays.forEach(r => { r.scale.z = 0.01 + burst * 6; r.position.copy(new V3(0, 0, burst * 2).applyQuaternion(r.quaternion)); r.material.opacity = 0.8 * (1 - burst); }); });
-    this.add(new THREE.Group(), life * 0.6, null, () => { this.fx.shockwave(p, 0xff3030, 3.5, 0.4); this.P.burst(p, [0xff3030, 0xffb0a0], 24, 8, { abs: true, y: p.y, up: 0.4, size: 0.3 }); });
+    this.add(new THREE.Group(), life * 0.6, null, () => { this.fx.shockwave(p, 0xff3030, 3.5, 0.4); this.P.burst(p, [0xff6050, 0xffd0c0], 24, 9, { abs: true, y: p.y, up: 0.4, size: 0.12, life: 0.4 }); this.light({ x: p.x, y: p.y, z: p.z, abs: true }, 0xff5040, 160, 18, 0.3, 0); });
   }
   // Pull and push forced together: the two points drift in from either side and meet in a violet flash. o: { pos, dir, t }.
   fx_violet(o) {
     const f = new V3(o.dir.x, 0, o.dir.z).normalize(), side = new V3(f.z, 0, -f.x), c = this.at(o.pos || this.me, 1.6).addScaledVector(f, 0.8), t = o.t || 0.6;
-    const mk = (hex, rim) => { const g = new THREE.Group(); g.add(new THREE.Mesh(SPH, glow(0xffffff, 3, 1)), new THREE.Mesh(SPH, glow(hex, 2.2, 0.6))); g.children[0].scale.setScalar(0.25); g.children[1].scale.setScalar(0.5); g.add(new THREE.Mesh(TORUS, glow(rim, 2.4, 0.9))); g.children[2].scale.setScalar(0.75); return g; };
+    const mk = (hex, rim) => { const g = new THREE.Group(); g.add(new THREE.Mesh(SPH, sglow(0xffffff, 3, 1)), new THREE.Mesh(SPH, sglow(hex, 2.2, 0.6))); g.children[0].scale.setScalar(0.25); g.children[1].scale.setScalar(0.5); g.add(new THREE.Mesh(TORUS, sglow(rim, 2.4, 0.9))); g.children[2].scale.setScalar(0.75); return g; };
     [[0x2a50ff, 0x6a9aff, -1], [0xff2a2a, 0xff7070, 1]].forEach(([hex, rim, s]) => { const g = mk(hex, rim);
       this.add(g, t, (k, o2, dt) => { const e = ease(k); o2.position.copy(c).addScaledVector(side, s * 1.8 * (1 - e)); o2.children[2].rotation.x += dt * 8 * s; o2.children[2].rotation.y += dt * 5; o2.scale.setScalar(0.6 + k * 0.6); }); });
-    this.add(new THREE.Group(), t, null, () => { const m = new THREE.Mesh(SPH, glow(0xb070ff, 3, 1)); m.position.copy(c);
-      this.add(m, 0.35, (k, o2) => { o2.scale.setScalar(0.5 + k * 3); o2.material.opacity = 1 - k; }); this.fx.shockwave(c, 0x9a5aff, 6, 0.5); this.P.burst(c, [0xb070ff, 0xffffff], 40, 10, { abs: true, y: c.y, up: 0.3, size: 0.4 }); });
+    this.add(new THREE.Group(), t, null, () => { const m = new THREE.Mesh(SPH, sglow(0xb070ff, 3, 1)); m.position.copy(c);
+      this.add(m, 0.35, (k, o2) => { o2.scale.setScalar(0.5 + k * 3); o2.material.opacity = 1 - k; }); this.fx.shockwave(c, 0x9a5aff, 6, 0.5); this.P.burst(c, [0xc8a0ff, 0xffffff], 40, 11, { abs: true, y: c.y, up: 0.3, size: 0.12, life: 0.45 }); this.light({ ...c, abs: true }, 0xb080ff, 260, 24, 0.4, 0); });
   }
   // A groove gouged in the ground behind something that erases what it passes. o: { from, dir, length, width, delay, life }.
   fx_trench(o) {
@@ -818,7 +827,7 @@ export class SchoolFX {
     const c = this.at(o.pos), n = o.count || 14, R = o.radius || 8, H = o.height || 12, life = o.duration || 2.5, grp = new THREE.Group();
     const glass = new THREE.MeshPhysicalMaterial({ color: 0xcfeeff, metalness: 0, roughness: 0.02, transmission: 0.6, transparent: true, opacity: 0.55, clearcoat: 1, envMapIntensity: 2.5, emissive: 0x2a6aa0, emissiveIntensity: 0.4, side: DS });
     const lens = new THREE.SphereGeometry(1, 20, 10); lens.scale(1, 0.18, 1);
-    for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, d = Math.sqrt(Math.random()) * R, m = new THREE.Group(), l = new THREE.Mesh(lens, glass), rim = new THREE.Mesh(TORUS, glow(0xbfefff, 2.4, 0.9));
+    for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, d = Math.sqrt(Math.random()) * R, m = new THREE.Group(), l = new THREE.Mesh(lens, glass), rim = new THREE.Mesh(TORUS, sglow(0xbfefff, 2.4, 0.9));
       rim.rotation.x = Math.PI / 2; m.add(l, rim); m.position.set(Math.cos(a) * d, H + rnd(-2, 3), Math.sin(a) * d); m.userData.s = rnd(0.8, 1.6); m.userData.ph = Math.random() * 6; grp.add(m); }
     grp.position.copy(c);
     this.add(grp, life, (k, g) => { const on = ease(k * 4) * (k > 0.85 ? (1 - k) / 0.15 : 1), t = k * life; g.children.forEach(m => { m.scale.setScalar(m.userData.s * on + 0.001); m.position.y += Math.sin(t * 2 + m.userData.ph) * 0.004; m.children[1].material.opacity = 0.9 * on; }); },
@@ -845,7 +854,7 @@ export class SchoolFX {
     this.addDecal(new THREE.MeshBasicMaterial({ map: crackTex(), color: 0x14081e, transparent: true, opacity: 0, depthWrite: false }), R, p, life + 0.5, (k, d) => { d.material.opacity = Math.min(1, k * 3) * (k > 0.85 ? (1 - k) / 0.15 : 1) * 0.9; });
     this.addDecal(decalMat(crackTex(), col, 1.2), R, p, life + 0.5, (k, d) => { d.material.opacity = Math.min(1, k * 3) * (k > 0.85 ? (1 - k) / 0.15 : 1) * 0.5; });
     const n = Math.round(life / 0.3);
-    for (let i = 0; i < n; i++) { const m = new THREE.Mesh(TORUS, glow(col, 2.2, 0.8)); m.rotation.x = Math.PI / 2; m.scale.setScalar(R);
+    for (let i = 0; i < n; i++) { const m = new THREE.Mesh(TORUS, sglow(col, 2.2, 0.8)); m.rotation.x = Math.PI / 2; m.scale.setScalar(R);
       this.add(m, i * 0.3 + 0.45, (k, o2) => { const t = k * (i * 0.3 + 0.45) - i * 0.3; o2.visible = t > 0; const e = clamp01(t / 0.45); o2.position.set(p.x, p.y + 7 * (1 - e * e), p.z); o2.scale.setScalar(R * (1.15 - e * 0.15)); o2.material.opacity = 0.8 * (1 - e * e); }); }
     this.add(new THREE.Group(), life, (k, g, dt) => { if (Math.random() < 0.7) { const a = Math.random() * 6.28, r = Math.random() * R; this.emit(new V3(p.x + Math.cos(a) * r, p.y + 4, p.z + Math.sin(a) * r), new V3(0, -14, 0), 0x2a1838, 0.8, 0.35, KIND.smoke); } });
   }
@@ -868,9 +877,9 @@ export class SchoolFX {
   // A dragon of storm that coils round a moving field. o: { anchor (a zone), duration, colors }.
   fx_dragon(o) {
     const life = o.duration || 5, cols = o.colors || [0xffffff], n = 30, grp = new THREE.Group(), segs = [];
-    for (let i = 0; i < n; i++) { const m = new THREE.Mesh(SPH, glow(cols[Math.floor(i / n * cols.length)], 2, 0.85)); m.scale.setScalar(0.55 * (1 - i / n * 0.6)); grp.add(m); segs.push(m); }
-    const head = new THREE.Group(); for (const s of [-1, 1]) { const h = new THREE.Mesh(CONE, glow(0xffffff, 2.5, 1)); h.scale.set(0.12, 0.8, 0.12); h.position.set(s * 0.3, 0.45, -0.2); h.rotation.x = -0.6; head.add(h); }
-    const eye = new THREE.Mesh(SPH, glow(0xfff0a0, 3, 1)); eye.scale.setScalar(0.12); eye.position.set(0, 0.15, 0.4); head.add(eye); grp.add(head);
+    for (let i = 0; i < n; i++) { const m = new THREE.Mesh(SPH, sglow(cols[Math.floor(i / n * cols.length)], 2, 0.85)); m.scale.setScalar(0.55 * (1 - i / n * 0.6)); grp.add(m); segs.push(m); }
+    const head = new THREE.Group(); for (const s of [-1, 1]) { const h = new THREE.Mesh(CONE, sglow(0xffffff, 2.5, 1)); h.scale.set(0.12, 0.8, 0.12); h.position.set(s * 0.3, 0.45, -0.2); h.rotation.x = -0.6; head.add(h); }
+    const eye = new THREE.Mesh(SPH, sglow(0xfff0a0, 3, 1)); eye.scale.setScalar(0.12); eye.position.set(0, 0.15, 0.4); head.add(eye); grp.add(head);
     const c = new V3(); let have = false;
     this.add(grp, life, (k, g) => { const z = o.anchor, live = z && this.g.combat.zones.includes(z); if (z && (live || !have)) { c.set(z.pos.x, this.gy(z.pos.x, z.pos.z), z.pos.z); have = true; } else if (!z && !have) { c.copy(this.at(this.g.targetClamped)); have = true; }
       const t = k * life, on = ease(t / 0.4) * (k > 0.9 ? (1 - k) / 0.1 : 1), R = (o.radius || 4.5) * 0.8;
@@ -897,7 +906,7 @@ export class SchoolFX {
     const tip = new THREE.Mesh(CONE, mat); tip.scale.set(0.46, 0.6, 0.36); tip.rotation.z = Math.PI; tip.position.y = -0.3; grp.add(tip);
     grp.position.copy(p); const life = 0.8;
     this.add(grp, life, (k, g) => { const beat = k < 0.6 ? 1 + 0.18 * Math.max(0, Math.sin(k * 30)) : 1, crush = k > 0.6 ? (k - 0.6) / 0.4 : 0; g.scale.set(beat * (1 + crush * 0.6), beat * (1 - crush * 0.9) + 0.01, beat * (1 + crush * 0.6)); mat.opacity = 0.95 * (1 - crush * crush); g.rotation.y += 0.02; });
-    this.add(new THREE.Group(), life * 0.62, null, () => this.P.burst(p, [0xff2040, 0x600010], 30, 6, { abs: true, y: p.y, up: 0.4, size: 0.35, grav: -9 }));
+    this.add(new THREE.Group(), life * 0.62, null, () => this.P.burst(p, [0xff4050, 0xffb0a0], 30, 7, { abs: true, y: p.y, up: 0.4, size: 0.12, grav: -9 }));
   }
 
   // --- Mage's Way ----------------------------------------------------------------------------------------------------
@@ -951,7 +960,7 @@ export class SchoolFX {
   // A star-gate: a ring of gold standing on edge with a turning star in it, that a spirit steps through. o: { pos, color, life }.
   fx_gate(o) {
     const p = this.at(o.pos, 1.6), col = o.color || 0xffd860, life = o.life || 1.2, grp = new THREE.Group(), f = new V3(this.me.x - p.x, 0, this.me.z - p.z).normalize();
-    const r = new THREE.Mesh(TORUS, glow(0xffd860, 2.6, 1)); r.scale.setScalar(1.3); const r2 = new THREE.Mesh(TORUS, glow(col, 2, 0.8)); r2.scale.setScalar(1.12);
+    const r = new THREE.Mesh(TORUS, sglow(0xffd860, 2.6, 1)); r.scale.setScalar(1.3); const r2 = new THREE.Mesh(TORUS, sglow(col, 2, 0.8)); r2.scale.setScalar(1.12);
     const star = new THREE.Mesh(PV, decalMat(starTex(), col, 2, 1)); star.scale.setScalar(1.05); grp.add(r, r2, star); grp.position.copy(p); grp.lookAt(p.clone().add(f));
     this.add(grp, life, (k, g, dt) => { const on = ease(k * 5) * (k > 0.7 ? (1 - k) / 0.3 : 1); g.scale.setScalar(on + 0.001); star.rotation.z += dt * 3; r2.rotation.z -= dt * 2; star.material.opacity = on; });
     for (let i = 0; i < 20; i++) { const a = Math.random() * 6.28; this.emit(p.clone().add(new V3(Math.cos(a) * 1.3, Math.sin(a) * 1.3, 0)), new V3(rnd(-1, 1), rnd(0, 2), rnd(-1, 1)), 0xffe080, 0.18, 0.9, KIND.spark, -1); }
@@ -972,10 +981,10 @@ export class SchoolFX {
   }
   // A change of armour: a column of light round you and a ring that runs up the body. o: { color }.
   fx_requip(o) {
-    const col = o.color || 0xffe080, grp = new THREE.Group(), col1 = new THREE.Mesh(CYL, glow(0xfff4d0, 2, 0.5)), r = new THREE.Mesh(TORUS, glow(col, 2.6, 1)); r.rotation.x = Math.PI / 2;
+    const col = o.color || 0xffe080, grp = new THREE.Group(), col1 = new THREE.Mesh(CYL, sglow(0xfff4d0, 2, 0.5)), r = new THREE.Mesh(TORUS, sglow(col, 2.6, 1)); r.rotation.x = Math.PI / 2;
     grp.add(col1, r);
     this.add(grp, 0.55, (k, g) => { const p = this.me; g.position.set(p.x, p.y, p.z); col1.scale.set(0.9 * (1 - k * 0.5), 4.5, 0.9 * (1 - k * 0.5)); col1.position.y = 2.25; col1.material.opacity = 0.5 * (1 - k); r.position.y = 0.1 + ease(k) * 2.4; r.scale.setScalar(1.1 - k * 0.4); r.material.opacity = 1 - k; });
-    this.P.burst(this.me, [col, 0xffffff], 30, 4, { abs: true, y: this.me.y + 1, up: 0.8, size: 0.25 });
+    this.P.burst(this.me, [col, 0xffffff], 30, 4, { abs: true, y: this.me.y + 1, up: 0.8, size: 0.12 });
   }
   // Wings of flame from the shoulders, beating once. o: { color, duration }.
   fx_wings(o) {
@@ -990,7 +999,7 @@ export class SchoolFX {
   // A roar: rings of force rolling out of the mouth down the aim. o: { dir, color, delay, length }.
   fx_roar(o) {
     const d = new V3(o.dir.x, 0, o.dir.z).normalize(), col = o.color || 0xffffff, L = o.length || 14, delay = o.delay || 0;
-    for (let i = 0; i < 6; i++) { const r = new THREE.Mesh(TORUS, glow(col, 2.4, 0.9)), t0 = delay + i * 0.04;
+    for (let i = 0; i < 6; i++) { const r = new THREE.Mesh(TORUS, sglow(col, 2.4, 0.9)), t0 = delay + i * 0.04;
       this.add(r, t0 + 0.5, (k, m) => { const t = k * (t0 + 0.5) - t0; m.visible = t > 0; if (t <= 0) return; const e = t / 0.5, p = this.me;
         m.position.set(p.x, p.y + 1.6, p.z).addScaledVector(d, 0.6 + e * L); m.lookAt(m.position.clone().add(d)); m.scale.setScalar(0.4 + e * 2.6); m.material.opacity = 0.9 * (1 - e); }); }
     const cone = new THREE.Mesh(new THREE.ConeGeometry(1, 1, 24, 1, true), glow(col, 1.4, 0.35)); cone.geometry.translate(0, -0.5, 0); cone.geometry.rotateX(-Math.PI / 2);
@@ -1057,7 +1066,7 @@ export class SchoolFX {
     const d = new V3(o.dir.x, 0, o.dir.z).normalize(), col = o.color || 0xffffff, delay = o.delay || 0, grp = new THREE.Group(), mat = glow(col, 2, 0.7);
     const fist = new THREE.Mesh(BOX, mat); fist.scale.set(0.9, 0.8, 0.9); grp.add(fist);
     for (let i = 0; i < 4; i++) { const k = new THREE.Mesh(BOX, mat); k.scale.set(0.2, 0.22, 0.3); k.position.set(-0.33 + i * 0.22, 0.3, 0.45); grp.add(k); }
-    const ring2 = new THREE.Mesh(TORUS, glow(col, 2.4, 0.9));
+    const ring2 = new THREE.Mesh(TORUS, sglow(col, 2.4, 0.9));
     this.add(grp, delay + 0.3, (k, g) => { const t = k * (delay + 0.3) - delay; g.visible = t > 0; if (t <= 0) return; const e = t / 0.3, p = this.me; g.position.set(p.x, p.y + 1.3, p.z).addScaledVector(d, 0.8 + e * 2.2); g.lookAt(g.position.clone().add(d)); g.scale.setScalar(1 + e); mat.opacity = 0.7 * (1 - e); });
     this.add(ring2, delay + 0.5, (k, m) => { const t = k * (delay + 0.5) - delay; m.visible = t > 0.15; if (t <= 0.15) return; const e = (t - 0.15) / 0.35, p = this.me; m.position.set(p.x, p.y + 1.3, p.z).addScaledVector(d, 2.6); m.lookAt(m.position.clone().add(d)); m.scale.setScalar(0.5 + e * 3); m.material.opacity = 0.9 * (1 - e); });
   }
@@ -1096,7 +1105,7 @@ export class SchoolFX {
   fx_orb(o) {
     const p = this.at(o.pos), R = o.radius || 6, life = o.duration || 2, cols = o.colors || [0xffffff], grp = new THREE.Group();
     const sh = new THREE.Mesh(SPH, shellMat({ a: 0x101010, b: 0x202020, rim: 0xffffff, op: 0.7, bands: 18 })); grp.add(sh);
-    const rings = cols.map((c, i) => { const r = new THREE.Mesh(TORUS, glow(c, 2.4, 0.9)); r.rotation.set(i * 0.6, i * 1.1, 0); grp.add(r); return r; });
+    const rings = cols.map((c, i) => { const r = new THREE.Mesh(TORUS, sglow(c, 2.4, 0.9)); r.rotation.set(i * 0.6, i * 1.1, 0); grp.add(r); return r; });
     grp.position.copy(p).add(new V3(0, R * 0.35, 0));
     this.add(grp, life, (k, g, dt) => { const on = ease(k * 4), close = k > 0.8 ? 1 - (k - 0.8) / 0.2 * 0.85 : 1;
       sh.scale.setScalar(R * on * close); sh.material.uniforms.uTime.value = k * life; rings.forEach((r, i) => { r.scale.setScalar(R * 1.05 * on * close); r.rotation.y += dt * (1 + i * 0.4); r.rotation.x += dt * 0.7; }); });
@@ -1244,7 +1253,7 @@ export class SchoolFX {
   fx_windSphere(o) {
     const at = this.at(o.pos), R = o.r || 4.5, grp = new THREE.Group();
     const shell = new THREE.Mesh(SPH, shellMat({ a: 0x203840, b: 0x406870, rim: 0xe8fcff, op: 0.5, bands: 30, fill: 0.08 })); grp.add(shell);
-    const inner = new THREE.Mesh(SPH, glow(0xffffff, 1.6, 0.3)); inner.scale.setScalar(0.35); grp.add(inner);
+    const inner = new THREE.Mesh(SPH, sglow(0xffffff, 1.6, 0.3)); inner.scale.setScalar(0.35); grp.add(inner);
     grp.position.copy(at).add(new V3(0, 1, 0));
     this.add(grp, 1.7, (k, g, dt) => { const t = k * 1.7, s = R * ease(t / 0.18) * (t > 1.4 ? (1.7 - t) / 0.3 : 1); shell.scale.setScalar(Math.max(0.01, s)); shell.material.uniforms.uTime.value = t * 6; shell.rotation.y += dt * 9; shell.rotation.x += dt * 4;
       for (let i = 0; i < Math.ceil(dt * 260); i++) { const u = new V3(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).normalize(), tan = new V3().crossVectors(u, new V3(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1))).normalize();
@@ -1320,7 +1329,7 @@ export class SchoolFX {
     const snout = new THREE.Mesh(BOX, mud); snout.scale.set(1.1, 0.6, 1.4); snout.position.set(0, 0.1, 1.2); head.add(snout);
     const jaw = new THREE.Mesh(BOX, mud); jaw.scale.set(1, 0.35, 1.6); jaw.position.set(0, -0.55, 0.9); head.add(jaw);
     for (const sx of [-1, 1]) { const horn = new THREE.Mesh(CONE, mud); horn.scale.set(0.2, 1.1, 0.2); horn.position.set(sx * 0.55, 0.7, -0.5); horn.rotation.x = -1.1; head.add(horn);
-      const eye = new THREE.Mesh(SPH, glow(0xffb060, 1.6)); eye.scale.setScalar(0.12); eye.position.set(sx * 0.6, 0.3, 0.55); head.add(eye); }
+      const eye = new THREE.Mesh(SPH, sglow(0xffb060, 1.6)); eye.scale.setScalar(0.12); eye.position.set(sx * 0.6, 0.3, 0.55); head.add(eye); }
     g.traverse(m => { m.castShadow = true; }); g.position.copy(at); g.rotation.y = Math.atan2(d.x, d.z);
     this.fx.add(g, 2, (k, o) => { const t = k * 2, up = ease(t / 0.4), down = t > 1.6 ? (2 - t) / 0.4 : 1; o.position.y = at.y - 4.5 * (1 - up * down); jaw.rotation.x = t > 0.4 && t < 1.3 ? 0.25 + Math.sin(t * 50) * 0.15 : 0;
       if (t < 0.45 || t > 1.6) this.spray(at, 3, () => [new V3(rnd(-1, 1), 0.2, rnd(-1, 1)), new V3(rnd(-3, 3), rnd(3, 6), rnd(-3, 3))], [0x4a3624, 0x6a5038], 0.14, 0.8, KIND.spark, -16, 0.3); }, { dispose: false });
@@ -1349,7 +1358,7 @@ export class SchoolFX {
     for (const p of pts) this.light(p, 0xe0a0ff, 20, 6, 0.5, 1.5);
   }
   fx_sphere(o) {
-    const hold = o.hold || 0.35, grp = new THREE.Group(), core = new THREE.Mesh(SPH, spiralBall()), shell = new THREE.Mesh(SPH, glow(0x6ab8ff, 1, 0.16)); grp.add(core, shell);
+    const hold = o.hold || 0.35, grp = new THREE.Group(), core = new THREE.Mesh(SPH, spiralBall()), shell = new THREE.Mesh(SPH, sglow(0x6ab8ff, 1, 0.16)); grp.add(core, shell);
     this.add(grp, hold + 0.3, (k, g, dt) => { const t = k * (hold + 0.3), h = this.handPos().addScaledVector(this.face, 0.25), s = 0.34 * ease(t / 0.15);
       g.position.copy(h); core.scale.setScalar(s); shell.scale.setScalar(s * (1.25 + Math.random() * 0.15)); core.material.uniforms.uTime.value += dt; core.rotation.y += dt * 30; core.rotation.x += dt * 13;
       for (let i = 0; i < 4; i++) { const u = new V3(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).normalize(); this.emit(h.clone().addScaledVector(u, s * 2.5), u.clone().multiplyScalar(-5).add(new V3(-u.z * 6, 0, u.x * 6)), Math.random() < 0.5 ? 0xffffff : 0x8ad0ff, 0.07, 0.15, KIND.spark, 0, 2); } });
@@ -1357,7 +1366,7 @@ export class SchoolFX {
   }
   fx_sphereBurst(o) {
     const at = this.at(o.pos).add(new V3(0, 1.2, 0)), grp = new THREE.Group(), core = new THREE.Mesh(SPH, spiralBall()); grp.add(core); grp.position.copy(at);
-    const rings = []; for (let i = 0; i < 4; i++) { const r = new THREE.Mesh(TORUS, glow(0xbfe8ff, 2, 0.8)); r.rotation.set(rnd(0, 3), rnd(0, 3), 0); grp.add(r); rings.push(r); }
+    const rings = []; for (let i = 0; i < 4; i++) { const r = new THREE.Mesh(TORUS, sglow(0xbfe8ff, 2, 0.8)); r.rotation.set(rnd(0, 3), rnd(0, 3), 0); grp.add(r); rings.push(r); }
     this.add(grp, 0.7, (k, g, dt) => { core.scale.setScalar(0.4 + 1.3 * ease(k * 2) * (1 - k * 0.6)); core.material.uniforms.uTime.value += dt * 3; core.material.uniforms.uOp.value = (1 - k) * (1 - k) * 0.8; core.rotation.y += dt * 40;
       rings.forEach((r, i) => { r.scale.setScalar(0.6 + k * (3 + i)); r.rotation.x += dt * (12 + i * 3); r.material.opacity = 0.5 * (1 - k) * (1 - k); }); });
     this.addDecal(decalMat(spiralTexture(), 0x2a1e14, 1, 0), 2.6, this.at(o.pos), 6, (k, d) => { d.material.blending = THREE.NormalBlending; d.material.opacity = Math.min(0.85, k * 30) * (k > 0.7 ? (1 - k) / 0.3 : 1); });
@@ -1385,7 +1394,7 @@ export class SchoolFX {
     const head = new THREE.Mesh(SPH, skin); head.scale.set(1.7, 1, 1.9); head.position.set(0, 2, 4.4); g.add(head);
     const tail = new THREE.Mesh(CONE, skin); tail.scale.set(0.9, 3.4, 0.9); tail.rotation.x = -Math.PI / 2 - 0.1; tail.position.set(0, 1.3, -5.2); g.add(tail);
     for (const [sx, sz] of [[-1, 1.8], [1, 1.8], [-1, -1.8], [1, -1.8]]) { const leg = new THREE.Mesh(CYL, skin); leg.scale.set(0.55, 2, 0.55); leg.position.set(sx * 2, 0.8, sz); leg.rotation.z = sx * 0.5; g.add(leg); }
-    for (const sx of [-1, 1]) { const eye = new THREE.Mesh(SPH, glow(0xffd040, 1.8)); eye.scale.setScalar(0.22); eye.position.set(sx * 1, 2.6, 5.4); g.add(eye); }
+    for (const sx of [-1, 1]) { const eye = new THREE.Mesh(SPH, sglow(0xffd040, 1.8)); eye.scale.setScalar(0.22); eye.position.set(sx * 1, 2.6, 5.4); g.add(eye); }
     g.traverse(m => { m.castShadow = true; }); g.position.copy(at); g.rotation.y = Math.atan2(d.x, d.z);
     this.poof(at.clone(), 3.2); this.g.shake?.(0.2);
     this.fx.add(g, life, (k, o, dt) => { const t = k * life, fall = clamp01(t / 0.5); o.position.y = at.y + 9 * (1 - fall * fall);
@@ -1451,7 +1460,7 @@ export class SchoolFX {
     const life = o.life || 1.2, d = o.dir ? new V3(o.dir.x, 0, o.dir.z).normalize() : this.face;
     this.fx.add(new THREE.Group(), 0.55, (k, g, dt) => { const p = this.me; for (let i = 0; i < Math.ceil(dt * 120); i++) { const a = Math.random() * 6.28, r = rnd(3, 7), q = new V3(p.x + Math.cos(a) * r, p.y + rnd(0.2, 2.5), p.z + Math.sin(a) * r);
       this.emit(q, new V3(p.x - q.x, p.y + 1.2 - q.y, p.z - q.z).multiplyScalar(1.8), Math.random() < 0.5 ? 0x9adf6a : 0xf0d070, 0.14, 0.5, KIND.glow, 0, 0); } }, {});
-    const eyes = new THREE.Group(); for (const sx of [-1, 1]) { const s = new THREE.Mesh(SPH, glow(0xff9a30, 2, 0.9)); s.scale.setScalar(0.03); s.position.set(sx * 0.045, 0, 0); eyes.add(s); }
+    const eyes = new THREE.Group(); for (const sx of [-1, 1]) { const s = new THREE.Mesh(SPH, sglow(0xff9a30, 2, 0.9)); s.scale.setScalar(0.03); s.position.set(sx * 0.045, 0, 0); eyes.add(s); }
     this.add(eyes, life, (k, g) => { const f = this.face, p = this.me; g.position.set(p.x + f.x * 0.12, p.y + 1.73, p.z + f.z * 0.12); g.rotation.y = Math.atan2(f.x, f.z); });
     for (const [t, r] of [[0.55, 11], [0.9, 13]]) this.fx.add(new THREE.Group(), t, null, { end: () => { const p = this.me;
       for (let i = 0; i < 60; i++) { const a = Math.atan2(d.z, d.x) + rnd(-0.6, 0.6), s = rnd(14, 26); this.smoke(new V3(p.x + Math.cos(a) * 1.5, p.y + 0.3, p.z + Math.sin(a) * 1.5), new V3(Math.cos(a) * s, rnd(0, 1), Math.sin(a) * s), 0xa89a80, rnd(0.6, 1), 0.7, 1.2, 0, 3); }
@@ -1459,7 +1468,7 @@ export class SchoolFX {
   }
   fx_beastOrbForm(o) {
     const life = o.life || 0.8, cols = [0xf3e2a6, 0x58e27a, 0x4fb6ff, 0xff6a2b, 0xd8a157], orb = new THREE.Mesh(SPH, new THREE.MeshStandardMaterial({ color: 0x050308, roughness: 0.15, metalness: 0.6 }));
-    const halo = new THREE.Mesh(SPH, glow(0x7a4aff, 0.8, 0.12, THREE.BackSide)); const grp = new THREE.Group(); grp.add(orb, halo);
+    const halo = new THREE.Mesh(SPH, sglow(0x7a4aff, 0.8, 0.12, THREE.BackSide)); const grp = new THREE.Group(); grp.add(orb, halo);
     this.add(grp, life, (k, g, dt) => { const p = this.me.clone().add(new V3(0, 1.7, 0)).addScaledVector(this.face, 2.2), s = 1.1 * ease(k); g.position.copy(p); orb.scale.setScalar(Math.max(0.01, s)); halo.scale.setScalar(Math.max(0.01, s * 1.4));
       for (let i = 0; i < Math.ceil(dt * 200); i++) { const c = i % 5, a = c / 5 * 6.28 + k * 8, r = 4 * (1 - k * 0.5), q = p.clone().add(new V3(Math.cos(a) * r, Math.sin(a * 1.3) * 1.5 + rnd(-0.4, 0.4), Math.sin(a) * r));
         this.emit(q, p.clone().sub(q).multiplyScalar(3.2), cols[c], 0.32, 0.3, KIND.glow, 0, 0); } });
@@ -1469,7 +1478,7 @@ export class SchoolFX {
     const at = this.at(o.pos), R = o.r || 8, dome = new THREE.Mesh(HEMI, shellMat({ a: 0x14061e, b: 0x2a0a40, rim: 0xc8a0ff, op: 0.9, additive: false, fill: 0.7 }));
     dome.position.copy(at);
     this.add(dome, 1.6, (k, m) => { const s = R * ease(k * 3); m.scale.set(s, s * 0.9, s); m.material.uniforms.uOp.value = 0.9 * (k < 0.5 ? 1 : (1 - k) / 0.5); });
-    const flash = new THREE.Mesh(SPH, glow(0xffffff, 3, 1)); flash.position.copy(at).add(new V3(0, 1, 0));
+    const flash = new THREE.Mesh(SPH, sglow(0xffffff, 3, 1)); flash.position.copy(at).add(new V3(0, 1, 0));
     this.add(flash, 0.35, (k, m) => { m.scale.setScalar(1 + k * R * 0.6); m.material.opacity = 1 - k; });
     this.light(at, 0xc8a0ff, 400, R * 6, 0.8, 3); this.scar(at, R * 0.9, 'scorch', 14); this.g.particles.dust(at, R, { life: 2.4 }); this.g.haze?.shock(at, R * 1.6, 0.7, 1.6, 1);
     this.spray(at, 80, () => [new V3(0, 0.6, 0), new V3(rnd(-12, 12), rnd(4, 14), rnd(-12, 12))], [0xffffff, 0xc8a0ff, 0xff6a2b, 0x4fb6ff], 0.14, 1, KIND.spark, -14, 0.3);

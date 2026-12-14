@@ -127,7 +127,19 @@ A second, separate game lives in `cultivation/`: a third-person cultivation sand
     - **Dashes** tear up dust and stream air past you, and **blinks** go in a rush of displaced dust.
     - **Wards** are a clear shell lit only at the rim, with their element playing over them (grit carried round, water running down, flames at the foot).
     - **Beasts spit globs** of wet, dripping acid.
-- Two modes: **Wander the Valley** (a sandbox with practice dummies) and **Beast Tide** (endless waves).
+  - **Glows are soft and light the world.**
+    - Balls, rods, cones and rings of light thin out toward their edges, as light in air does, and their hearts run toward white instead of ending in a hard coloured edge. This covers the schools' bespoke techniques, the Secret Arts' beams and bolts, the gathering orb and the sky-charge column.
+    - A bright ball of light is also a lamp: while it lasts it lights the ground and the beasts round it in its own colour.
+    - Flourishes, guards, parries and clashes throw streaking sparks instead of coloured blobs.
+    - A double jump kicks up dust, and beasts arrive in a puff of dust instead of a violet burst.
+- Three modes:
+  - **Wander the Valley:** a sandbox with practice dummies.
+  - **Beast Tide:** endless waves.
+  - **1v1 Cultivator Duel:** best of three against a rival cultivator with a spirit root of its own, picked or random.
+    - The rival keeps its distance, strafes, dashes out of danger, guards with its qi and channels telegraphed spells.
+    - You have **Shift** dash, **V** qi guard (tap it for a perfect parry) and **T** lock-on.
+    - Nobody can be hurt during the countdown or between rounds.
+- The valley also carries photoscanned props (stone lanterns, lichen and sandstone boulders, ground plants), PBR ground and building textures, and an HDR sky. They live in `assets/cultivation/`.
 
 ![The sect valley: gate, main hall, pagoda and the ranges beyond](cultivation/screenshots/valley.png)
 
@@ -184,6 +196,7 @@ A second, separate game lives in `cultivation/`: a third-person cultivation sand
 | `cultivation/src/channel.js` | The look of held techniques: the gathering orb, the thread to a steered field, the release |
 | `cultivation/src/textures.js`, `shapes.js` | Procedural surface textures, foliage atlas and creature skins; roof, tree, trunk, boulder and grass-blade geometry |
 | `cultivation/src/combat.js` | Projectiles, explosions, zones, waves, strikes, dashes, shields, orbiters, summons; hits and reactions |
+| `cultivation/src/duel.js`, `artPool.js`, `pbrAssets.js` | The 1v1 duel and its rival AI; the Secret Arts each root carries; the loader for the photoscanned props |
 | `cultivation/src/actors.js`, `vfx.js`, `ui.js`, `main.js` | Player and beasts; the particle atlas, smoke, flame shader, soft aura and shell shaders, projectile meshes and effect meshes (dust fronts, lit flashes, beams); the DOM interface; the renderer and game loop |
 
 ## Repository layout

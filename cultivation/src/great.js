@@ -360,7 +360,7 @@ export class Great {
     if (it.t >= it.dur && !it.flung) {
       it.flung = true;
       for (const h of it.held) { this.W.updateBB(h.p); const tx = -Math.sin(h.a), tz = Math.cos(h.a); this.W.drop(h.p, new THREE.Vector3(tx * 18 + Math.cos(h.a) * 8, 4 + Math.random() * 6, tz * 18 + Math.sin(h.a) * 8), 3); }
-      this.P.burst({ x: it.pos.x, z: it.pos.z }, [0xcfe8ff, 0x9fd0ff, 0xffffff], 160, 14, { up: 1.2, size: 0.9, life: 1.2, grav: -12 });
+      this.P.burst({ x: it.pos.x, z: it.pos.z }, [0xeaf6ff, 0x9fcde8, 0xffffff], 160, 14, { up: 1.2, size: 0.14, life: 1.2, grav: -14 }); this.dust(it.pos.x, it.pos.z, 9, 40, 0xe8eef2, 3, 4);
       this.fx.shockwave(it.pos, 0x9fd0ff, 14, 0.8);
       this.hitArea(it.pos, 9, { dmg: o.dmg * 3, els: ['water'], kb: 10, freeze: 1.5 });
       it.held = [];
@@ -580,9 +580,9 @@ export class Great {
       W.crater(c.x, c.z, R * 0.42, 6.5);
       this.hitArea(c, R, { dmg: o.dmg, els: [], kb: 18, stun: 1.5 }, 0.4);
       const cols = Object.values(ELEMENTS).map(e => e.color);
-      cols.forEach((col, i) => this.fx.shockwave(c, col, R * (1.1 + i * 0.15), 0.6 + i * 0.1));
+      this.fx.shockwave(c, 0xffffff, R * 1.3, 0.9); this.fx.shockwave(c, 0xffffff, R * 0.7, 0.5);
       this.dome(it.core, 0xffffff, R * 0.9, 0.7, 3); this.dome(c, 0xb08aff, R * 1.2, 1.1, 2);
-      this.P.burst({ x: it.core.x, z: it.core.z }, cols, 500, R * 1.4, { y: it.core.y - this.gy(it.core.x, it.core.z), up: 0.4, size: 1.3, life: 1.4, grav: -6 });
+      this.P.burst({ x: it.core.x, z: it.core.z }, [...cols, 0xffffff, 0xffffff], 260, R * 1.6, { y: it.core.y - this.gy(it.core.x, it.core.z), up: 0.4, size: 0.16, life: 1.6, grav: -9 });
       this.dust(c.x, c.z, R, 110, 0x5a5460, 4, 8);
       this.g.shake(2.4); this.g.ui.flash(0xffffff, 0.7);
     }

@@ -11,7 +11,7 @@
 //     beat them, each with a blow of one of your phases, then vanish.
 import * as THREE from 'three';
 import { ELEMENTS } from './elements.js';
-import { hdr, glowMat, flameMaterial, flameMesh, plasmaJetMaterial, NOISE_GLSL } from './vfx.js';
+import { hdr, glowMat, flameMaterial, flameMesh, plasmaJetMaterial, NOISE_GLSL, soften } from './vfx.js';
 import { sigil } from './circles.js';
 import { ARTS, artCd, artsFor } from './artPool.js';
 export { ARTS, artCd, artsFor };
@@ -162,16 +162,16 @@ export class Arts {
   // A straight beam: a white core in a coloured glow, thinning as it fades.
   beam(a, b, color, width, life) {
     const len = a.distanceTo(b), grp = new THREE.Group();
-    const core = new THREE.Mesh(CYL, new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 4, 4), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-    const glow = new THREE.Mesh(CYL, new THREE.MeshBasicMaterial({ color: hdr(color, 2.2), transparent: true, opacity: 0.45, depthWrite: false, blending: THREE.AdditiveBlending }));
+    const core = new THREE.Mesh(CYL, soften(new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 4, 4), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }), 0.8, 0));
+    const glow = new THREE.Mesh(CYL, soften(new THREE.MeshBasicMaterial({ color: hdr(color, 2.2), transparent: true, opacity: 0.45, depthWrite: false, blending: THREE.AdditiveBlending }), 2));
     grp.add(core, glow); grp.position.copy(a).lerp(b, 0.5); grp.quaternion.setFromUnitVectors(UP, V.subVectors(b, a).normalize());
     this.fx.add(grp, life, (q, o) => { const w = width * (1 - q * 0.8); core.scale.set(w * 0.3, len, w * 0.3); glow.scale.set(w, len, w); core.material.opacity = 1 - q; glow.material.opacity = 0.45 * (1 - q); }, { dispose: true });
   }
   // A jagged bolt of lightning with a few branches, flickering out.
   bolt(a, b, color, width, life) {
     const grp = new THREE.Group();
-    const coreM = new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 5, 6), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
-    const glowM = new THREE.MeshBasicMaterial({ color: hdr(color, 2.4), transparent: true, opacity: 0.4, depthWrite: false, blending: THREE.AdditiveBlending });
+    const coreM = soften(new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 5, 6), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }), 0.8, 0);
+    const glowM = soften(new THREE.MeshBasicMaterial({ color: hdr(color, 2.4), transparent: true, opacity: 0.4, depthWrite: false, blending: THREE.AdditiveBlending }), 2);
     const path = (from, to, n, jag, w) => {
       let prev = from.clone();
       for (let i = 1; i <= n; i++) {
@@ -475,8 +475,8 @@ export class Arts {
     // The last and greatest: a pillar of light.
     if (it.t >= FINAL && !it.pillar) {
       it.pillar = true;
-      const core = new THREE.Mesh(CYL, new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 2.5, 3.2), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-      const glow = new THREE.Mesh(CYL, new THREE.MeshBasicMaterial({ color: hdr(0xa890ff, 1.4), transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending }));
+      const core = new THREE.Mesh(CYL, soften(new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 2.5, 3.2), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }), 1.2));
+      const glow = new THREE.Mesh(CYL, soften(new THREE.MeshBasicMaterial({ color: hdr(0xa890ff, 1.4), transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending }), 2.2));
       const grp = add(new THREE.Group(), core, glow); grp.position.set(c.x, c.y + H / 2, c.z);
       this.fx.add(grp, 1.1, (q) => { const w = q < 0.1 ? q / 0.1 : 1 - (q - 0.1) / 0.9 * 0.85; core.scale.set(2.4 * w, H, 2.4 * w); glow.scale.set(5 * w, H, 5 * w); core.material.opacity = 1 - q * q; glow.material.opacity = 0.3 * (1 - q); }, { dispose: true });
       this.W.blast(new THREE.Vector3(c.x, c.y + 1, c.z), 10, 42); this.W.crater(c.x, c.z, 5.5, 3.2); this.W.affect(c.x, c.z, 8, it.roots);

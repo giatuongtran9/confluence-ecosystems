@@ -7,7 +7,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { loadValleyPBRProps } from './pbrAssets.js';
-import { Particles, Smoke, Streaks, Transients, GEO, hdr } from './vfx.js';
+import { Particles, Smoke, Streaks, Transients, GEO, hdr, soften } from './vfx.js';
 import { HazePass, LensPass } from './realism.js';
 import { createPlayer, setPlayerRoots, updatePlayerVisuals, createEnemy, updateEnemy, ARENA_RADIUS } from './actors.js';
 import { World, WATER, SUN_DIR, FOG_COLOR, skyMaterial } from './world.js';
@@ -285,7 +285,7 @@ class Game {
     p.qi -= s.qi; this.cooldowns[slot] = s.cd;
     s.cast(mult === 1 && size === 1 && !capture ? this.combat.api : this.scaledApi(mult, size, capture), this.kitState); p.castT = 0.35;
     if (slot !== 'primary' && s.school) { p.mesh.updateMatrixWorld(true); this.schoolfx.sign(s.school, s.form, { hand: p.rig.armL.userData.hand.getWorldPosition(new THREE.Vector3()), dir: new THREE.Vector3(this.aim3.x, this.aim3.y, this.aim3.z), els: this.kit.roots, big: 0.8 }); }
-    if (slot !== 'primary') this.particles.burst(p.pos, this.kit.roots.map(e => ELEMENTS[e].color), 16, 4, { y: p.pos.y + 1.2, abs: true, up: 0.6, size: 0.6 });
+    if (slot !== 'primary') this.particles.burst(p.pos, this.kit.roots.map(e => ELEMENTS[e].color), 16, 4, { y: p.pos.y + 1.2, abs: true, up: 0.6, size: 0.14, life: 0.4 });
     return true;
   }
   // Press-to-channel for spells (E, F, C, X, Z) and Secret Arts (1-7): single press begins a dramatic channel,
@@ -346,7 +346,7 @@ class Game {
     // Each school casts in its own way; a spell with no school opens the cultivator's own circle.
     if (s.school) this.schoolfx.sign(s.school, s.form, { hand, dir, els: s.els });
     else this.circles.loose('spell', { at: hand.addScaledVector(dir, 0.4), dir, roots: s.els, size: 0.62, k: 1 });
-    this.particles.burst(p.pos, s.els.map(e => ELEMENTS[e].color), 18, 4, { y: p.pos.y + 1.2, abs: true, up: 0.6, size: 0.6 });
+    this.particles.burst(p.pos, s.els.map(e => ELEMENTS[e].color), 18, 4, { y: p.pos.y + 1.2, abs: true, up: 0.6, size: 0.14, life: 0.4 });
     this.shake(0.08);
     return true;
   }
@@ -516,7 +516,7 @@ class Game {
       this.circles.hold(`sky${i}`, { at: V.set(t.x, sky + i * 2.0 + (1 - grow) * 2.8, t.z), size: 3.8 + i * 1.6 + Math.sin(this.time * 4 + i) * 0.14, spin: (i % 2 ? -1.6 : 1.6) * (1 + k * 1.6), k: 0.55 + 0.45 * k });
     });
     if (!this.chargeBeam) {
-      this.chargeBeam = new THREE.Mesh(GEO.cyl, new THREE.MeshBasicMaterial({ color: hdr(cols[0], 1.9), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 }));
+      this.chargeBeam = new THREE.Mesh(GEO.cyl, soften(new THREE.MeshBasicMaterial({ color: hdr(cols[0], 1.9), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 }), 1.8));
       this.scene.add(this.chargeBeam);
     }
     const b = this.chargeBeam, w = 0.26 + 2.6 * k * k + (k >= 1 ? Math.sin(this.time * 30) * 0.2 : 0);
@@ -528,7 +528,7 @@ class Game {
   jump() {
     const p = this.player; if (p.dead) return;
     if (p.onGround) { p.vel.y = 8.4; p.onGround = false; p.jumps = 1; }
-    else if (p.jumps < 2) { p.vel.y = 7.6; p.jumps = 2; this.particles.burst(p.pos, this.kit.roots.map(e => ELEMENTS[e].color), 14, 3, { y: p.pos.y + 0.2, abs: true, up: 0.1 }); this.transients.shockwave(p.pos, ELEMENTS[this.roots[0]].color, 1.6, 0.3, p.pos.y - this.world.floorAt(p.pos.x, p.pos.z) + 0.1); }
+    else if (p.jumps < 2) { p.vel.y = 7.6; p.jumps = 2; this.particles.dust(p.pos, 0.9, { count: 6, life: 0.9 }); this.transients.shockwave(p.pos, ELEMENTS[this.roots[0]].color, 1.6, 0.3, p.pos.y - this.world.floorAt(p.pos.x, p.pos.z) + 0.1); }
   }
   dodge() {
     const p = this.player; if (p.dead || p.dashCd > 0 || p.dash || p.stunT > 0) return;
@@ -554,7 +554,7 @@ class Game {
     this.cancelHolds();
     p.guarding = true;
     p.parryWindow = PARRY_WINDOW;
-    this.particles.burst(p.pos, [0xffffff, ELEMENTS[this.roots[0]].color], 10, 3.5, { y: p.pos.y + 1.1, abs: true, size: 0.45, life: 0.25 });
+    this.particles.burst(p.pos, [0xffffff, ELEMENTS[this.roots[0]].color], 12, 4, { y: p.pos.y + 1.1, abs: true, size: 0.12, life: 0.3 });
   }
   endGuard() {
     this.player.guarding = false;
@@ -568,7 +568,7 @@ class Game {
     this.ui.reaction(p.pos, 'PERFECT PARRY!', '#ffe89e');
     this.ui.flash(0xfff4c8, 0.18);
     this.transients.shockwave(p.pos, 0xffe89e, 5.2, 0.42);
-    this.particles.burst(p.pos, [0xffffff, 0xffe080, ELEMENTS[this.roots[0]].color], 34, 8, { y: p.pos.y + 1.2, abs: true, size: 0.75, life: 0.5 });
+    this.particles.burst(p.pos, [0xffffff, 0xffe080, ELEMENTS[this.roots[0]].color], 44, 10, { y: p.pos.y + 1.2, abs: true, size: 0.13, life: 0.5, grav: -10 }); this.schoolfx.light({ x: p.pos.x, y: p.pos.y + 1.2, z: p.pos.z, abs: true }, 0xffe8a0, 140, 12, 0.3, 0);
     this.shake(0.32);
   }
   interruptPlayerChannel() {
@@ -597,7 +597,7 @@ class Game {
     if (p.guarding && p.qi > 2) {
       const qiSpend = dmg * 0.5;
       p.qi = Math.max(0, p.qi - qiSpend);
-      this.particles.burst(p.pos, [0xffffff, 0x9ad8ff], 12, 4.5, { y: p.pos.y + 1.1, abs: true });
+      this.particles.burst(p.pos, [0xffffff, 0x9ad8ff], 14, 6, { y: p.pos.y + 1.1, abs: true, size: 0.11, life: 0.3, grav: -10 });
       if (p.qi <= 1) {
         p.guarding = false; p.guardBreakT = 1.6; p.stunT = 0.85;
         this.ui.reaction(p.pos, 'GUARD BREAK!', '#ff6050');
@@ -612,7 +612,7 @@ class Game {
       // Heavy unguarded hits interrupt active channels!
       this.interruptPlayerChannel();
     }
-    if (p.shield > 0) { const a = Math.min(p.shield, dmg); p.shield -= a; dmg -= a; this.particles.burst(p.pos, 0xffffff, 6, 3, { y: p.pos.y + 1, abs: true }); }
+    if (p.shield > 0) { const a = Math.min(p.shield, dmg); p.shield -= a; dmg -= a; this.particles.burst(p.pos, [0xffffff, 0xe8eef4], 8, 6, { y: p.pos.y + 1, abs: true, size: 0.1, life: 0.3 }); }
     if (dmg <= 0) return;
     p.hp -= dmg; p.invuln = 0.2; this.ui.hurt(); this.shake(0.25);
     this.ui.number(p.pos, dmg, '#ff5050', 'hurt');
@@ -620,7 +620,7 @@ class Game {
   }
   die() {
     const p = this.player; p.hp = 0; p.dead = true; p.guarding = false; p.mesh.visible = false; this.endCharge(false); this.cancelHolds(); this.spellChannel = null;
-    this.particles.burst(p.pos, [0xffffff, 0xff5050], 60, 8, { y: p.pos.y + 1, abs: true });
+    this.particles.dust(p.pos, 1.4, { count: 14, life: 1.6 });
     if (this.mode === 'duel') { this.duel.onPlayerDefeated(); return; }
     if (document.pointerLockElement) document.exitPointerLock();
     setTimeout(() => this.ui.death(this.stats, this.wave), 900);
@@ -681,7 +681,7 @@ class Game {
           const a = Math.random() * Math.PI * 2, r = 24 + Math.random() * 10, x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r;
           if (Math.hypot(x, z) > ARENA_RADIUS - 2 || this.world.isWater(x, z)) continue;
           const [type, scale] = this.spawnQueue.shift(), e = this.addEnemy(type, x, z, scale);
-          this.particles.burst(e.pos, 0x9a4aff, 16, 4, { y: 0.5 }); break;
+          this.particles.dust(e.pos, 1.2, { count: 8, color: 0x6a6258, life: 1.2 }); break;
         }
       }
       return;

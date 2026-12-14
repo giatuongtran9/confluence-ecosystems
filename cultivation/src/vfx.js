@@ -496,6 +496,22 @@ export function auraMat(hex, k = 1.6, opacity = 1, o = {}) {
   if (!matCache.has(key)) matCache.set(key, auraMaterial(hex, k, opacity, o));
   return matCache.get(key);
 }
+// Any glowing mesh made soft: its light thins out toward its silhouette, as a glow in air does, and its heart runs
+// toward white, instead of ending in a hard coloured edge. The material keeps its colour, opacity and blending.
+export function soften(mat, pow = 1.5, heart = 0.5) {
+  mat.onBeforeCompile = sh => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vSoftN; varying vec3 vSoftV;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvSoftN = normalize(normalMatrix * normal); vSoftV = normalize(-mvPosition.xyz);');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vSoftN; varying vec3 vSoftV;')
+      .replace('#include <opaque_fragment>', `float softF = abs(dot(normalize(vSoftN), normalize(vSoftV)));
+        diffuseColor.a *= pow(softF, ${pow.toFixed(2)});
+        outgoingLight = mix(outgoingLight, vec3(max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b))) * 1.1, smoothstep(0.75, 1.0, softF) * ${heart.toFixed(2)});
+        #include <opaque_fragment>`);
+  };
+  mat.customProgramCacheKey = () => `soft${pow}|${heart}`;
+  mat.side = THREE.FrontSide;
+  return mat;
+}
 // A shell whose colour and strength are set every frame (the player's ward), so not shared.
 export function shellMat(hex, k = 0.8) { return auraMaterial(hex, k, 1, { rim: true }); }
 // Stuff of the world, not light: a dull stone or wood colour that takes the sun and casts no glow of its own.

@@ -3,7 +3,7 @@
 // steered, and the release when it is let go.
 import * as THREE from 'three';
 import { ELEMENTS } from './elements.js';
-import { hdr, projectileMesh } from './vfx.js';
+import { hdr, projectileMesh, soften } from './vfx.js';
 
 const V = new THREE.Vector3(), V2 = new THREE.Vector3();
 
@@ -46,10 +46,10 @@ export class ChannelFX {
     this.scene = scene; this.P = particles; this.ground = ground;
     // Gathering orb: a hot core and a rimmed shell, and a light so it lights the robe and the grass around it.
     this.orbGroup = new THREE.Group(); this.orbGroup.visible = false; scene.add(this.orbGroup);
-    this.core = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    this.core = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), soften(new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }), 1.6));
     this.shell = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 20), shellMaterial());
-    this.halo = new THREE.Mesh(new THREE.TorusGeometry(1, 0.025, 6, 64), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-    this.halo2 = this.halo.clone(); this.halo2.material = this.halo.material.clone();
+    this.halo = new THREE.Mesh(new THREE.TorusGeometry(1, 0.025, 6, 64), soften(new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }), 1.4));
+    this.halo2 = this.halo.clone(); this.halo2.material = soften(this.halo.material.clone(), 1.4);
     this.orbGroup.add(this.core, this.shell, this.halo, this.halo2);
     this.light = new THREE.PointLight(0xffffff, 0, 18, 1.5); scene.add(this.light); // always in the scene, so no shader recompiles
     this.motes = []; this.moteKey = '';
@@ -141,9 +141,9 @@ export class ChannelFX {
   // Let go: a bright release burst, qi ring, and shockwave refraction at the hand.
   release(at, k, transients) {
     const n = Math.round(18 + 65 * k);
-    this.P.burst({ x: at.x, z: at.z }, this.cols, n, 3 + 7 * k, { y: at.y, abs: true, up: 0.35, size: 0.45 + 0.6 * k, life: 0.45, grav: 0 });
+    this.P.burst({ x: at.x, z: at.z }, this.cols, n, 3 + 7 * k, { y: at.y, abs: true, up: 0.35, size: 0.12 + 0.06 * k, life: 0.45, grav: -2 });
     if (this.P.haze && k > 0.25) this.P.haze.shock(at, 1.5 + 3.5 * k, 0.45, 0.6 + 1.0 * k, 0);
-    const m = new THREE.Mesh(this.halo.geometry, new THREE.MeshBasicMaterial({ color: hdr(this.cols[0], 3.0), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    const m = new THREE.Mesh(this.halo.geometry, soften(new THREE.MeshBasicMaterial({ color: hdr(this.cols[0], 3.0), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }), 1.4));
     m.position.copy(at); m.lookAt(V.copy(at).add(this.releaseDir || V2.set(0, 0, 1)));
     transients.add(m, 0.4, (q, o) => { o.scale.setScalar(0.2 + (0.6 + 1.5 * k) * (1 - (1 - q) ** 2)); o.material.opacity = 1 - q; }, { dispose: true });
   }
