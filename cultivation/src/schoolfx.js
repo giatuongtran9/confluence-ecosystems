@@ -1420,6 +1420,7 @@ export class SchoolFX {
       geo.setAttribute('color', new THREE.BufferAttribute(cols, 3)); geo.computeVertexNormals(); geos.push(geo); return geo; };
     let bm;
     if (CREATURE.salamander) {
+      skin.sheen = 0.08; skin.roughness = 0.42;
       // The sculpted animal (tools/sculpt_creatures.py): legs grown out of the body, toes splayed on the ground.
       bm = new THREE.Mesh(CREATURE.salamander.body, skin); g.add(bm);
       const eyeM = new THREE.MeshPhysicalMaterial({ color: 0x050505, roughness: 0.05, clearcoat: 1, clearcoatRoughness: 0.02 });

@@ -280,12 +280,12 @@ def salamander():
         d = smin(d, ellipsoid(P, (0, 1.7, 1.4), (1.45, 1.0, 1.9)), 0.5)      # chest
         M = mirror(P)
         for (hip, knee, foot) in [((-0.9, 1.4, 3.0), (-2.2, 1.0, 3.4), (-2.6, 0.2, 3.9)), ((-0.9, 1.2, -2.6), (-2.2, 0.9, -2.9), (-2.6, 0.2, -3.0))]:
-            leg = smin(cone(M, hip, knee, 0.72, 0.55), cone(M, knee, foot, 0.55, 0.42), 0.25)
-            leg = smin(leg, ellipsoid(M, (foot[0], 0.15, foot[2]), (0.55, 0.18, 0.55)), 0.2)
+            leg = smin(cone(M, hip, knee, 0.55, 0.4), cone(M, knee, foot, 0.4, 0.3), 0.2)
+            leg = smin(leg, ellipsoid(M, (foot[0], 0.13, foot[2]), (0.42, 0.14, 0.42)), 0.15)
             for t in range(4):
                 a = (t - 1.5) * 0.5 + 0.8; tip = (foot[0] - np.sin(a) * 0.85, 0.12, foot[2] + np.cos(a) * 0.85)
-                leg = smin(leg, cone(M, (foot[0], 0.15, foot[2]), tip, 0.18, 0.13), 0.1)
-            d = smin(d, leg, 0.35)
+                leg = smin(leg, cone(M, (foot[0], 0.13, foot[2]), tip, 0.13, 0.1), 0.08)
+            d = smin(d, leg, 0.3)
         d = ssub(d, ellipsoid(P, (0, 1.72, 5.6), (1.1, 0.05, 0.9)), 0.08)     # mouth line
         d = ssub(d, sphere(M, (-0.8, 2.25, 5.0), 0.22), 0.12)                 # eye sockets
         glands = np.maximum(0, np.sin(P[..., 2] * 3.2)) * np.clip(P[..., 1] - 1.9, 0, 1) * 0.12 * (np.abs(P[..., 0]) < 0.6)
@@ -295,7 +295,7 @@ def salamander():
         nv = vnoise(v.astype(np.float64), 1.1) * 0.7 + vnoise(v.astype(np.float64), 3) * 0.3
         b = np.clip((nv - 0.52) * 9, 0, 1)[:, None]; c = back * (1 - b) + blot * b
         bl = np.clip(-n[:, 1] * 1.3 - 0.1, 0, 1)[:, None]; c = c * (1 - bl) + belly * bl
-        return c * (0.85 + rng.random((len(v), 1)) * 0.25)
+        return (c * (0.85 + rng.random((len(v), 1)) * 0.25)) ** 2.2  # authored in sRGB; glTF vertex colours are linear
     write_glb(os.path.join(OUT, 'salamander.glb'), [part('body', body, (-3.8, 0.0, -7.2), (3.8, 3.4, 7.0), 0.11, 'z', col)])
 
 if __name__ == '__main__':

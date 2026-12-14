@@ -365,7 +365,7 @@ function statusSkin(mat) {
         // Exposed: the hide splits along cracks, raw and dark red inside, with blood run down from them.
         float stWd = uWound * (1.0 - smoothstep(0.0, 0.03, abs(stF(vStW * 2.6 + 17.0) - 0.5)));
         float stBl = uWound * smoothstep(0.74, 0.86, stN(vec3(vStW.x * 9.0, vStW.y * 0.7 + 3.0, vStW.z * 9.0))) * smoothstep(0.0, 0.08, 0.5 - abs(stF(vStW * 2.6 + 17.0) - 0.5) + 0.06) * 0.55;
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.32, 0.03, 0.02), max(stWd, stBl));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.018, 0.012), max(stWd, stBl) * 0.8);
         // Blinded: grit and dust caked on the head and shoulders.
         float stDs = uDust * smoothstep(uDustH * 0.55, uDustH * 0.15, distance(vStW, uHead) + (stn - 0.5) * uDustH * 0.3);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.55, 0.5, 0.42) * (0.8 + stn * 0.4), stDs * 0.85);`)
