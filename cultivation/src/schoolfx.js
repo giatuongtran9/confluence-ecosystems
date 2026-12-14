@@ -202,12 +202,11 @@ const nmats = () => (NM ??= {
   iron: new THREE.MeshStandardMaterial({ color: 0x1e1e24, metalness: 0.85, roughness: 0.35, envMapIntensity: 1.4 }),
   mud: new THREE.MeshPhysicalMaterial({ color: 0x4a3624, roughness: 0.9, clearcoat: 0.5, clearcoatRoughness: 0.5, flatShading: true }),
   bone: new THREE.MeshStandardMaterial({ color: 0xefe6d2, roughness: 0.5 }),
-  salamander: new THREE.MeshStandardMaterial({ color: 0x8a3a1c, roughness: 0.55, emissive: 0x200602 }),
   mirrorIce: new THREE.MeshPhysicalMaterial({ color: 0xa8cde0, metalness: 0.05, roughness: 0.22, clearcoat: 0.3, clearcoatRoughness: 0.3, envMapIntensity: 0.45, specularIntensity: 0.5, transparent: true, opacity: 0.78, side: DS }),
   rose: new THREE.MeshPhysicalMaterial({ color: 0xf0a8e0, roughness: 0.06, transmission: 0.6, thickness: 0.8, ior: 1.5, flatShading: true, emissive: 0x401030, emissiveIntensity: 0.4, transparent: true, opacity: 0.92 }),
   water: new THREE.MeshPhysicalMaterial({ color: 0x9ad6ff, roughness: 0.04, clearcoat: 1, clearcoatRoughness: 0.05, transparent: true, opacity: 0.72, envMapIntensity: 2.2, emissive: 0x1d5f9a, emissiveIntensity: 0.45 }),
 });
-const barkMat = () => nmats().bark, ironMat = () => nmats().iron, mudMat = () => nmats().mud, boneMat = () => nmats().bone, salamanderMat = () => nmats().salamander, mirrorIce = () => nmats().mirrorIce, roseCrystal = () => nmats().rose;
+const barkMat = () => nmats().bark, ironMat = () => nmats().iron, mudMat = () => nmats().mud, boneMat = () => nmats().bone, mirrorIce = () => nmats().mirrorIce, roseCrystal = () => nmats().rose;
 // Water given a body: shared for doubles, fresh (so it can fade and be disposed) for a dragon.
 const waterBody = (fresh = false) => (fresh ? nmats().water.clone() : nmats().water);
 // The spiralling sphere: bands of chakra winding round it in every direction at once, bright at the rim.
@@ -617,8 +616,9 @@ export class SchoolFX {
   // --- Wind ---
   acc_feathers(p, d, c, s) { const list = []; for (let i = 0; i < 7; i++) { const m = new THREE.Mesh(PV, shade(0xf8f8f4, 0.9)); m.scale.set(0.05, 0.2, 1); m.position.copy(p).add(new V3(rnd(-1.5, 1.5) * s, rnd(2, 3.5), rnd(-1.5, 1.5) * s)); m.userData.ph = Math.random() * 6; list.push(m); }
     this.movers(list, 3, (m, t, dt) => { m.position.y -= dt * 0.6; m.position.x += Math.sin(t * 2.4 + m.userData.ph) * dt * 1.2; m.rotation.z = Math.sin(t * 2.4 + m.userData.ph) * 0.9; m.rotation.y += dt; }); }
-  acc_shockCone(p, d, c, s) { const at = this.me.clone().add(new V3(0, 1.4, 0)); for (let i = 0; i < 3; i++) { const m = new THREE.Mesh(TORUS, sglow(0xf4fbff, 1.6, 0.5)), q = at.clone().addScaledVector(d, 1.2 + i * 1.4); m.position.copy(q); m.lookAt(q.clone().add(d)); const t0 = i * 0.05;
-    this.add(m, t0 + 0.4, (k, o) => { const t = k * (t0 + 0.4) - t0; o.visible = t > 0; if (t > 0) { o.scale.setScalar((0.4 + i * 0.35 + t * 2) * s); o.material.opacity = 0.5 * (1 - t / 0.4); } }); } }
+  acc_shockCone(p, d, c, s) { const at = this.me.clone().add(new V3(0, 1.4, 0)), side = new V3(d.z, 0, -d.x);
+    // Pushed air: rings of bent light, not of glow.
+    this.add(new THREE.Group(), 0.4, k => { const q = at.clone().addScaledVector(d, 1.2 + k * 4), w = (0.4 + k * 2) * s; for (let i = 0; i < 3; i++) { const a = Math.random() * 6.28, r = q.clone().addScaledVector(side, Math.cos(a) * w).add(new V3(0, Math.sin(a) * w, 0)); this.g.haze?.heat(r.x, r.y, r.z, 0.8 + w * 0.6, 0.2, 2); } }); }
   acc_speedLines(p, d, c, s) { for (let i = 0; i < 16; i++) { const m = new THREE.Mesh(STREAK, new THREE.MeshBasicMaterial({ map: streakTex(), color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, side: DS })), a = i / 16 * Math.PI * 2, y = rnd(0.3, 2.6);
     this.add(m, 0.45, (k, o) => { const q = this.me, r = (5 - k * 4.5) * s; o.position.set(q.x + Math.cos(a) * r, q.y + y, q.z + Math.sin(a) * r); o.lookAt(q.x, q.y + y, q.z); o.rotateY(Math.PI / 2); o.scale.set(2.2, 0.05, 1); o.material.opacity = 0.5 * Math.sin(k * Math.PI); }); } }
   // --- Thunder ---
@@ -998,12 +998,14 @@ export class SchoolFX {
   }
   // A roar: rings of force rolling out of the mouth down the aim. o: { dir, color, delay, length }.
   fx_roar(o) {
-    const d = new V3(o.dir.x, 0, o.dir.z).normalize(), col = o.color || 0xffffff, L = o.length || 14, delay = o.delay || 0;
-    for (let i = 0; i < 6; i++) { const r = new THREE.Mesh(TORUS, sglow(col, 2.4, 0.9)), t0 = delay + i * 0.04;
-      this.add(r, t0 + 0.5, (k, m) => { const t = k * (t0 + 0.5) - t0; m.visible = t > 0; if (t <= 0) return; const e = t / 0.5, p = this.me;
-        m.position.set(p.x, p.y + 1.6, p.z).addScaledVector(d, 0.6 + e * L); m.lookAt(m.position.clone().add(d)); m.scale.setScalar(0.4 + e * 2.6); m.material.opacity = 0.9 * (1 - e); }); }
-    const cone = new THREE.Mesh(new THREE.ConeGeometry(1, 1, 24, 1, true), glow(col, 1.4, 0.35)); cone.geometry.translate(0, -0.5, 0); cone.geometry.rotateX(-Math.PI / 2);
-    this.add(cone, delay + 0.45, (k, m) => { const t = k * (delay + 0.45) - delay; m.visible = t > 0; if (t <= 0) return; const e = t / 0.45, p = this.me; m.position.set(p.x, p.y + 1.6, p.z).addScaledVector(d, 0.5); m.lookAt(m.position.clone().sub(d)); m.scale.set(3 * e, 3 * e, L * ease(e * 2)); m.material.opacity = 0.35 * (1 - e); }, m => m.geometry.dispose());
+    // A roar of wind is air, and air does not glow: the front of it is seen as a ripple of bent light running down the
+    // aim, widening as it goes, with the breath's own spray of fine droplets and torn grass on it (the gust raises the dust).
+    const d = new V3(o.dir.x, 0, o.dir.z).normalize(), L = o.length || 14, delay = o.delay || 0, side = new V3(d.z, 0, -d.x), haze = this.g.haze, P = this.P;
+    this.add(new THREE.Group(), delay + 0.55, (k, g, dt) => { const t = k * (delay + 0.55) - delay; if (t <= 0) return; const e = Math.min(1, t / 0.5), p = this.me, w = 0.5 + e * 2.8;
+      const front = new V3(p.x, p.y + 1.6, p.z).addScaledVector(d, 0.8 + e * L);
+      for (let i = 0; i < 4; i++) { const a = Math.random() * 6.28, q = front.clone().addScaledVector(side, Math.cos(a) * w).add(new V3(0, Math.sin(a) * w * 0.7, 0)); haze?.heat(q.x, q.y, q.z, 1.2 + e * 1.5, 0.25, 2.4); }
+      if (P.streaks) for (let i = 0; i < Math.ceil(dt * 90); i++) { const q = front.clone().addScaledVector(side, rnd(-w, w)).add(new V3(0, rnd(-w, w) * 0.6, 0)); P.streaks.emit(q.x, q.y, q.z, d.x * rnd(22, 30), rnd(-0.5, 0.5), d.z * rnd(22, 30), 0xe6eef2, 0.025, rnd(0.12, 0.22), 0, 0); }
+      if (Math.random() < 0.5) this.emit(front.clone().addScaledVector(side, rnd(-w, w)), d.clone().multiplyScalar(rnd(10, 16)).add(new V3(0, rnd(0, 2), 0)), 0x6a7a3a, 0.09, 0.7, KIND.spark, -6, 0.6); });
   }
   // Taking over a beast's soul: its shape round you in light. o: { kind: 'mantis'|'ox', color, duration }.
   fx_soul(o) {
@@ -1103,12 +1105,19 @@ export class SchoolFX {
   }
   // A sphere of light in every colour you hold, closing over a place. o: { pos, radius, duration, colors }.
   fx_orb(o) {
+    // Not a ball of paint: a sphere of bent air, seen by what it does to the light through it and by its faint coloured
+    // edge, with dust, grass and motes of the five colours dragged spiralling in towards the middle.
     const p = this.at(o.pos), R = o.radius || 6, life = o.duration || 2, cols = o.colors || [0xffffff], grp = new THREE.Group();
-    const sh = new THREE.Mesh(SPH, shellMat({ a: 0x101010, b: 0x202020, rim: 0xffffff, op: 0.7, bands: 18 })); grp.add(sh);
-    const rings = cols.map((c, i) => { const r = new THREE.Mesh(TORUS, sglow(c, 2.4, 0.9)); r.rotation.set(i * 0.6, i * 1.1, 0); grp.add(r); return r; });
-    grp.position.copy(p).add(new V3(0, R * 0.35, 0));
-    this.add(grp, life, (k, g, dt) => { const on = ease(k * 4), close = k > 0.8 ? 1 - (k - 0.8) / 0.2 * 0.85 : 1;
-      sh.scale.setScalar(R * on * close); sh.material.uniforms.uTime.value = k * life; rings.forEach((r, i) => { r.scale.setScalar(R * 1.05 * on * close); r.rotation.y += dt * (1 + i * 0.4); r.rotation.x += dt * 0.7; }); });
+    const sh = new THREE.Mesh(SPH, shellMat({ a: 0x050505, b: 0x0a0a0c, rim: 0xcfd8e8, op: 0.22, bands: 0 })); grp.add(sh);
+    const c = grp.position.copy(p).add(new V3(0, R * 0.35, 0)).clone(), dust = this.g.particles;
+    this.light(c, 0xeef2ff, 60, R * 3, life, 0);
+    this.add(grp, life, (k, g, dt) => { const on = ease(k * 4), close = k > 0.8 ? 1 - (k - 0.8) / 0.2 * 0.85 : 1, r = R * on * close;
+      sh.scale.setScalar(r); sh.material.uniforms.uTime.value = k * life;
+      for (let i = 0; i < 3; i++) { const a = Math.random() * 6.28, b = Math.acos(rnd(-1, 1)); this.g.haze?.heat(c.x + Math.sin(b) * Math.cos(a) * r, c.y + Math.cos(b) * r, c.z + Math.sin(b) * Math.sin(a) * r, R * 0.9, 0.35, 1.6); }
+      for (let i = 0; i < Math.ceil(dt * 120); i++) { const a = Math.random() * 6.28, rr = r * rnd(0.7, 1), y = rnd(-0.3, 0.9) * r, q = new V3(c.x + Math.cos(a) * rr, c.y + y, c.z + Math.sin(a) * rr);
+        const v = new V3(c.x - q.x, c.y - q.y, c.z - q.z).multiplyScalar(1.4).add(new V3(-Math.sin(a) * 5, 0, Math.cos(a) * 5));
+        if (i % 3) this.emit(q, v, cols[i % cols.length], 0.07, 0.45, KIND.spark, 0, 0.5); else this.smoke(q, v.multiplyScalar(0.6), 0x9a8e78, rnd(0.6, 1.1), 0.9, 1.2, 0, 1); }
+      if (Math.random() < dt * 6) dust?.dust?.({ x: c.x + rnd(-R, R) * 0.6, z: c.z + rnd(-R, R) * 0.6 }, 1.2, { count: 3, life: 0.8 }); });
   }
   // A greatsword of black that cuts qi, swept through a half-circle. o: { dir, length, over }.
   fx_blade(o) {
@@ -1389,18 +1398,52 @@ export class SchoolFX {
     for (let i = 0; i < 3; i++) this.acc_glint(h, null, 0xffffff, 0.3);
   }
   fx_salamander(o) {
-    const at = this.at(o.pos), d = new V3(o.dir?.x ?? 0, 0, o.dir?.z ?? -1).normalize(), life = o.life || 3.4, skin = salamanderMat(), g = new THREE.Group();
-    const body = new THREE.Mesh(SPH, skin); body.scale.set(2.2, 1.3, 4); body.position.y = 1.6; g.add(body);
-    const head = new THREE.Mesh(SPH, skin); head.scale.set(1.7, 1, 1.9); head.position.set(0, 2, 4.4); g.add(head);
-    const tail = new THREE.Mesh(CONE, skin); tail.scale.set(0.9, 3.4, 0.9); tail.rotation.x = -Math.PI / 2 - 0.1; tail.position.set(0, 1.3, -5.2); g.add(tail);
-    for (const [sx, sz] of [[-1, 1.8], [1, 1.8], [-1, -1.8], [1, -1.8]]) { const leg = new THREE.Mesh(CYL, skin); leg.scale.set(0.55, 2, 0.55); leg.position.set(sx * 2, 0.8, sz); leg.rotation.z = sx * 0.5; g.add(leg); }
-    for (const sx of [-1, 1]) { const eye = new THREE.Mesh(SPH, sglow(0xffd040, 1.8)); eye.scale.setScalar(0.22); eye.position.set(sx * 1, 2.6, 5.4); g.add(eye); }
-    g.traverse(m => { m.castShadow = true; }); g.position.copy(at); g.rotation.y = Math.atan2(d.x, d.z);
+    const at = this.at(o.pos), d = new V3(o.dir?.x ?? 0, 0, o.dir?.z ?? -1).normalize(), life = o.life || 3.4, g = new THREE.Group(), geos = [];
+    // A living animal, not a toy: one smooth body from the tail tip to the snout, bent in an S, thick at the shoulders and
+    // flat across the head, its wet skin black-brown on the back with blotches of fire-orange and a pale belly.
+    const skin = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.5, clearcoat: 0.35, clearcoatRoughness: 0.45, sheen: 0.2, sheenColor: 0xff8040 });
+    const hash = (x, y, z) => { const v = Math.sin(x * 12.9898 + y * 78.233 + z * 37.719) * 43758.5453; return v - Math.floor(v); };
+    const noise = (x, y, z) => { const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z), fx = x - ix, fy = y - iy, fz = z - iz, u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy), w = fz * fz * (3 - 2 * fz), L = (a, b, t) => a + (b - a) * t;
+      return L(L(L(hash(ix, iy, iz), hash(ix + 1, iy, iz), u), L(hash(ix, iy + 1, iz), hash(ix + 1, iy + 1, iz), u), v), L(L(hash(ix, iy, iz + 1), hash(ix + 1, iy, iz + 1), u), L(hash(ix, iy + 1, iz + 1), hash(ix + 1, iy + 1, iz + 1), u), v), w); };
+    const back = new THREE.Color(0x1c1410), blot = new THREE.Color(0xd8561a), belly = new THREE.Color(0xc88a52), c = new THREE.Color();
+    const paint = (geo, mid) => { const P = geo.attributes.position, cols = new Float32Array(P.count * 3);
+      for (let i = 0; i < P.count; i++) { const x = P.getX(i), y = P.getY(i), z = P.getZ(i), n = noise(x * 1.1, y * 1.1, z * 1.1) * 0.7 + noise(x * 3, y * 3, z * 3) * 0.3;
+        c.copy(back).lerp(blot, Math.max(0, Math.min(1, (n - 0.52) * 9))); c.lerp(belly, Math.max(0, Math.min(1, (mid(i) - y) * 1.4 - 0.1)));
+        c.multiplyScalar(0.85 + hash(x * 7, y * 7, z * 7) * 0.25); cols.set([c.r, c.g, c.b], i * 3); }
+      geo.setAttribute('color', new THREE.BufferAttribute(cols, 3)); geo.computeVertexNormals(); geos.push(geo); return geo; };
+    const spine = new THREE.CatmullRomCurve3([[2.6, 0.3, -6.6], [0.6, 0.38, -6.2], [0.4, 0.9, -3.6], [-0.2, 1.5, -1.0], [0, 1.75, 1.4], [0.12, 1.85, 3.4], [0, 1.9, 4.9], [0, 1.8, 5.9]].map(q => new V3(...q)));
+    const TS = 120, RS = 20, body = new THREE.TubeGeometry(spine, TS, 1, RS, false), P = body.attributes.position, mids = [];
+    const prof = u => u < 0.5 ? 0.1 + 1.0 * (u / 0.5) ** 1.1 : u < 0.72 ? 1.1 + 0.5 * Math.sin((u - 0.5) / 0.22 * Math.PI) : u < 0.8 ? 1.1 - (u - 0.72) / 0.08 * 0.2 : u < 0.95 ? 0.9 + 0.22 * Math.sin((u - 0.8) / 0.15 * Math.PI) : 0.9 * Math.max(0, 1 - (u - 0.95) / 0.05) ** 0.5 + 0.02;
+    for (let i = 0; i < P.count; i++) { const u = Math.floor(i / (RS + 1)) / TS, cen = spine.getPointAt(u), v = new V3().fromBufferAttribute(P, i).sub(cen), r = prof(u);
+      // Flatter than round, wide across the head; the skin is lumpy with glands along the back.
+      const wide = u > 0.8 ? 1.25 : 1.08, flat = u > 0.8 ? 0.58 : 0.72, lump = 1 + (noise(cen.x * 2 + v.x * 3, v.y * 3, cen.z * 2) - 0.5) * 0.12 + (v.y > 0 && u > 0.45 && u < 0.78 ? Math.max(0, Math.sin(u * 140)) * 0.05 : 0);
+      v.set(v.x * r * wide * lump, v.y * r * flat * lump, v.z * r * lump); P.setXYZ(i, cen.x + v.x, cen.y + v.y, cen.z + v.z); mids.push(cen.y); }
+    const bm = new THREE.Mesh(paint(body, i => mids[i]), skin); g.add(bm);
+    // Four splayed legs: the upper limb out to the side, the forearm down, a broad foot with four blunt toes on the ground.
+    for (const [sx, z, u] of [[-1, 3.0, 0.72], [1, 3.0, 0.72], [-1, -2.6, 0.5], [1, -2.6, 0.5]]) {
+      const hip = spine.getPointAt(u).clone().add(new V3(sx * 0.9, -0.3, 0)), knee = hip.clone().add(new V3(sx * 1.3, -0.1, z > 0 ? 0.4 : -0.3)), foot = new V3(knee.x + sx * 0.35, 0.18, knee.z + (z > 0 ? 0.5 : -0.1));
+      for (const [a, b, r0, r1] of [[hip, knee, 0.78, 0.6], [knee, foot, 0.6, 0.45]]) {
+        const L = a.distanceTo(b), geo = new THREE.CapsuleGeometry((r0 + r1) / 2, L, 6, 14); geo.translate(0, L / 2, 0); const m = new THREE.Mesh(geo, skin);
+        m.position.copy(a); m.quaternion.setFromUnitVectors(UP, b.clone().sub(a).normalize()); paint(geo, () => 0.2); g.add(m); }
+      for (let t = 0; t < 4; t++) { const a = (t - 1.5) * 0.45 + (sx > 0 ? -0.3 : 0.3), geo = new THREE.CapsuleGeometry(0.17, 0.6, 4, 8); geo.rotateX(Math.PI / 2); const m = new THREE.Mesh(paint(geo, () => 1), skin);
+        m.position.set(foot.x + Math.sin(a + (sx > 0 ? 0.8 : -0.8)) * 0.45, 0.13, foot.z + Math.cos(a + (sx > 0 ? 0.8 : -0.8)) * 0.45); m.rotation.y = a + (sx > 0 ? 0.8 : -0.8); g.add(m); }
+    }
+    // Wet black eyes that catch the sky, set high on the flat head.
+    const eyeM = new THREE.MeshPhysicalMaterial({ color: 0x050505, roughness: 0.05, clearcoat: 1, clearcoatRoughness: 0.02 });
+    for (const sx of [-1, 1]) { const q = spine.getPointAt(0.9), eye = new THREE.Mesh(SPH, eyeM); eye.scale.set(0.26, 0.24, 0.3); eye.position.set(q.x + sx * 0.85, q.y + 0.42, q.z); g.add(eye); }
+    g.traverse(m => { m.castShadow = true; m.receiveShadow = true; }); // It lands half side-on, so it is seen as an animal in profile and not as a tail pointed at you.
+    const yaw = Math.atan2(d.x, d.z) + 0.6; g.position.copy(at); g.rotation.y = yaw; g.scale.setScalar(0.92);
+    const snout = new V3(0, 1.7, 6.4);
     this.poof(at.clone(), 3.2); this.g.shake?.(0.2);
-    this.fx.add(g, life, (k, o, dt) => { const t = k * life, fall = clamp01(t / 0.5); o.position.y = at.y + 9 * (1 - fall * fall);
-      if (t >= 0.5 && !o.userData.landed) { o.userData.landed = true; this.g.particles.dust(at, 6, { life: 2 }); this.acc_cracks(at, null, 0, 2.5); }
-      if (t > 1.6 && t < 2.3) { const m = o.position.clone().add(new V3(0, 2, 0)).addScaledVector(d, 5.6); for (let i = 0; i < Math.ceil(dt * 200); i++) this.emit(m, d.clone().multiplyScalar(rnd(10, 16)).add(new V3(rnd(-3, 3), rnd(-1, 1.5), rnd(-3, 3))), Math.random() < 0.4 ? 0xffd070 : 0xff5a1a, rnd(0.8, 1.4), rnd(0.4, 0.7), KIND.flame, 1, 1.2); }
-      if (t > life - 0.1 && !o.userData.gone) { o.userData.gone = true; this.poof(at.clone(), 3); } }, { dispose: false });
+    this.add(g, life, (k, o, dt) => { const t = k * life, fall = clamp01(t / 0.5); o.position.y = at.y + 9 * (1 - fall * fall);
+      // It breathes: the body swells and settles; the head turns a little as it looks over the beasts.
+      bm.scale.set(1 + Math.sin(t * 5) * 0.015, 1 + Math.sin(t * 5) * 0.03, 1); o.rotation.y = yaw + Math.sin(t * 1.3) * 0.06;
+      if (t >= 0.5 && !o.userData.landed) { o.userData.landed = true; this.g.particles.dust(at, 6, { life: 2 }); this.acc_cracks(at, null, 0, 2.5); this.g.haze?.shock(at, 9, 0.5, 1.4); }
+      if (t > 1.6 && t < 2.3) { const m = o.localToWorld(snout.clone()), dw = new V3(Math.sin(o.rotation.y), 0, Math.cos(o.rotation.y));
+        if (!o.userData.lit) { o.userData.lit = true; this.light(m.clone().addScaledVector(dw, 4), 0xff7a2a, 80, 18, 0.9, 0); }
+        for (let i = 0; i < Math.ceil(dt * 200); i++) this.emit(m, dw.clone().multiplyScalar(rnd(10, 16)).add(new V3(rnd(-3, 3), rnd(-1, 1.5), rnd(-3, 3))), Math.random() < 0.4 ? 0xffd070 : 0xff5a1a, rnd(0.8, 1.4), rnd(0.4, 0.7), KIND.flame, 1, 1.2);
+        if (Math.random() < 0.5) this.smoke(m.clone().addScaledVector(dw, rnd(4, 8)), dw.clone().multiplyScalar(4).add(new V3(0, 2, 0)), 0x2a2420, 1.3, 1.6, 1.6, 0.8, 1.2); }
+      if (t > life - 0.1 && !o.userData.gone) { o.userData.gone = true; this.poof(at.clone(), 3); } }, () => geos.forEach(x => x.dispose()));
   }
   fx_waterfall(o) {
     const p = this.at(o.pos), d = new V3(o.dir?.x ?? 0, 0, o.dir?.z ?? -1).normalize(), piv = new THREE.Group(), mat = waterSheet(), wall = new THREE.Mesh(new THREE.PlaneGeometry(16, 11, 1, 1), mat);

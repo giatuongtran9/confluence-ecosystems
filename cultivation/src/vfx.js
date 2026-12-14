@@ -588,7 +588,7 @@ const PYRO_GLSL = `${NOISE_GLSL}
   }`;
 
 // 3D volumetric cauliflower pyro explosion material (NormalBlending: dark sunlit carbon soot cracking open with searing blackbody fire inside).
-export function pyroMaterial({ mode = 0, scale = 2.4, seed = 0, roll = 0 } = {}) {
+export function pyroMaterial({ mode = 0, scale = 2.4, seed = 0, roll = 0, opacity = 1 } = {}) {
   return new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
@@ -597,6 +597,7 @@ export function pyroMaterial({ mode = 0, scale = 2.4, seed = 0, roll = 0 } = {})
       uScale: { value: scale },
       uSeed: { value: seed },
       uRoll: { value: roll },
+      uOp: { value: opacity },
       uSun: { value: new THREE.Vector3(0.55, 0.76, 0.35).normalize() },
     },
     vertexShader: `${PYRO_GLSL}
@@ -624,7 +625,7 @@ export function pyroMaterial({ mode = 0, scale = 2.4, seed = 0, roll = 0 } = {})
         gl_Position = projectionMatrix * viewMatrix * wp;
       }`,
     fragmentShader: `${PYRO_GLSL}
-      uniform float uTime, uProg, uMode, uScale, uSeed;
+      uniform float uTime, uProg, uMode, uScale, uSeed, uOp;
       uniform vec3 uSun;
       varying vec3 vObj; varying vec3 vWPos; varying vec3 vWNorm; varying float vDisp;
       void main(){
@@ -663,7 +664,7 @@ export function pyroMaterial({ mode = 0, scale = 2.4, seed = 0, roll = 0 } = {})
         float alpha = smoothstep(erode * 1.15 - 0.12, erode * 1.15 + 0.34, vDisp * 0.65 + fine * 0.55) * edgeSoft;
         alpha *= smoothstep(0.0, 0.04, uProg) * (1.0 - smoothstep(0.86, 1.0, uProg));
         if (!(alpha >= 0.008)) discard;
-        gl_FragColor = vec4(col, clamp(alpha * 0.97, 0.0, 0.98));
+        gl_FragColor = vec4(col, clamp(alpha * 0.97 * uOp, 0.0, 0.98));
       }`,
     transparent: true,
     depthWrite: false,
@@ -1065,6 +1066,12 @@ export function projectileMesh(style, color, size = 1) {
       const f1 = flameMesh(G.fsphere, flameMaterial(0xfff6d8, 0xff8a22, 0xa81c04, { speed: 5.5, scale: 3.2 })); f1.scale.set(0.58, 0.58, 0.92); f1.position.z = -0.14; grp.add(f1);
       const f2 = flameMesh(G.fsphere, flameMaterial(0xffb858, 0xe8440a, 0x3a0802, { opacity: 0.72, speed: 6.8, scale: 4.1 })); f2.scale.set(0.86, 0.86, 1.55); f2.position.z = -0.36; grp.add(f2);
       const f3 = flameMesh(G.fsphere, flameMaterial(0xff6a20, 0x8a1604, 0x160301, { opacity: 0.42, speed: 7.5, scale: 4.8 })); f3.scale.set(1.08, 1.08, 2.15); f3.position.z = -0.62; grp.add(f3);
+      // A ball of fire as big as a house is mostly smoke: black soot rolls over it, torn open where the fire burns through.
+      if (size >= 2) {
+        const pm = pyroMaterial({ scale: 2.6, seed: Math.random() * 17, opacity: 0.8 }); pm.uniforms.uProg.value = 0.2;
+        const soot = new THREE.Mesh(G.fireball, pm); soot.scale.set(0.68, 0.66, 0.9); soot.position.z = -0.12; soot.renderOrder = 3;
+        soot.onBeforeRender = () => { pm.uniforms.uTime.value = performance.now() / 1000; soot.rotation.x -= 0.02; }; grp.add(soot);
+      }
       break;
     }
     case 'ember': core = add(G.sphere, glowMat(0xffd8a0, 2.4), 0.08, 0.08, 0.08); add(G.sphere, auraMat(color, 1.8, 1, { pow: 1.4 }), 0.24, 0.24, 0.24); break;
@@ -1152,7 +1159,8 @@ export function projectileMesh(style, color, size = 1) {
     case 'chaos': core = add(G.sphere, auraMat(0xffffff, 2.6, 1, { pow: 2.2 }), 0.22, 0.22, 0.22); add(G.sphere, auraMat(0x9a7aff, 1.6, 1, { pow: 1.2 }), 0.62, 0.62, 0.62); break;
     default: core = add(G.sphere, auraMat(0xffffff, 2, 1, { pow: 2.5 }), 0.12, 0.12, 0.12); add(G.sphere, auraMat(color, 1.8, 1, { pow: 1.3 }), 0.38, 0.38, 0.38);
   }
-  grp.scale.setScalar(size * 1.45); grp.userData.core = core;
+  // A big fireball is drawn the size it hits, not swollen past it: past a size of 1.5 it grows more slowly.
+  grp.scale.setScalar(style === 'fireball' && size > 1.5 ? 1.45 * 1.5 * (size / 1.5) ** 0.55 : size * 1.45); grp.userData.core = core;
   return grp;
 }
 

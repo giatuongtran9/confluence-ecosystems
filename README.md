@@ -132,6 +132,11 @@ A second, separate game lives in `cultivation/`: a third-person cultivation sand
     - A bright ball of light is also a lamp: while it lasts it lights the ground and the beasts round it in its own colour.
     - Flourishes, guards, parries and clashes throw streaking sparks instead of coloured blobs.
     - A double jump kicks up dust, and beasts arrive in a puff of dust instead of a violet burst.
+  - **Air does not glow; big things are made of real stuff.**
+    - A roar of wind and a pushed blast of air show as a ripple of bent light running down the aim, with streaks and torn grass, instead of glowing white rings.
+    - A fireball as tall as a house rolls with black soot torn open by the fire burning through it, and is drawn the size it hits instead of swelling to fill the screen.
+    - The summoned salamander is one smooth animal, bent in an S, with stout splayed legs and wet, mottled black-and-orange skin. It lands half side-on, breathes, turns its head and lights the field when it breathes fire.
+    - The five-phase sphere is a lens of bent air with a faint rim. Dust and motes of the five colours are dragged spiralling into it, instead of a white dome ringed with neon.
 - Three modes:
   - **Wander the Valley:** a sandbox with practice dummies.
   - **Beast Tide:** endless waves.
