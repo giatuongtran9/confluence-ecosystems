@@ -193,3 +193,58 @@ export class LensPass extends Pass {
     renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer); this.qOut.render(renderer);
   }
 }
+
+// The camera itself: what is far off goes soft, as a lens focused on the fight leaves the mountains a little out of
+// focus (and a blade of grass right against the lens blurs to nothing); and while the camera turns or rushes, the
+// world smears along the way it moved over the time the shutter was open. Both read the depth the scene was drawn with,
+// so this pass sits right after the scene is rendered. Near things (the cultivator, a beast in your face) are kept out
+// of the smear, since the camera follows them and they do not move across the picture.
+export class CameraPass extends Pass {
+  constructor(camera) {
+    super();
+    this.camera = camera; this.prev = new THREE.Matrix4(); this.first = true; this.dt = 1 / 60; this.blur = 1; this.dof = 1;
+    this.quad = new FullScreenQuad(new THREE.ShaderMaterial({
+      uniforms: { tDiffuse: { value: null }, tDepth: { value: null }, uInvProj: { value: new THREE.Matrix4() }, uCamWorld: { value: new THREE.Matrix4() },
+        uPrev: { value: new THREE.Matrix4() }, uNear: { value: 0.1 }, uFar: { value: 3000 }, uRes: { value: new THREE.Vector2(1, 1) }, uShutter: { value: 0.5 }, uBlur: { value: 1 }, uDof: { value: 1 }, uFocus: { value: 9 } },
+      vertexShader: VS,
+      fragmentShader: `uniform sampler2D tDiffuse, tDepth; uniform mat4 uInvProj, uCamWorld, uPrev; uniform float uNear, uFar, uShutter, uBlur, uDof, uFocus; uniform vec2 uRes; varying vec2 vUv;
+        float lin(float d){ float z = d * 2.0 - 1.0; return 2.0 * uNear * uFar / (uFar + uNear - z * (uFar - uNear)); }
+        // Circle of confusion in pixels: sharp across the fighting ground, soft far off, very soft right at the lens.
+        float coc(float z){ float far = smoothstep(uFocus * 3.5, uFocus * 14.0, z) * 5.0, near = (1.0 - smoothstep(0.6, 1.8, z)) * 7.0; return (far + near) * uDof * uRes.y / 1080.0; }
+        const vec2 DISC[12] = vec2[12](vec2(0.0,1.0),vec2(0.866,0.5),vec2(0.866,-0.5),vec2(0.0,-1.0),vec2(-0.866,-0.5),vec2(-0.866,0.5),
+          vec2(0.0,0.5),vec2(0.433,0.25),vec2(0.433,-0.25),vec2(0.0,-0.5),vec2(-0.433,-0.25),vec2(-0.433,0.25));
+        void main(){
+          float d = texture2D(tDepth, vUv).r, z = lin(d);
+          vec4 base = texture2D(tDiffuse, vUv); vec3 col = base.rgb;
+          // Depth of field: gather from a disc, taking only samples at least as blurred as they would spread.
+          float c = coc(z);
+          if (c > 0.35) { vec3 acc = col; float w = 1.0;
+            for (int i = 0; i < 12; i++) { vec2 uv = vUv + DISC[i] * c / uRes; float cz = coc(lin(texture2D(tDepth, uv).r)); float k = smoothstep(0.0, 1.0, cz / max(c, 1e-3) + 0.15);
+              acc += texture2D(tDiffuse, uv).rgb * k; w += k; }
+            col = acc / w; }
+          // Motion blur from the camera's own movement: where this point of the world was on the last frame.
+          float far = smoothstep(6.0, 14.0, z) * uBlur;
+          if (far > 0.0) {
+            vec4 vp = uInvProj * vec4(vUv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0); vp /= vp.w;
+            vec4 wp = uCamWorld * vp; vec4 pp = uPrev * wp; vec2 puv = pp.xy / pp.w * 0.5 + 0.5;
+            vec2 v = (vUv - puv) * uShutter * far; float len = length(v * uRes), mx = 28.0 * uRes.y / 1080.0;
+            if (len > mx) v *= mx / len;
+            if (len > 0.6) { vec3 acc = vec3(0.0); for (int i = 0; i < 8; i++) acc += texture2D(tDiffuse, vUv - v * (float(i) / 7.0 - 0.5)).rgb; col = mix(col, acc / 8.0, far); }
+          }
+          gl_FragColor = vec4(col, base.a); }`,
+      depthTest: false, depthWrite: false,
+    }));
+  }
+  setSize(w, h) { this.quad.material.uniforms.uRes.value.set(w, h); }
+  render(renderer, writeBuffer, readBuffer) {
+    const u = this.quad.material.uniforms, cam = this.camera;
+    const vp = new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+    if (this.first) { this.prev.copy(vp); this.first = false; }
+    u.tDiffuse.value = readBuffer.texture; u.tDepth.value = readBuffer.depthTexture; u.uInvProj.value.copy(cam.projectionMatrixInverse); u.uCamWorld.value.copy(cam.matrixWorld);
+    u.uPrev.value.copy(this.prev); u.uNear.value = cam.near; u.uFar.value = cam.far; u.uBlur.value = this.blur; u.uDof.value = this.dof;
+    // The shutter is open half of each frame, but no longer than a 1/30 s frame would hold it.
+    u.uShutter.value = 0.5 * Math.min(1, (1 / 30) / Math.max(1e-3, this.dt));
+    renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer); this.quad.render(renderer);
+    this.prev.copy(vp);
+  }
+}

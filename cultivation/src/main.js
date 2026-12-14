@@ -8,7 +8,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { loadValleyPBRProps } from './pbrAssets.js';
 import { Particles, Smoke, Streaks, Transients, GEO, hdr, soften } from './vfx.js';
-import { HazePass, LensPass } from './realism.js';
+import { HazePass, LensPass, CameraPass } from './realism.js';
 import { createPlayer, setPlayerRoots, updatePlayerVisuals, createEnemy, updateEnemy, ARENA_RADIUS } from './actors.js';
 import { World, WATER, SUN_DIR, FOG_COLOR, skyMaterial } from './world.js';
 import { Combat } from './combat.js';
@@ -44,8 +44,13 @@ class Game {
     scene.fog = new THREE.FogExp2(FOG_COLOR, 0.0029);
     this.camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 3000);
     // Multisampled HDR target so edges stay smooth through the post-processing.
-    this.composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: 4 }));
+    // It keeps the depth it was drawn with, for the camera's focus and motion blur.
+    const target = new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: 4 });
+    target.depthTexture = new THREE.DepthTexture(innerWidth, innerHeight); target.depthTexture.type = THREE.UnsignedIntType;
+    this.composer = new EffectComposer(renderer, target);
     this.composer.addPass(new RenderPass(scene, this.camera));
+    // The camera: soft focus far off and right at the lens, and motion blur while it turns or rushes (see realism.js).
+    this.cameraPass = new CameraPass(this.camera); this.composer.addPass(this.cameraPass);
     // Ground-Truth Ambient Occlusion (GTAO) for realistic contact shadows under buildings, rocks, lanterns, and feet.
     this.gtao = new GTAOPass(scene, this.camera, innerWidth, innerHeight);
     this.gtao.output = GTAOPass.OUTPUT.Default;
@@ -857,6 +862,7 @@ class Game {
     const p = this.player.pos;
     this.sun.position.set(p.x + SUN_DIR.x * 110, p.y + SUN_DIR.y * 110, p.z + SUN_DIR.z * 110); this.sun.target.position.set(p.x, p.y, p.z);
     this.ui.update(this.paused ? 0 : dt);
+    this.cameraPass.dt = dt || 1 / 60;
     this.composer.render();
   }
 
@@ -866,7 +872,7 @@ class Game {
     this.quality = q;
     this.renderer.setPixelRatio(Q.pr); this.composer.setPixelRatio(Q.pr);
     this.sun.shadow.mapSize.set(Q.sh, Q.sh); if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; }
-    this.world.grassFar.value = Q.far; this.lens.shafts = q < 2 ? 1 : 0; if (this.gtao) this.gtao.enabled = q === 0;
+    this.world.grassFar.value = Q.far; this.lens.shafts = q < 2 ? 1 : 0; this.cameraPass.enabled = q < 2; if (this.gtao) this.gtao.enabled = q === 0;
     this.resize();
     if (announce) this.ui.toast(`Graphics: ${['High', 'Medium', 'Low'][q]} · press G to change`);
   }
