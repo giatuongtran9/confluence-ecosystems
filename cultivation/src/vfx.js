@@ -75,6 +75,17 @@ const ATLAS_UV = `vec2 atlasUv(vec2 pc, float rot, float kind){
     return mix(c3, c4, (t - 0.84) / 0.16);
   }`;
 
+// Reading a frame of a baked 8x8 flipbook (see tools/bake_flipbooks.py), blending to the next for smooth motion.
+const FLIP_GLSL = `vec4 flipAt(sampler2D t, vec2 pc, float i){ i = mod(i, 64.0); float fx = mod(i, 8.0), fy = floor(i / 8.0);
+      pc = clamp(pc, 0.008, 0.992); return texture2D(t, vec2((fx + pc.x) / 8.0, 1.0 - (fy + pc.y) / 8.0)); }
+    vec4 flip(sampler2D t, vec2 pc, float fr, bool loop){ if (!loop) fr = clamp(fr, 0.0, 62.999); float f0 = floor(fr); return mix(flipAt(t, pc, f0), flipAt(t, pc, f0 + 1.0), fr - f0); }`;
+// The flipbooks load after the game starts; until then the particles draw their procedural look.
+export function loadFlipbooks(particles, smoke, base = '../assets/cultivation/fx/') {
+  const L = new THREE.TextureLoader();
+  const prep = t => { t.colorSpace = THREE.NoColorSpace; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4; return t; };
+  L.load(base + 'fire.png', t => { particles.mat.uniforms.uFire.value = prep(t); particles.mat.uniforms.uFB.value = 1; });
+  if (smoke) L.load(base + 'smoke.png', t => { smoke.mat.uniforms.uSmoke.value = prep(t); smoke.mat.uniforms.uFB.value = 1; });
+}
 export class Particles {
   constructor(scene, max = 12000) {
     this.max = max; this.cursor = 0; this.smoke = null;
@@ -94,19 +105,31 @@ export class Particles {
     g.setAttribute('gy', new THREE.BufferAttribute(this.gy, 1).setUsage(THREE.DynamicDrawUsage));
     this.geo = g;
     this.mat = new THREE.ShaderMaterial({
-      uniforms: { uScale: { value: 600 }, uMap: { value: particleAtlas() }, uTime: { value: 0 } },
+      uniforms: { uScale: { value: 600 }, uMap: { value: particleAtlas() }, uTime: { value: 0 }, uFire: { value: null }, uFB: { value: 0 } },
       vertexShader: `attribute float size; attribute float alpha; attribute vec3 color; attribute float kind; attribute float rot; attribute float age; attribute float gy;
-        varying vec3 vColor; varying float vAlpha; varying float vKind; varying float vRot; varying float vAge; varying float vY; varying float vGy; varying float vSize; uniform float uScale;
+        varying vec3 vColor; varying float vAlpha; varying float vKind; varying float vRot; varying float vAge; varying float vY; varying float vGy; varying float vSize; uniform float uScale; uniform float uFB;
         void main(){ vColor = color; vAlpha = alpha; vKind = kind; vRot = rot; vAge = age; vY = position.y; vGy = gy; vSize = size; vec4 mv = modelViewMatrix * vec4(position,1.0);
-          gl_PointSize = (alpha > 0.0 && mv.z < -0.2) ? clamp(size * uScale / -mv.z * (kind > 0.5 && kind < 1.5 ? 1.35 : 1.0), 0.0, 512.0) : 0.0; gl_Position = projectionMatrix * mv; }`,
-      fragmentShader: `varying vec3 vColor; varying float vAlpha; varying float vKind; varying float vRot; varying float vAge; varying float vY; varying float vGy; varying float vSize; uniform sampler2D uMap; uniform float uTime;
+          gl_PointSize = (alpha > 0.0 && mv.z < -0.2) ? clamp(size * uScale / -mv.z * (kind > 0.5 && kind < 1.5 ? 1.35 + 0.35 * uFB : 1.0), 0.0, 512.0) : 0.0; gl_Position = projectionMatrix * mv; }`,
+      fragmentShader: `varying vec3 vColor; varying float vAlpha; varying float vKind; varying float vRot; varying float vAge; varying float vY; varying float vGy; varying float vSize; uniform sampler2D uMap; uniform float uTime; uniform sampler2D uFire; uniform float uFB;
         ${ATLAS_UV}
+        ${FLIP_GLSL}
         void main(){
           float flame = step(0.5, vKind) * step(vKind, 1.5);
           float spark = step(2.5, vKind);
           float a = 0.0;
           vec3 c = vColor;
-          if (flame > 0.5) {
+          if (flame > 0.5 && uFB > 0.5) {
+            // A flame from the simulated flipbook: real buoyant, curling fire, looping, each at its own point in the loop
+            // (some mirrored) and cooling as it ages.
+            float seed = vRot * 13.7;
+            vec2 pc = gl_PointCoord; if (fract(seed * 0.37) > 0.5) pc.x = 1.0 - pc.x;
+            vec4 f = flip(uFire, pc, uTime * 30.0 + fract(seed * 0.173) * 64.0, true);
+            float temp = clamp(f.r * (0.86 - vAge * 0.45), 0.0, 1.0);
+            a = f.a * vAlpha * smoothstep(0.04, 0.3, temp) * 0.9;
+            vec3 bb = blackbody(temp);
+            float warmFire = step(vColor.g, vColor.r * 1.05) * step(vColor.b, vColor.r * 0.65);
+            c = mix(vColor * (0.45 + temp * 2.4) + vec3(1.0) * smoothstep(0.75, 1.0, temp) * 1.6, bb, warmFire);
+          } else if (flame > 0.5) {
             // Live animated domain-warped turbulent fire with physical blackbody ramp (crisp licking tongues, not static blobs).
             vec2 q = gl_PointCoord * 2.0 - 1.0; q.y = -q.y;
             float seed = vRot * 13.7;
@@ -232,7 +255,7 @@ export class Smoke {
     this.pos = new Float32Array(max * 3); this.vel = new Float32Array(max * 3); this.col = new Float32Array(max * 3);
     this.size = new Float32Array(max); this.alpha = new Float32Array(max); this.life = new Float32Array(max); this.max0 = new Float32Array(max); this.grow = new Float32Array(max);
     this.rot = new Float32Array(max); this.spin = new Float32Array(max); this.buoy = new Float32Array(max); this.drag = new Float32Array(max);
-    this.warm = new Float32Array(max); this.gy = new Float32Array(max); this.ground = null;
+    this.warm = new Float32Array(max); this.gy = new Float32Array(max); this.age = new Float32Array(max); this.ground = null;
     g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('color', new THREE.BufferAttribute(this.col, 3).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('size', new THREE.BufferAttribute(this.size, 1).setUsage(THREE.DynamicDrawUsage));
@@ -240,16 +263,35 @@ export class Smoke {
     g.setAttribute('rot', new THREE.BufferAttribute(this.rot, 1).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('warm', new THREE.BufferAttribute(this.warm, 1).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('gy', new THREE.BufferAttribute(this.gy, 1).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('age', new THREE.BufferAttribute(this.age, 1).setUsage(THREE.DynamicDrawUsage));
     this.mat = new THREE.ShaderMaterial({
-      uniforms: { uScale: { value: 600 }, uMap: { value: particleAtlas() }, uSun: { value: new THREE.Vector3(0.4, 0.8, 0.3) }, uTime: { value: 0 } },
-      vertexShader: `attribute float size; attribute float alpha; attribute vec3 color; attribute float rot; attribute float warm; attribute float gy;
-        varying vec3 vC; varying float vA; varying float vRot; varying float vWarm; varying float vY; varying float vGy; varying float vSize; varying vec2 vSun; uniform float uScale; uniform vec3 uSun;
-        void main(){ vC = color; vA = alpha; vRot = rot; vWarm = warm; vY = position.y; vGy = gy; vSize = size; vec4 mv = modelViewMatrix * vec4(position, 1.0);
+      uniforms: { uScale: { value: 600 }, uMap: { value: particleAtlas() }, uSun: { value: new THREE.Vector3(0.4, 0.8, 0.3) }, uTime: { value: 0 }, uSmoke: { value: null }, uFB: { value: 0 } },
+      vertexShader: `attribute float size; attribute float alpha; attribute vec3 color; attribute float rot; attribute float warm; attribute float gy; attribute float age;
+        varying vec3 vC; varying float vA; varying float vRot; varying float vWarm; varying float vY; varying float vGy; varying float vSize; varying vec2 vSun; varying float vAge; uniform float uScale; uniform vec3 uSun;
+        void main(){ vAge = age; vC = color; vA = alpha; vRot = rot; vWarm = warm; vY = position.y; vGy = gy; vSize = size; vec4 mv = modelViewMatrix * vec4(position, 1.0);
           vec3 s = mat3(viewMatrix) * uSun; vSun = normalize(vec2(s.x, -s.y) + 1e-4);
           gl_PointSize = (alpha > 0.0 && mv.z < -0.2) ? clamp(size * uScale / -mv.z, 0.0, 512.0) : 0.0; gl_Position = projectionMatrix * mv; }`,
-      fragmentShader: `varying vec3 vC; varying float vA; varying float vRot; varying float vWarm; varying float vY; varying float vGy; varying float vSize; varying vec2 vSun; uniform sampler2D uMap; uniform float uTime;
+      fragmentShader: `varying vec3 vC; varying float vA; varying float vRot; varying float vWarm; varying float vY; varying float vGy; varying float vSize; varying vec2 vSun; varying float vAge; uniform sampler2D uMap; uniform float uTime; uniform sampler2D uSmoke; uniform float uFB;
         ${ATLAS_UV}
+        ${FLIP_GLSL}
         void main(){
+          if (uFB > 0.5) {
+            // A puff from the simulated flipbook, played over the puff's life: dense and round at birth, curling apart
+            // as it ages. Its light is the light that reached each point from above through the smoke over it.
+            vec2 pc = gl_PointCoord; if (fract(vRot * 1.37) > 0.5) pc.x = 1.0 - pc.x;
+            float seed = fract(vRot * 0.61);
+            vec4 f = flip(uSmoke, pc, 4.0 + (vAge * 0.85 + seed * 0.15) * 58.0, false);
+            float a = f.a * vA * 1.15;
+            float fy = vY + (0.5 - gl_PointCoord.y) * vSize * 1.1;
+            a *= smoothstep(vGy - 0.05, vGy + 0.2 + vSize * 0.3, fy);
+            if (!(a >= 0.005)) discard;
+            vec2 q = gl_PointCoord - 0.5;
+            float sun = clamp(0.45 + dot(q, vSun) * 1.4, 0.0, 1.0);
+            float lit = 0.2 + 0.62 * f.r * (0.6 + 0.4 * sun) + 0.3 * f.g * sun;
+            vec3 c = vC * lit * mix(vec3(0.86, 0.90, 0.96), vec3(1.08, 1.03, 0.96), f.r);
+            c += blackbody(0.35 + 0.48 * f.g) * vWarm * (0.35 + 1.2 * f.g * (1.0 - f.r * 0.5));
+            gl_FragColor = vec4(c, a); return;
+          }
           vec2 q = gl_PointCoord - 0.5;
           float cs = cos(vRot), sn = sin(vRot);
           vec2 qr = vec2(cs * q.x - sn * q.y, sn * q.x + cs * q.y);
@@ -295,11 +337,11 @@ export class Smoke {
       const i3 = i * 3, k = Math.max(0, Math.min(1, 1 - this.life[i] / this.max0[i])), drag = Math.exp(-dt * this.drag[i]);
       this.vel[i3] *= drag; this.vel[i3 + 1] = this.vel[i3 + 1] * drag + dt * this.buoy[i]; this.vel[i3 + 2] *= drag;
       this.pos[i3] += this.vel[i3] * dt; this.pos[i3 + 1] += this.vel[i3 + 1] * dt; this.pos[i3 + 2] += this.vel[i3 + 2] * dt;
-      this.size[i] += this.grow[i] * dt; this.rot[i] += this.spin[i] * dt;
+      this.size[i] += this.grow[i] * dt; this.rot[i] += this.spin[i] * dt; this.age[i] = k;
       this.alpha[i] = Math.min(1, k * 8) * Math.max(0, 1 - k) ** 1.3 * 0.8;
       if (this.warm[i] > 0) this.warm[i] = Math.max(0, this.warm[i] - dt * 0.9);
     }
-    const a = this.points.geometry.attributes; a.position.needsUpdate = a.size.needsUpdate = a.alpha.needsUpdate = a.color.needsUpdate = a.rot.needsUpdate = a.warm.needsUpdate = a.gy.needsUpdate = true;
+    const a = this.points.geometry.attributes; a.position.needsUpdate = a.size.needsUpdate = a.alpha.needsUpdate = a.color.needsUpdate = a.rot.needsUpdate = a.warm.needsUpdate = a.gy.needsUpdate = a.age.needsUpdate = true;
   }
 }
 

@@ -7,7 +7,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { loadValleyPBRProps } from './pbrAssets.js';
-import { Particles, Smoke, Streaks, Transients, GEO, hdr, soften } from './vfx.js';
+import { Particles, Smoke, Streaks, Transients, GEO, hdr, soften, loadFlipbooks } from './vfx.js';
 import { HazePass, LensPass, CameraPass } from './realism.js';
 import { createPlayer, setPlayerRoots, updatePlayerVisuals, createEnemy, updateEnemy, ARENA_RADIUS } from './actors.js';
 import { World, WATER, SUN_DIR, FOG_COLOR, skyMaterial } from './world.js';
@@ -97,6 +97,7 @@ class Game {
     // Sparks streak and bounce; flames shimmer the air; smoke is lit by the sun and soft against the ground.
     this.particles.streaks = new Streaks(scene); this.particles.streaks.ground = this.smoke.ground = this.particles.ground;
     this.particles.chunks = new Streaks(scene, 1500, true); this.particles.chunks.ground = this.particles.ground;
+    loadFlipbooks(this.particles, this.smoke);
     this.particles.haze = this.transients.haze = this.haze; this.smoke.mat.uniforms.uSun.value.copy(SUN_DIR);
     this.chan = new ChannelFX(scene, this.particles, (x, z) => this.world.floorAt(x, z)); this.circles = new Circles(scene, (x, z) => this.world.floorAt(x, z)); this.holds = { primary: null, secondary: null };
     this.player = createPlayer(scene);
