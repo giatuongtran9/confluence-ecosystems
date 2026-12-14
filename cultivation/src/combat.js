@@ -42,6 +42,23 @@ const TRAILS = {
   orb: c => [{ color: c, width: 0.22, length: 4, glow: true, k: 1.0, opacity: 0.65 }],
 };
 TRAILS.default = TRAILS.orb;
+// Small shots are drawn bolder than life so they read across the valley: half again as big, with a soft glow of their
+// element round them (not for stones, tools and beasts, which are seen by their shape) and a heavier trail.
+const HALO = { fireball: 0xff7a2a, ember: 0xff7a2a, moltenSword: 0xff7a2a, droplet: 0x8fd0ff, leaf: 0x7ae070, leafBlade: 0x9ae07a, seed: 0x8ae070, thorn: 0x9ac060,
+  icicle: 0xa8dcff, iceSword: 0xa8dcff, ballLightning: 0xb8a8ff, windBlade: 0xd8f4ec, windStar: 0xd8f4ec };
+const NO_HALO = new Set(['fireball', 'rock', 'lava', 'clayBird', 'kunai', 'shuriken', 'giantShuriken', 'hound', 'beastOrb', 'waterShark']);
+const haloMats = new Map(); let haloTex = null;
+// A glow with no edge: brightest at the heart and falling smoothly away to nothing.
+function haloTexture() {
+  if (haloTex) return haloTex;
+  const S = 128, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d'), R = S / 2, grad = g.createRadialGradient(R, R, 0, R, R, R);
+  for (let i = 0; i <= 10; i++) { const t = i / 10; grad.addColorStop(t, `rgba(255,255,255,${(Math.exp(-t * t * 5.5) * (1 - t)).toFixed(3)})`); }
+  g.fillStyle = grad; g.fillRect(0, 0, S, S); haloTex = new THREE.CanvasTexture(c); haloTex.colorSpace = THREE.SRGBColorSpace; return haloTex;
+}
+function haloMat(c) {
+  if (!haloMats.has(c)) haloMats.set(c, new THREE.SpriteMaterial({ map: haloTexture(), color: hdr(c, 1.0), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.6 }));
+  return haloMats.get(c);
+}
 const PHYSICAL = new Set(['sword', 'iceSword', 'shard', 'leaf', 'leafBlade', 'thorn', 'icicle', 'shuriken', 'giantShuriken', 'kunai', 'clayBird', 'waterShark', 'rock', 'windStar', 'windBlade', 'beastOrb', 'hound']);
 // A field laid on the ground is drawn as the ground it makes: scorched, soaked, churned to mud, mossy, frosted.
 // tex: the mark it leaves; color: what that mark darkens or pales the ground to; peak: how strongly.
@@ -245,8 +262,15 @@ export class Combat {
     }
     mesh.visible = p.delay <= 0; mesh.position.set(p.x, p.y, p.z);
     this.scene.add(mesh); this.projectiles.push(p);
-    const R = this.pfx.ribbons, tr = !o.noTrail && (TRAILS[o.style] || (o.style === 'clayBird' ? null : TRAILS.default));
-    if (R && tr) { const s = Math.min(3, o.size || 1); for (const t of tr(color)) R.follow(mesh, { ...t, width: t.width * s, length: t.length * Math.sqrt(s) }); }
+    const R = this.pfx.ribbons, tr = !o.noTrail && (TRAILS[o.style] || (o.style === 'clayBird' ? null : TRAILS.default)), sz = o.size || 1, basic = sz <= 1.3;
+    if (basic) {
+      // (Leaves were already drawn larger, and a fireball is big and bright enough as it is.)
+      if (o.style !== 'leaf' && o.style !== 'leafBlade' && o.style !== 'fireball') mesh.scale.multiplyScalar(1.5);
+      if (!NO_HALO.has(o.style)) { const h = new THREE.Sprite(haloMat(HALO[o.style] ?? color)); h.scale.setScalar((o.style === 'fireball' ? 1.6 : 1.25) * sz / mesh.scale.x); h.renderOrder = 6; h.userData.s0 = h.scale.x; mesh.add(h); p.halo = h; }
+      // The shot leaves the hand with a little burst of its own stuff.
+      if (!o.from && !p.delay) this.puff(p.x, p.y, p.z, o.els, color, 0.7);
+    }
+    if (R && tr) { const s = Math.min(3, sz), b = !basic ? 1 : o.style === 'fireball' ? 1.15 : 1.8; for (const t of tr(color)) R.follow(mesh, { ...t, width: t.width * s * b, length: t.length * Math.sqrt(s) * (basic ? 1.35 : 1), opacity: Math.min(1, (t.opacity ?? 0.8) * (basic ? 1.25 : 1)) }); }
     return p;
   }
   updateProjectiles(dt) {
@@ -299,6 +323,9 @@ export class Combat {
       else if (o.style === 'waterShark') { p.mesh.children[0].rotation.y = Math.sin(p.t * 12) * 0.15; if (Math.random() < 0.7) this.pfx.emit(p.x, p.y, p.z, (Math.random() - 0.5) * 2, 1, (Math.random() - 0.5) * 2, Math.random() < 0.5 ? 0xffffff : 0x9fd8ff, 0.12, 0.5, -10, 0.5, 0, KIND.spark); }
       if (o.style === 'icicle' && Math.random() < 0.5) this.g.schoolfx?.emit(p.mesh.position, { x: 0, y: 0.3, z: 0 }, 0xffffff, 0.1, 0.4, KIND.spark, 0, 1);
       this.trail(p, rx, rz, dt);
+      if (p.halo) { // breathing a little; shrinking away right at the lens instead of filling it
+        const cam = g.camera.position, dc = Math.hypot(cam.x - rx, cam.y - p.y, cam.z - rz), near = Math.min(1, Math.max(0, (dc - 1.5) / 3.5));
+        const f = (0.9 + 0.2 * Math.sin(p.t * 30 + p.x)) * near; p.halo.scale.x = p.halo.scale.y = p.halo.userData.s0 * f + 1e-4; }
 
       if (!p.lob && !done) {
         for (const e of g.enemies) {
@@ -306,7 +333,7 @@ export class Combat {
           if (Math.hypot(e.pos.x - rx, e.pos.z - rz) > e.radius + p.radius || p.y < e.pos.y - 0.4 || p.y > e.pos.y + e.height + 0.4) continue;
           p.hitSet.add(e);
           this.hit(e, { ...o, src: { x: rx - p.dir.x, z: rz - p.dir.z } });
-          this.puff(rx, p.y, rz, o.els, p.color, 1);
+          this.puff(rx, p.y, rz, o.els, p.color, (o.size || 1) <= 1.3 ? 1.5 : 1);
           if (o.explode) this.explode({ pos: v2(rx, rz), els: o.els, color: p.color, style: o.style === 'fireball' ? 'fire' : 'small', ...o.explode });
           o.onHit?.(this.api, v2(rx, rz), e);
           if (p.bounce > 0) {
