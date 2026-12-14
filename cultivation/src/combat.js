@@ -791,13 +791,14 @@ export class Combat {
           for (let n = 0; n < 3; n++) this.pfx.emit(m.x + (Math.random() - 0.5) * 1.4, m.y + 1 + Math.random(), m.z + (Math.random() - 0.5) * 1.4, 0, 2, 0, Math.random() < 0.5 ? 0xff6a2a : 0xffb050, 1.0, 0.4, 0, 1, 0.3, KIND.flame);
           this.g.smoke.emit(m.x + (Math.random() - 0.5), m.y + 2.5, m.z + (Math.random() - 0.5), 0, 1, 0, 0x2c2622, 1.8, 2.2, 1.6, 0.3, 1, 1);
           if (Math.random() < 0.5) this.pfx.emit(m.x, m.y, m.z, (Math.random() - 0.5) * 8, 2 + Math.random() * 4, (Math.random() - 0.5) * 8, 0xffc060, 0.14, 1, -14, 0.2, 0, KIND.spark); }
+        else if (o.style === 'sword' || o.style === 'iceSword') { if (this.pfx.streaks && Math.random() < 0.35) this.pfx.streaks.emit(s.mesh.position.x + rnd(-0.4, 0.4), s.mesh.position.y + rnd(1, 7), s.mesh.position.z + rnd(-0.4, 0.4), 0, 14, 0, 0xc8d0d8, 0.02, 0.12, 0, 0); }
         else if (Math.random() < 0.6) this.pfx.emit(s.mesh.position.x, s.mesh.position.y + 0.5, s.mesh.position.z, 0, 2, 0, s.col, 0.6, 0.3);
         if (k >= 1) {
           s.landed = true; s.t = 0;
           const style = o.style === 'meteor' ? 'eruption' : o.style === 'iceSword' ? 'frost' : o.style === 'moltenSword' ? 'fire' : 'element';
           this.explode({ ...o, pos: s.pos, style, color: s.col });
           o.onImpact?.(this.api, s.pos);
-          if (o.style === 'meteor') { this.fx.pillar(s.pos, 0xff7a2a, 12, 3, 0.5); s.mesh.visible = false; }
+          if (o.style === 'meteor') { this.fx.pillar(s.pos, 0xff6a20, 9, 0.8, 0.35, 2.0); s.mesh.visible = false; }
           if (o.style === 'orbFall') { this.fx.pillar(s.pos, s.col, 10, 0.8, 0.4); s.mesh.visible = false; }
         }
       } else {

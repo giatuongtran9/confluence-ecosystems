@@ -437,7 +437,7 @@ export class SchoolFX {
     const P3 = q => new V3(q.x, q.y, q.z), to = o.to.abs ? P3(o.to) : this.at(o.to, 0);
     const from = o.from ? (o.from.abs ? P3(o.from) : this.at(o.from, 1.4)) : to.clone().add(new V3(rnd(-7, 7), o.big ? 48 : 36, rnd(-7, 7)));
     const col = o.color || 0xb8b0ff, small = !!o.small, L = from.distanceTo(to), grp = new THREE.Group();
-    const core = glow(0xffffff, small ? 3 : 5, 1), halo = glow(col, 2, small ? 0.3 : 0.45), wide = glow(col, 1, 0.1);
+    const core = glow(0xffffff, small ? 2.6 : 3.6, 1), halo = glow(col, 1.6, small ? 0.26 : 0.36), wide = glow(col, 0.8, 0.05);
     const sky = !o.from, lay = (pts, r) => { for (const [mat, rr] of small || !sky ? [[core, r], [halo, r * 3]] : [[core, r], [halo, r * 4], [wide, r * 10]]) grp.add(this.tube(pts, rr, mat)); };
     const main = this.zigzag(from, to, small ? 4 : 6, small ? 0.1 : 0.07);
     lay(main, small ? 0.022 : o.big ? 0.08 : 0.055);
@@ -446,7 +446,7 @@ export class SchoolFX {
       lay(this.zigzag(s, e, 4, 0.14), small ? 0.012 : 0.025); }
     const life = small ? 0.2 : 0.5;
     this.fx.add(grp, life, (k, g) => { const t = k * life; g.visible = t < 0.05 || (t > 0.09 && t < 0.13) || (!small && t > 0.2 && t < 0.25) || (!small && t > 0.3 && Math.random() < 0.25);
-      core.opacity = 1 - k * 0.5; halo.opacity = (small ? 0.3 : 0.45) * (1 - k); wide.opacity = 0.1 * (1 - k); },
+      core.opacity = 1 - k * 0.5; halo.opacity = (small ? 0.26 : 0.36) * (1 - k); wide.opacity = 0.05 * (1 - k); },
       { dispose: true, end: g => g.traverse(m => m.geometry?.dispose()) });
     if (small) { this.light({ ...to, abs: true }, col, 12, 8, 0.15, 0.5); return; }
     this.light(to, 0xd8d0ff, o.big ? 420 : 110, o.big ? 70 : 40, 0.4, o.big ? 9 : 7);
@@ -499,9 +499,9 @@ export class SchoolFX {
   // A cone of freezing breath: white mist rolling out and frost where it settles. o: { dir, length }.
   fx_frostbreath(o) {
     const d = new V3(o.dir.x, 0, o.dir.z).normalize(), L = o.length || 12;
-    this.fx_breath({ dir: o.dir, color: 0xeef4f8, length: L, duration: 0.8 });
+    this.fx_breath({ dir: o.dir, color: 0xc6d6e2, tip: 0xe2eef8, length: L, duration: 0.8, glow: 0.04, rate: 80 });
     for (let i = 1; i <= 4; i++) this.scar(this.me.clone().addScaledVector(d, i * L / 4.5), 1.2 + i * 0.55, 'frost', 9);
-    this.fx.add(new THREE.Group(), 0.8, (k, g, dt) => { const p = this.me.clone().add(new V3(0, 1.55, 0)).addScaledVector(d, 0.5); for (let i = 0; i < Math.ceil(dt * 60); i++) this.emit(p, d.clone().multiplyScalar(L * rnd(1, 1.6)).add(new V3(rnd(-1, 1), rnd(-0.3, 0.3), rnd(-1, 1)).multiplyScalar(L * 0.3)), 0xffffff, 0.12, 0.7, KIND.spark, -1, 1); });
+    this.fx.add(new THREE.Group(), 0.8, (k, g, dt) => { const p = this.me.clone().add(new V3(0, 1.55, 0)).addScaledVector(d, 0.5); for (let i = 0; i < Math.ceil(dt * 70); i++) this.emit(p, d.clone().multiplyScalar(L * rnd(1, 1.6)).add(new V3(rnd(-1, 1), rnd(-0.3, 0.3), rnd(-1, 1)).multiplyScalar(L * 0.3)), Math.random() < 0.5 ? 0xcfe8ff : 0x9cc8ec, 0.07, 0.7, KIND.spark, -1, 1); });
   }
 
   // A spire of ice bursting up out of the ground, a crown of smaller crystals round it. o: { pos, size, duration }.
@@ -849,10 +849,10 @@ export class SchoolFX {
   }
   // Dark breath: a rolling cone of murky spores or mist. o: { dir, color, length, duration }.
   fx_breath(o) {
-    const d = new V3(o.dir.x, 0, o.dir.z).normalize(), L = o.length || 11, col = o.color || 0x6a8040, life = o.duration || 0.7;
-    this.add(new THREE.Group(), life, (k, g, dt) => { const p = this.me.clone().add(new V3(0, 1.55, 0)).addScaledVector(d, 0.5), n = Math.ceil(dt * 160);
+    const d = new V3(o.dir.x, 0, o.dir.z).normalize(), L = o.length || 11, col = o.color || 0x6a8040, life = o.duration || 0.7, gl = o.glow ?? 0.25, rate = o.rate || 160, tip = o.tip ?? 0xd8e8a0;
+    this.add(new THREE.Group(), life, (k, g, dt) => { const p = this.me.clone().add(new V3(0, 1.55, 0)).addScaledVector(d, 0.5), n = Math.ceil(dt * rate);
       for (let i = 0; i < n; i++) { const v = d.clone().multiplyScalar(L * rnd(1.1, 1.6)).add(new V3(rnd(-1, 1), rnd(-0.4, 0.4), rnd(-1, 1)).multiplyScalar(L * 0.35));
-        this.emit(p, v, Math.random() < 0.8 ? col : 0xd8e8a0, rnd(0.6, 1.1), rnd(0.6, 0.9), Math.random() < 0.75 ? KIND.smoke : KIND.glow, 0, 1.6); } });
+        this.emit(p, v, Math.random() < 0.8 ? col : tip, rnd(0.6, 1.1), rnd(0.6, 0.9), Math.random() < 1 - gl ? KIND.smoke : KIND.glow, 0, 1.6); } });
   }
   // Weight pressing down on a place: dark rings fall onto it again and again, and the ground cracks. o: { pos, radius, duration, color }.
   fx_gravity(o) {
@@ -883,13 +883,15 @@ export class SchoolFX {
   // A dragon of storm that coils round a moving field. o: { anchor (a zone), duration, colors }.
   fx_dragon(o) {
     const life = o.duration || 5, cols = o.colors || [0xffffff], n = 30, grp = new THREE.Group(), segs = [];
-    for (let i = 0; i < n; i++) { const m = new THREE.Mesh(SPH, sglow(cols[Math.floor(i / n * cols.length)], 2, 0.85)); m.scale.setScalar(0.55 * (1 - i / n * 0.6)); grp.add(m); segs.push(m); }
+    // The body is a coil of charged air, more violet than white, and arcs crack along it as it moves.
+    for (let i = 0; i < n; i++) { const m = new THREE.Mesh(SPH, sglow(cols[Math.min(cols.length - 1, Math.floor(i / n * cols.length) + (cols.length > 1 ? 1 : 0))], 1.35, 0.6)); m.scale.setScalar(0.42 * (1 - i / n * 0.6)); grp.add(m); segs.push(m); }
     const head = new THREE.Group(); for (const s of [-1, 1]) { const h = new THREE.Mesh(CONE, sglow(0xffffff, 2.5, 1)); h.scale.set(0.12, 0.8, 0.12); h.position.set(s * 0.3, 0.45, -0.2); h.rotation.x = -0.6; head.add(h); }
     const eye = new THREE.Mesh(SPH, sglow(0xfff0a0, 3, 1)); eye.scale.setScalar(0.12); eye.position.set(0, 0.15, 0.4); head.add(eye); grp.add(head);
     const c = new V3(); let have = false;
     this.add(grp, life, (k, g) => { const z = o.anchor, live = z && this.g.combat.zones.includes(z); if (z && (live || !have)) { c.set(z.pos.x, this.gy(z.pos.x, z.pos.z), z.pos.z); have = true; } else if (!z && !have) { c.copy(this.at(this.g.targetClamped)); have = true; }
       const t = k * life, on = ease(t / 0.4) * (k > 0.9 ? (1 - k) / 0.1 : 1), R = (o.radius || 4.5) * 0.8;
-      segs.forEach((m, i) => { const a = t * 3 - i * 0.22; m.position.set(c.x + Math.cos(a) * R, c.y + 1.2 + i * 0.12 + Math.sin(t * 4 - i * 0.4) * 0.5, c.z + Math.sin(a) * R); m.material.opacity = 0.85 * on; });
+      segs.forEach((m, i) => { const a = t * 3 - i * 0.22; m.position.set(c.x + Math.cos(a) * R, c.y + 1.2 + i * 0.12 + Math.sin(t * 4 - i * 0.4) * 0.5, c.z + Math.sin(a) * R); m.material.opacity = 0.6 * on; });
+      if (on > 0.5 && Math.random() < 0.55) { const s = segs[Math.floor(Math.random() * (n - 1))]; this.crackle(s.position.clone(), rnd(0.6, 1.4), Math.random() < 0.4 ? 0xffffff : cols[cols.length - 1], false, rnd(0.08, 0.16)); }
       head.position.copy(segs[0].position); head.lookAt(segs[0].position.clone().add(new V3(-Math.sin(t * 3), 0, Math.cos(t * 3)))); head.scale.setScalar(on + 0.001); });
   }
   // A shadow pool on the ground, for things that come out of shadows. o: { pos, radius, life }.

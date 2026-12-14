@@ -161,7 +161,9 @@ export class LensPass extends Pass {
         float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
         col *= mix(vec3(0.96, 0.99, 1.05), vec3(1.035, 1.0, 0.95), smoothstep(0.02, 0.7, l));
         col = max(mix(vec3(l), col, 1.06), 0.0);
-        col *= 1.0 - 0.28 * smoothstep(0.18, 0.9, r2);
+        // A little more contrast round mid-grey: shadows sink, lit things and the light of a technique stand out.
+        col *= pow(max(l, 1e-4) / 0.18, 0.12);
+        col *= 1.0 - 0.36 * smoothstep(0.14, 0.9, r2);
         col *= 1.0 + (hash(vUv * 1024.0 + fract(uTime * 7.31) * 97.0) - 0.5) * 0.045;
         gl_FragColor = vec4(col, 1.0); }`,
       { tIn: { value: null }, tShaft: { value: this.shaftB.texture }, tAdapt: { value: null }, uShaft: { value: 0 }, uTime: { value: 0 }, uAspect: { value: 1 }, uAdaptOn: { value: 1 } });

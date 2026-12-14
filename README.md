@@ -141,6 +141,9 @@ A second, separate game lives in `cultivation/`: a third-person cultivation sand
     - Flames and smoke puffs are played from flipbooks baked by a small 2D fluid simulation (`tools/bake_flipbooks.py`: buoyancy, vorticity confinement, cooling), so a flame licks and curls and a puff of smoke billows and tears apart instead of being a soft round sprite.
     - Depth of field blurs the far valley and anything right in front of the lens; fast turns and fast-moving things smear with motion blur (measured against the camera before its shake, so a shaking camera does not blur the whole frame).
     - The last glowing rings and coloured sparks are gone: rings that showed a pulse of force are now a ripple of bent air, gold hoops are metal, and spark colours are the colours hot metal and burning embers really are.
+  - **A darker valley, and effects that keep their colour.**
+    - The valley is lit a little lower: less exposure and sky light, a dimmer hemisphere and sun, a darker and slightly thicker haze, a firmer contrast round mid-grey and a deeper vignette. Fire and lightning stand out against it more.
+    - Effects no longer wash out to white. Shafts of light are a coloured column round a thin hot thread. A blast's shock dome is a faint bend of the air. The meteor's impact is its fireball and soot, not a white column. Falling great swords are grey forged steel with hairline edges of qi, and no trail of light. Lightning is a white thread in a violet halo. Frost breath is a thin blue-grey mist with glittering ice. The thunder dragon is a violet coil with arcs crackling along it.
 - **Not every technique is damage: buffs, debuffs and crowd control** (`cultivation/src/status.js`). Each shows on the body it is on, as a body would show it, never as an icon or a coloured glow. Your own buffs are also listed above your health bar with their time left; a beast's are named as they land.
 
   | On you | What it does | How it looks | From |

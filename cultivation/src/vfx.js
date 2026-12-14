@@ -859,7 +859,7 @@ export function tagTexture() {
 function realMats() {
   if (REAL) return REAL;
   REAL = {
-    steel: new THREE.MeshStandardMaterial({ color: 0xe4e8ee, metalness: 1, roughness: 0.16, envMapIntensity: 1.6 }),
+    steel: new THREE.MeshStandardMaterial({ color: 0xa9b0b8, metalness: 1, roughness: 0.27, envMapIntensity: 0.95 }),
     gold: new THREE.MeshStandardMaterial({ color: 0xc9a04e, metalness: 1, roughness: 0.32 }),
     grip: new THREE.MeshStandardMaterial({ color: 0x2c1a12, roughness: 0.85 }),
     water: new THREE.MeshPhysicalMaterial({ color: 0x9ad6ff, metalness: 0, roughness: 0.03, clearcoat: 1, clearcoatRoughness: 0.05, transparent: true, opacity: 0.78, envMapIntensity: 2.2, emissive: 0x1d5f9a, emissiveIntensity: 0.55 }),
@@ -956,14 +956,14 @@ export class Transients {
   // A shaft of light: a white-hot core in a wide shimmering column, bending air with heat and lighting the valley.
   pillar(p, color, h = 11, r = 0.85, life = 0.65, k = 2.8) {
     const gy = this.ground(p.x, p.z), g = new THREE.Group(), R = r * 1.45, H = h * 1.25;
-    const outer = auraMaterial(color, k * 1.05, 1, { beam: true, pow: 2.0 }), inner = auraMaterial(0xffffff, k * 1.5, 1, { beam: true, pow: 1.15 });
+    const outer = auraMaterial(color, k * 0.62, 1, { beam: true, pow: 2.4 }), inner = auraMaterial(0xffffff, k * 0.85, 1, { beam: true, pow: 1.3 });
     const mo = new THREE.Mesh(G.beam, outer), mi = new THREE.Mesh(G.beam, inner); g.add(mo, mi);
     g.position.set(p.x, gy + H / 2 - 0.1, p.z);
     if (this.haze) for (let i = 0; i < 5; i++) this.haze.heat(p.x, gy + 0.8 + i * Math.min(H, 10) / 5, p.z, R * 3.5 + 1.2, life * 2.0, 1.2);
     this.light?.(p, color, 70 + R * 105, 12 + R * 12, life * 1.25, 2.0);
     return this.add(g, life, (q, o, dt) => { const s = R * (1 - q * 0.65), f = (1 - q) ** 1.4;
       mo.scale.set(s, H, s); mi.scale.set(s * 0.25, H, s * 0.25);
-      outer.uniforms.uOpacity.value = f; inner.uniforms.uOpacity.value = f; outer.uniforms.uTime.value += dt || 0.016; inner.uniforms.uTime.value = outer.uniforms.uTime.value; }, { dispose: true });
+      outer.uniforms.uOpacity.value = f * 0.75; inner.uniforms.uOpacity.value = f; outer.uniforms.uTime.value += dt || 0.016; inner.uniforms.uTime.value = outer.uniforms.uTime.value; }, { dispose: true });
   }
   // 3D volumetric cauliflower pyro explosion: dark carbon soot shell cracking open with blinding blackbody fire inside.
   fireballBlast(p, radius = 2.6, life = 1.65, { mode = 0, rise = 0.65, yOff = 0.35, lobes = 1 } = {}) {
@@ -1031,9 +1031,9 @@ export class Transients {
           float ndv = clamp(abs(dot(normalize(vN), normalize(vV))), 0.0, 1.0);
           float rim = pow(max(0.0, 1.0 - ndv), 3.4);
           float band = smoothstep(-0.08, 0.14, vY) * (1.0 - smoothstep(0.65, 1.0, vY));
-          float a = (rim * 0.92 + 0.04) * band * uOpacity * (1.0 - uProg) * (1.0 - uProg);
+          float a = (rim * 0.92 + 0.02) * band * uOpacity * 0.55 * (1.0 - uProg) * (1.0 - uProg);
           if (!(a >= 0.005)) discard;
-          gl_FragColor = vec4(uColor * (1.25 + rim * 0.8), a);
+          gl_FragColor = vec4(uColor * (0.72 + rim * 0.3), a);
         }`,
       transparent: true, depthWrite: false, blending: THREE.NormalBlending, side: THREE.DoubleSide,
     });
@@ -1087,7 +1087,7 @@ export function projectileMesh(style, color, size = 1) {
       const R = realMats();
       core = add(G.box, R.steel, 0.1, 0.028, 1.15, 0.15); core.castShadow = true;
       add(G.oct, R.steel, 0.05, 0.016, 0.22, 0.78);
-      add(G.box, glowMat(color, 0.9, 0.16), 0.14, 0.01, 1.26, 0.2);
+      add(G.box, glowMat(color, 0.6, 0.1), 0.12, 0.008, 1.2, 0.2);
       add(G.box, R.gold, 0.42, 0.06, 0.07, -0.45);
       add(G.cyl, R.grip, 0.035, 0.3, 0.035, -0.64).rotation.x = Math.PI / 2;
       add(G.sphere, R.gold, 0.045, 0.045, 0.045, -0.81);
@@ -1227,7 +1227,7 @@ export function strikeMesh(style, color) {
       // A great sword of real steel (or clear ice), point down; only a thin line of qi runs along its edges.
       const R = realMats(), blade = style === 'iceSword' ? R.ice : R.steel;
       const b = add(G.box, blade, 0.7, 7, 0.12, 3.5); b.castShadow = true; add(G.oct, blade, 0.35, 1.2, 0.06, -0.4);
-      add(G.box, glowMat(color, 0.8, 0.15), 0.76, 7.05, 0.03, 3.5);
+      for (const s of [-1, 1]) add(G.box, glowMat(color, 0.7, 0.35), 0.025, 7.0, 0.05, 3.5).position.x = s * 0.36;
       add(G.box, style === 'iceSword' ? R.ice : R.gold, 2.6, 0.35, 0.4, 7.2).castShadow = true; add(G.box, style === 'iceSword' ? R.ice : R.grip, 0.3, 1.6, 0.3, 8.2);
       if (style === 'sword') add(G.sphere, R.gold, 0.32, 0.32, 0.32, 9.1);
       break; }

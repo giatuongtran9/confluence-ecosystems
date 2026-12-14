@@ -39,11 +39,12 @@ class Game {
     const renderer = this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(innerWidth, innerHeight);
     renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.95;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.8;
     document.getElementById('app').appendChild(renderer.domElement);
 
     const scene = this.scene = new THREE.Scene();
-    scene.fog = new THREE.FogExp2(FOG_COLOR, 0.0029);
+    // A darker, heavier afternoon: the haze in the valley is a little grey and a little thicker.
+    scene.fog = new THREE.FogExp2(new THREE.Color(FOG_COLOR).multiplyScalar(0.78), 0.0034);
     this.camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 3000);
     // Multisampled HDR target so edges stay smooth through the post-processing.
     // It keeps the depth it was drawn with, for the camera's focus and motion blur.
@@ -72,7 +73,7 @@ class Game {
     const pmrem = new THREE.PMREMGenerator(renderer), skyScene = new THREE.Scene();
     const skyGeo = new THREE.SphereGeometry(100, 32, 16), skyMat = skyMaterial();
     skyScene.add(new THREE.Mesh(skyGeo, skyMat));
-    scene.environment = pmrem.fromScene(skyScene, 0.02).texture; scene.environmentIntensity = 0.92;
+    scene.environment = pmrem.fromScene(skyScene, 0.02).texture; scene.environmentIntensity = 0.7;
     pmrem.dispose(); skyGeo.dispose(); skyMat.dispose();
     new HDRLoader().load('../assets/cultivation/sky.hdr', hdrTex => {
       hdrTex.mapping = THREE.EquirectangularReflectionMapping;
@@ -80,13 +81,13 @@ class Game {
       const envRT = pm.fromEquirectangular(hdrTex);
       if (scene.environment) scene.environment.dispose?.();
       scene.environment = envRT.texture;
-      this.envBase = scene.environmentIntensity = 1.05;
-      scene.background = hdrTex;
+      this.envBase = scene.environmentIntensity = 0.74;
+      scene.background = hdrTex; scene.backgroundIntensity = 0.72;
       if (this.world?.sky) this.world.sky.visible = false;
       pm.dispose();
     });
-    scene.add(new THREE.HemisphereLight(0xc2dcf2, 0x3c4728, 0.42));
-    const sun = this.sun = new THREE.DirectionalLight(0xffeed6, 3.55); sun.castShadow = true;
+    scene.add(new THREE.HemisphereLight(0xb4cbe0, 0x2e3620, 0.3));
+    const sun = this.sun = new THREE.DirectionalLight(0xffe4c8, 3.15); sun.castShadow = true;
     sun.shadow.mapSize.set(4096, 4096); Object.assign(sun.shadow.camera, { left: -55, right: 55, top: 55, bottom: -55, near: 1, far: 220 });
     sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.035; sun.shadow.radius = 2.5;
     scene.add(sun, sun.target);
