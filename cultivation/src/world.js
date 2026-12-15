@@ -7,7 +7,7 @@ import { buildSurfaceArray, upgradeSurfaceArrayWithPBR, TRIPLANAR_GLSL, LAYER, f
 import { roofQuarterGeometry, pineTierGeometry, crownGeometry, bambooLeavesGeometry, trunkGeometry, capGeometry, boulderGeometry, bladeGeometry } from './shapes.js';
 
 export const SIZE = 200, SEG = 160, HALF = SIZE / 2, LIMIT = 80, WATER = -1.2;
-const STEP = SIZE / SEG, CELL = 2, GRID = Math.ceil(SIZE / CELL), BLADES = 26;
+const STEP = SIZE / SEG, CELL = 2, GRID = Math.ceil(SIZE / CELL), BLADES = 40;
 const LAKE = { x: -30, z: 24, r: 15 }, HILL = { x: 34, z: -32, r: 22, h: 9 };
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 export const SUN_DIR = new THREE.Vector3(-0.42, 0.6, -0.68).normalize();
@@ -40,6 +40,8 @@ export const MATS = {
   lamp:    { color: 0xffd9a0, strength: 2,   density: 1 },
 };
 const FOLIAGE = new Set(['pineTier', 'crown', 'bambooLeaves']);
+const _dryGrass = new THREE.Color();
+const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const SPARE = { box: 700, trunk: 80, cyl: 60 }; // second halves of pieces that are cut in two
 const V3a = new THREE.Vector3(), V3b = new THREE.Vector3();
 
@@ -479,7 +481,8 @@ export class World {
       const ch = this.grassChunks[Math.floor(gz / CH) * NCH + Math.floor(gx / CH)];
       c.ok = true; c.chunk = ch; c.start = ch.blades.length; c.n = BLADES;
       for (let k = 0; k < c.n; k++) ch.blades.push({ dx: (Math.random() - 0.5) * CELL, dz: (Math.random() - 0.5) * CELL, yaw: Math.random() * 6.28,
-        s: 0.32 + Math.random() ** 1.6 * 0.5, lean: (Math.random() - 0.5) * 0.5, tone: Math.random() });
+        // A third of the blades are short undergrowth filling between the tall ones, so the meadow reads as a sward.
+        s: k % 3 === 0 ? 0.16 + Math.random() * 0.14 : 0.32 + Math.random() ** 1.6 * 0.5, lean: (Math.random() - 0.5) * 0.5, tone: Math.random() });
     }
     for (const ch of this.grassChunks) {
       if (!ch.blades.length) continue;
@@ -513,7 +516,12 @@ export class World {
       else if (c.state === 3 && c.wet) col.setRGB(0.15 + t * 0.12, 0.28 + t * 0.1, 0.09 + t * 0.03); // soaked: dark and green
       else if (c.state === 3) col.setRGB(0.3 + t * 0.1, 0.36 + t * 0.08, 0.39 + t * 0.06); // rimed: grey-blue, not snow
       else if (c.state === 5 && t > 0.72) col.setRGB(t > 0.86 ? 1.0 : 1.0, t > 0.86 ? 0.55 : 0.88, t > 0.86 ? 0.7 : 0.35);
-      else col.setRGB(0.27 + t * 0.2, 0.42 + t * 0.14, 0.13 + t * 0.04);
+      else {
+        // Meadows grow in patches: lusher and darker where the ground holds water, drier and straw-tinged elsewhere.
+        const x = c.x + b.dx, z = c.z + b.dz, wet = vnoise(x / 11 + 3.1, z / 11 + 7.3, 1 << 20, 81), dry = sstep(0.55, 0.85, vnoise(x / 5, z / 5, 1 << 20, 82));
+        col.setRGB(0.2 + t * 0.16, 0.38 + t * 0.12, 0.1 + t * 0.04).multiplyScalar(0.8 + 0.35 * wet);
+        col.lerp(_dryGrass.setRGB(0.46 + t * 0.12, 0.44 + t * 0.1, 0.18), dry * 0.55 * (1 - wet));
+      }
       ch.mesh.setColorAt(i, col);
     }
     ch.dirtyC = true;
@@ -815,7 +823,9 @@ function buildValley(W) {
       const t = (i + 0.5 + off) / n; if (door && Math.abs(t - 0.5) < 0.12 && r < rows * 0.75) continue;
       const cx = x0 + (x1 - x0) * t, cz = z0 + (z1 - z0) * t, seg = len / n;
       const win = windows && r >= 1 && r <= rows - 2 && i % 3 === 1 && !(door && Math.abs(t - 0.5) < 0.25);
-      W.add('box', cx, y + r * bh, cz, Math.abs(ux) * seg + Math.abs(uz) * thick, bh, Math.abs(uz) * seg + Math.abs(ux) * thick, win ? 'lattice' : mat, mat === 'stone' ? 0.08 : 0.02);
+      // A plastered wall stands on a timber skirting course, as a hall's walls do, so damp never reaches the plaster.
+      const m = win ? 'lattice' : mat === 'plaster' && r === 0 && rows > 2 ? 'wood' : mat;
+      W.add('box', cx, y + r * bh, cz, Math.abs(ux) * seg + Math.abs(uz) * thick, bh, Math.abs(uz) * seg + Math.abs(ux) * thick, m, mat === 'stone' ? 0.08 : 0.02);
     }
   };
   const hall = (x, z, w, d, h, tiers = 1, { mat = 'plaster', pitch = 0.42, door = true } = {}) => {

@@ -153,7 +153,8 @@ export async function loadValleyPBRProps(scene, world, renderer, baseUrl = '../a
     const nAlpha = tl.load(`${texBase}/nasturtium_alpha.jpg`); nAlpha.anisotropy = aniso; nAlpha.flipY = false;
     const nNor = tl.load(`${texBase}/nasturtium_nor.jpg`); nNor.anisotropy = aniso; nNor.flipY = false;
     const nastMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff, map: nMap, alphaMap: nAlpha, normalMap: nNor, normalScale: new THREE.Vector2(1.1, 1.1),
+      // The scan's albedo is nearly black (about sRGB 25,35,15 on the leaves); scaled up to a living mid-green.
+      color: new THREE.Color(6.2, 7.6, 4.4), map: nMap, alphaMap: nAlpha, normalMap: nNor, normalScale: new THREE.Vector2(1.1, 1.1),
       alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.65, metalness: 0, envMapIntensity: 0.85,
     });
     const anchors = [];
@@ -169,7 +170,9 @@ export async function loadValleyPBRProps(scene, world, renderer, baseUrl = '../a
       const list = buckets[bi];
       if (!list.length) return;
       const im = new THREE.InstancedMesh(asset.geometry, nastMat, list.length);
-      im.castShadow = true; im.receiveShadow = true;
+      // Leaves lying flat on the ground: they take the shadow of what stands over them, but their own would only fall
+      // on the soil a finger's width below and speckle it.
+      im.castShadow = false; im.receiveShadow = true;
       list.forEach(([x, z], i) => {
         const y = world.heightAt(x, z), s = 0.85 + rnd() * 0.95;
         dummy.position.set(x, y - 0.03, z);

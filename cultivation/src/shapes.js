@@ -79,14 +79,23 @@ export function pineTierGeometry(count = 74) {
   return fit(B.build(false));
 }
 // A rounded crown of broad leaves.
-export function crownGeometry(count = 120) {
-  const B = new Builder(), centre = new THREE.Vector3(0, -0.1, 0);
+export function crownGeometry(count = 190) {
+  // A broadleaf crown is not a ball: it is a handful of leafy clumps at the ends of its boughs, with sky and shade
+  // showing between them. Leaves sit on the outside of each clump, facing outward, and their shading normals bend
+  // toward the whole crown's dome so it lights as one mass while its silhouette stays broken.
+  const B = new Builder(), centre = new THREE.Vector3(0, -0.25, 0), clumps = [];
+  const nC = 9;
+  for (let k = 0; k < nC; k++) {
+    const top = k === 0, a = k / nC * Math.PI * 2 + Math.random() * 0.5, up = top ? 0.32 : -0.12 + Math.random() * 0.38;
+    const out = top ? 0.05 : 0.3 + Math.random() * 0.14;
+    clumps.push({ c: new THREE.Vector3(Math.cos(a) * out, up, Math.sin(a) * out), r: top ? 0.24 : 0.15 + Math.random() * 0.1 });
+  }
   for (let i = 0; i < count; i++) {
-    const d = new THREE.Vector3().randomDirection(), r = 0.18 + Math.cbrt(Math.random()) * 0.3;
-    const p = d.clone().multiplyScalar(r); p.y *= 0.85;
-    const side = new THREE.Vector3().randomDirection().cross(d).normalize(), dir = d.clone().cross(side).normalize();
-    const L = 0.16 + Math.random() * 0.2;
-    card(B, p.clone().addScaledVector(dir, -L / 2).toArray(), dir.toArray(), side.toArray(), L, L, 'leaf', centre, 0.3);
+    const cl = clumps[i % nC], d = new THREE.Vector3().randomDirection(); if (d.y < -0.4) d.y *= 0.4; d.normalize();
+    const p = cl.c.clone().addScaledVector(d, cl.r * (0.55 + Math.random() * 0.5)); p.y *= 0.9;
+    const side = new THREE.Vector3().randomDirection().cross(d).normalize(), dir = d.clone().cross(side).normalize().lerp(new THREE.Vector3(0, -0.35, 0), 0.3).normalize();
+    const L = 0.13 + Math.random() * 0.15;
+    card(B, p.clone().addScaledVector(dir, -L / 2).toArray(), dir.toArray(), side.toArray(), L, L, 'leaf', centre, 0.25);
   }
   return fit(B.build(false));
 }

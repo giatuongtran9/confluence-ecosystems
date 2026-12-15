@@ -198,6 +198,7 @@ const PBR_TINT = {
   rock:        [0.82, 0.84, 0.82],
   stone:       [0.88, 0.87, 0.84],
   trunk:       [0.82, 0.78, 0.72],
+  plaster:     [1.04, 0.97, 0.86], // lime-washed, warm, not grey concrete
 };
 function loadImage(url) {
   return new Promise(resolve => {

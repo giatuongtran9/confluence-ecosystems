@@ -151,7 +151,7 @@ export class LensPass extends Pass {
       float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
       void main(){ vec2 c = vUv - 0.5; float r2 = dot(c * vec2(uAspect, 1.0), c * vec2(uAspect, 1.0));
         // Lateral colour: the lens bends red and blue a hair differently, only noticeable toward the corners.
-        vec2 ca = c * r2 * 0.006;
+        vec2 ca = c * r2 * 0.0016;
         vec3 col = vec3(texture2D(tIn, vUv + ca).r, texture2D(tIn, vUv).g, texture2D(tIn, vUv - ca).b);
         col += texture2D(tShaft, vUv).rgb * uShaft * vec3(1.0, 0.92, 0.78);
         vec2 a = texture2D(tAdapt, vec2(0.5)).rg; float ex = (a.x > 1e-4 && a.y > 1e-4 && !any(isnan(a)) && !any(isinf(a))) ? clamp(pow(a.y / a.x, 0.75), 0.45, 1.18) : 1.0;
@@ -159,10 +159,12 @@ export class LensPass extends Pass {
         if (any(isnan(col)) || any(isinf(col))) col = vec3(0.0);
         // Grade: shadows lean cool, lit parts lean warm; a touch more saturation.
         float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
-        col *= mix(vec3(0.96, 0.99, 1.05), vec3(1.035, 1.0, 0.95), smoothstep(0.02, 0.7, l));
-        col = max(mix(vec3(l), col, 1.06), 0.0);
-        // A little more contrast round mid-grey: shadows sink, lit things and the light of a technique stand out.
-        col *= pow(max(l, 1e-4) / 0.18, 0.12);
+        // A filmic afternoon grade: shade a little cool but never teal, sunlight warm, colour fuller in the mid-tones
+        // than in the deep shade or the highlights (as film holds it), and a firmer roll from shade to light.
+        col *= mix(vec3(0.97, 0.995, 1.04), vec3(1.06, 1.0, 0.91), smoothstep(0.03, 0.8, l));
+        float midSat = 1.0 + 0.14 * smoothstep(0.01, 0.12, l) * (1.0 - smoothstep(0.6, 2.5, l));
+        col = max(mix(vec3(l), col, midSat), 0.0);
+        col *= pow(max(l, 1e-4) / 0.18, 0.15);
         col *= 1.0 - 0.36 * smoothstep(0.14, 0.9, r2);
         col *= 1.0 + (hash(vUv * 1024.0 + fract(uTime * 7.31) * 97.0) - 0.5) * 0.045;
         gl_FragColor = vec4(col, 1.0); }`,
@@ -251,4 +253,75 @@ export class CameraPass extends Pass {
     renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer); this.quad.render(renderer);
     this.prev.copy(vp);
   }
+}
+
+// Air, not a grey veil. three.js's exponential fog thickens evenly with distance in every direction; real haze lies
+// in the valley and thins with height, so a mountain's foot sinks into it while its crest stands clear, the far
+// ranges shift towards blue (air scatters blue light more than red), and looking towards the sun the haze glows
+// warm. This replaces the FogExp2 chunks for every material that takes fog: the density uniform is the density at
+// the valley floor, and it halves about every 58 m of height.
+export function installAtmosphere(sunDir, { floor = 0, falloff = 0.012 } = {}) {
+  const S = THREE.ShaderChunk, f = v => Number(v).toFixed(5), sd = sunDir.clone().normalize();
+  S.fog_pars_vertex = '#ifdef USE_FOG\n varying float vFogDepth; varying vec3 vFogWorld;\n#endif\n';
+  // World position from view space: the camera's rotation is orthonormal, so its inverse is its transpose.
+  S.fog_vertex = '#ifdef USE_FOG\n vFogDepth = - mvPosition.z;\n vFogWorld = cameraPosition + transpose( mat3( viewMatrix ) ) * mvPosition.xyz;\n#endif\n';
+  S.fog_pars_fragment = `#ifdef USE_FOG
+  uniform vec3 fogColor; varying float vFogDepth; varying vec3 vFogWorld;
+  #ifdef FOG_EXP2
+    uniform float fogDensity;
+  #else
+    uniform float fogNear; uniform float fogFar;
+  #endif
+#endif
+`;
+  S.fog_fragment = `#ifdef USE_FOG
+  #ifdef FOG_EXP2
+    vec3 fogRay = vFogWorld - cameraPosition; float fogDist = length( fogRay ); vec3 fogDir = fogRay / max( fogDist, 1e-4 );
+    // Optical depth along the ray through air whose density falls off exponentially with height.
+    float fogK = ${f(falloff)} * fogDir.y, fogH = max( cameraPosition.y - (${f(floor)}), -40.0 );
+    float fogPath = abs( fogK ) < 1e-5 ? fogDist : ( 1.0 - exp( - fogK * fogDist ) ) / fogK;
+    // The first stretch of air is left clear, as the eye sees it: haze only builds up past a few tens of metres.
+    float fogTau = fogDensity * exp( - ${f(falloff)} * fogH ) * fogPath * ( 1.0 - exp( - fogDist / 70.0 ) );
+    // Blue scatters out of the light first: the far air takes blue sooner than red.
+    vec3 fogAmt = 1.0 - exp( - fogTau * vec3( 0.86, 1.0, 1.14 ) );
+    float fogSun = max( dot( fogDir, vec3( ${f(sd.x)}, ${f(sd.y)}, ${f(sd.z)} ) ), 0.0 );
+    vec3 fogCol = fogColor * mix( vec3( 1.0 ), vec3( 1.42, 1.12, 0.78 ), pow( fogSun, 6.0 ) * 0.75 );
+    gl_FragColor.rgb = mix( gl_FragColor.rgb, fogCol, fogAmt );
+  #else
+    float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );
+    gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );
+  #endif
+#endif
+`;
+}
+
+// Motes in the air: dust and pollen drifting in a box that travels with the camera, all moved on the GPU. They are
+// barely there in shade and catch the light when you look toward the sun, as real dust does (it scatters forward).
+export class AirMotes {
+  constructor(scene, sunDir, n = 700, box = 36) {
+    const pos = new Float32Array(n * 3), seed = new Float32Array(n);
+    for (let i = 0; i < n; i++) { pos[i * 3] = Math.random() * box; pos[i * 3 + 1] = Math.random() * box * 0.4; pos[i * 3 + 2] = Math.random() * box; seed[i] = Math.random(); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('seed', new THREE.BufferAttribute(seed, 1));
+    this.mat = new THREE.ShaderMaterial({
+      uniforms: { uT: { value: 0 }, uCam: { value: new THREE.Vector3() }, uSun: { value: sunDir.clone().normalize() }, uBox: { value: box }, uPx: { value: 1 } },
+      vertexShader: `attribute float seed; uniform float uT, uBox, uPx; uniform vec3 uCam, uSun; varying float vA; varying float vSeed;
+        void main(){
+          vec3 drift = vec3(0.35, 0.06, 0.18) * uT + vec3(sin(uT * 0.7 + seed * 40.0), sin(uT * 0.9 + seed * 17.0) * 0.6, cos(uT * 0.6 + seed * 29.0)) * 0.6;
+          vec3 box = vec3(uBox, uBox * 0.4, uBox), p = mod(position + drift - uCam + box * 0.5, box) - box * 0.5 + uCam;
+          p.y = uCam.y - 3.0 + mod(position.y + drift.y - uCam.y + 3.0, box.y);
+          vec4 mv = modelViewMatrix * vec4(p, 1.0); float d = -mv.z;
+          vec3 vd = normalize(p - uCam);
+          float fwd = pow(max(dot(vd, uSun), 0.0), 4.0);
+          vA = (0.08 + 0.9 * fwd) * smoothstep(0.8, 3.0, d) * (1.0 - smoothstep(uBox * 0.3, uBox * 0.5, d)) * (0.5 + 0.5 * seed);
+          vSeed = seed;
+          gl_PointSize = uPx * (seed < 0.85 ? 1.6 : 3.0) * 6.0 / max(d, 0.5);
+          gl_Position = projectionMatrix * mv; }`,
+      fragmentShader: `varying float vA; varying float vSeed; void main(){ vec2 q = gl_PointCoord - 0.5; float a = smoothstep(0.5, 0.1, length(q)) * vA;
+          vec3 c = vSeed < 0.85 ? vec3(1.0, 0.94, 0.8) : vec3(1.0, 0.95, 0.6);
+          gl_FragColor = vec4(c * 0.9, a); }`,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    });
+    this.points = new THREE.Points(g, this.mat); this.points.frustumCulled = false; this.points.renderOrder = 6; scene.add(this.points);
+  }
+  update(dt, camera, pixelRatio = 1) { const u = this.mat.uniforms; u.uT.value += dt; u.uCam.value.copy(camera.position); u.uPx.value = pixelRatio * (camera.projectionMatrix.elements[5] / 1.6); }
 }

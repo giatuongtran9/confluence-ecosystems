@@ -9,7 +9,7 @@ import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { loadValleyPBRProps } from './pbrAssets.js';
 import { loadCreatures } from './creatures.js';
 import { Particles, Smoke, Streaks, Ribbons, Transients, GEO, hdr, soften, loadFlipbooks } from './vfx.js';
-import { HazePass, LensPass, CameraPass } from './realism.js';
+import { HazePass, LensPass, CameraPass, installAtmosphere, AirMotes } from './realism.js';
 import { createPlayer, setPlayerRoots, updatePlayerVisuals, createEnemy, updateEnemy, ARENA_RADIUS } from './actors.js';
 import { World, WATER, SUN_DIR, FOG_COLOR, skyMaterial } from './world.js';
 import { Combat } from './combat.js';
@@ -44,7 +44,9 @@ class Game {
 
     const scene = this.scene = new THREE.Scene();
     // A darker, heavier afternoon: the haze in the valley is a little grey and a little thicker.
-    scene.fog = new THREE.FogExp2(new THREE.Color(FOG_COLOR).multiplyScalar(0.78), 0.0034);
+    // Valley haze that lies low, thins with height, blues the far ranges and glows towards the sun (see realism.js).
+    installAtmosphere(SUN_DIR, { floor: 0, falloff: 0.012 });
+    scene.fog = new THREE.FogExp2(new THREE.Color(FOG_COLOR).multiplyScalar(0.8), 0.0026);
     this.camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 3000);
     // Multisampled HDR target so edges stay smooth through the post-processing.
     // It keeps the depth it was drawn with, for the camera's focus and motion blur.
@@ -59,6 +61,17 @@ class Game {
     this.gtao.output = GTAOPass.OUTPUT.Default;
     this.gtao.blendIntensity = 0.48;
     this.gtao.updateGtaoMaterial({ radius: 0.45, distanceExponent: 1.5, thickness: 1.4, scale: 1.0, samples: 12, distanceFallOff: 0.9 });
+    // GTAO draws the scene again for its depth and normals. Left to itself it draws see-through things too (ground
+    // decals, glows, smoke, a fading circle), and the ground under an invisible plane went dark in a hard square.
+    // Only solid, depth-writing surfaces may occlude.
+    this.gtao._overrideVisibility = function () {
+      const cache = this._visibilityCache;
+      this.scene.traverse(o => {
+        if (!o.visible) return;
+        const m = o.material, clear = m && (Array.isArray(m) ? m.every(x => x.transparent || !x.depthWrite) : m.transparent || !m.depthWrite);
+        if (o.isPoints || o.isLine || o.isLine2 || o.isSprite || (o.isMesh && clear)) { o.visible = false; cache.push(o); }
+      });
+    };
     this.composer.addPass(this.gtao);
     // Hot air and blasts bend the light behind them, before the glow is added.
     this.haze = new HazePass(this.camera); this.composer.addPass(this.haze);
@@ -103,6 +116,8 @@ class Game {
     this.particles.chunks = new Streaks(scene, 1500, true); this.particles.chunks.ground = this.particles.ground;
     // Streaks that follow fast things through the air (see Ribbons in vfx.js).
     this.particles.ribbons = new Ribbons(scene); this.particles.ribbons.camera = this.camera;
+    // Dust and pollen hanging in the air round you, lit up when you look toward the sun.
+    this.motes = new AirMotes(scene, SUN_DIR);
     loadFlipbooks(this.particles, this.smoke);
     this.particles.haze = this.transients.haze = this.haze; this.smoke.mat.uniforms.uSun.value.copy(SUN_DIR);
     this.chan = new ChannelFX(scene, this.particles, (x, z) => this.world.floorAt(x, z)); this.circles = new Circles(scene, (x, z) => this.world.floorAt(x, z)); this.holds = { primary: null, secondary: null };
@@ -857,7 +872,7 @@ class Game {
     updatePlayerVisuals(this.player, t, this.paused ? 0 : dt);
     if (!this.player.dead) statusVisuals(this, this.player, this.paused ? 0 : dt, true);
     this.drawChannel(t, this.paused ? 0 : dt);
-    this.particles.update(this.paused ? 0 : dt); this.transients.update(this.paused ? 0 : dt); this.circles.update(this.paused ? 0 : dt); this.haze.update(this.paused ? 0 : dt); this.lens.update(this.paused ? 0 : dt);
+    this.particles.update(this.paused ? 0 : dt); this.transients.update(this.paused ? 0 : dt); this.circles.update(this.paused ? 0 : dt); this.haze.update(this.paused ? 0 : dt); this.lens.update(this.paused ? 0 : dt); this.motes.update(dt, this.camera, this.renderer.getPixelRatio());
     this.shakeAmt = Math.max(0, this.shakeAmt - dt * 2.5);
     this.fovKick *= Math.exp(-dt * 6.5);
     const chK = Math.max(
