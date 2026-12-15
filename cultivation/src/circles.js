@@ -148,7 +148,10 @@ export class Circles {
   spawn(opts) {
     const roots = opts.roots, cols = roots.map(e => new THREE.Color(ELEMENTS[e].color));
     const k = opts.k ?? 1, bright = (opts.bright ?? 2.4) * (0.75 + 0.25 * k);
-    const cOut = cols[0].clone().multiplyScalar(bright), cIn = (cols[1] || cols[0]).clone().lerp(new THREE.Color(1, 1, 1), 0.25).multiplyScalar(bright);
+    // Pale roots (wind, metal, frost) would draw near-white lines at this brightness and bloom into a sheet of light,
+    // so a colour is dimmed by how bright it already is; and a circle laid wide over the ground is dimmer still.
+    const tame = col => Math.min(1, 0.42 / Math.max(0.12, col.r * 0.2126 + col.g * 0.7152 + col.b * 0.0722)) * (opts.flat && (opts.size ?? 1) > 6 ? 0.7 : 1);
+    const cOut = cols[0].clone().multiplyScalar(bright * tame(cols[0])), cIn0 = (cols[1] || cols[0]).clone().lerp(new THREE.Color(1, 1, 1), 0.25), cIn = cIn0.multiplyScalar(bright * tame(cIn0));
     const c = { t: 0, life: opts.life ?? 1, draw: opts.draw ?? 0.3, spin: opts.spin ?? 0.8, alpha: opts.alpha ?? 1, size: opts.size ?? 1, grow: opts.grow ?? 0.25,
       flat: !!opts.flat, at: (opts.at || new THREE.Vector3()).clone(), dir: (opts.dir || Z).clone().normalize(), fade: opts.fade ?? 0.35, swell: opts.swell ?? 0, rot: Math.random() * 6.28, follow: opts.follow || null };
     c.outer = circleMaterial(outerTexture(), cOut); c.inner = circleMaterial(innerTexture(roots), cIn);

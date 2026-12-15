@@ -11,6 +11,34 @@ const v2 = (x, z) => ({ x, z });
 const norm = d => { const l = Math.hypot(d.x, d.z) || 1; return { x: d.x / l, z: d.z / l }; };
 const V3 = THREE.Vector3;
 const rnd = (a, b) => a + Math.random() * (b - a);
+// End a dash, letting go of the flame trail it may be dragging.
+export const endDash = pl => { const d = pl.dash; if (d?.anchor) { d.ribs.forEach(r => { r.stop = true; }); d.anchor.removeFromParent(); } pl.dash = null; };
+// A standing wall of water: deep green-blue at the foot, clearing towards the top, with a broken line of foam along
+// the crest and streaks of white where it churns. Drawn with ordinary blending so it reads as water, not light.
+function waterWallMat() {
+  return new THREE.ShaderMaterial({
+    uniforms: { uO: { value: 1 }, uT: { value: 0 } },
+    vertexShader: `varying vec2 vUv; varying float vF; void main(){ vUv = uv; vec4 mv = modelViewMatrix*vec4(position,1.);
+      vec3 n = normalize(normalMatrix*normal); vF = 1.-abs(dot(n, normalize(-mv.xyz))); gl_Position = projectionMatrix*mv; }`,
+    fragmentShader: `uniform float uO, uT; varying vec2 vUv; varying float vF;
+      float h(float x){ return fract(sin(x*127.1)*43758.5); }
+      float n1(float x){ float i=floor(x), f=fract(x); return mix(h(i),h(i+1.),f*f*(3.-2.*f)); }
+      void main(){
+        float u = vUv.x*90., y = vUv.y;
+        float crest = 0.78 + 0.16*n1(u*1.3 + uT*3.);                 // ragged top edge
+        if (y > crest) discard;
+        float foam = smoothstep(crest-0.22, crest-0.02, y) * (0.55 + 0.45*n1(u*4. - uT*6.));
+        float streak = smoothstep(0.6, 1., n1(u*2.7 + y*3. - uT*4.)) * smoothstep(0.15, 0.6, y);
+        vec3 deep = vec3(0.05, 0.16, 0.19), shallow = vec3(0.16, 0.36, 0.40), white = vec3(0.78, 0.86, 0.88);
+        vec3 c = mix(deep, shallow, y + 0.3*vF);
+        c = mix(c, white, clamp(foam + streak*0.5, 0., 1.));
+        float a = (0.42 + 0.3*foam + 0.2*vF) * smoothstep(0., 0.18, y) * uO;
+        gl_FragColor = vec4(c, a);
+        #include <colorspace_fragment>
+      }`,
+    transparent: true, depthWrite: false, side: THREE.DoubleSide,
+  });
+}
 const FLAME = () => (Math.random() < 0.4 ? 0xffb040 : Math.random() < 0.6 ? 0xff6a2b : 0xff4a18);
 // Things that fly as themselves (steel, stone, water, ice, wood, paper): they leave no trail of light behind them.
 // The streak each kind of shot leaves through the air (Ribbons in vfx.js): light for fire, lightning and qi, matter for
@@ -180,7 +208,7 @@ export class Combat {
     if (kb && h.src && !e.T.dummy) { const dx = e.pos.x - h.src.x, dz = e.pos.z - h.src.z, d = Math.hypot(dx, dz) || 1; e.kb.x += dx / d * kb * 2.2 / e.mass; e.kb.y += dz / d * kb * 2.2 / e.mass; }
     if (h.heal && dmg) this.g.healPlayer(dmg * h.heal);
     if (dmg > 0) this.dealRaw(e, dmg, ELEMENTS[els[0]]?.css || '#ffffff', false, h.big);
-    e.flash = 0.08;
+    e.flash = 0.14; e.flashCol = elColor(els, 0xfff0d8); e.recoil = Math.min(0.2, 0.1 + (h.dmg || 0) * 0.002 + (h.big ? 0.06 : 0));
     // Thunder on a Charged beast arcs on to the nearest others (two with a thunder root, one otherwise).
     if (charged && els.includes('thunder') && h.dmg && !h.arc) {
       const near = this.nearestN(e.pos, 7, (P.arcs || 1) + 1).filter(o => o !== e).slice(0, P.arcs || 1);
@@ -787,17 +815,34 @@ export class Combat {
     const geo = arc >= Math.PI * 2 - 1e-3 ? new THREE.RingGeometry(0.86, 1, 96) : new THREE.RingGeometry(0.8, 1, 48, 1, -phi - arc / 2, arc);
     geo.rotateX(-Math.PI / 2);
     // The front shows as the lifted band of dust (or spray) it drives before it, not as a ring of light.
-    const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: o.style === 'wave' || (o.els || [])[0] === 'water' ? 0xe8f0f4 : dustOf(col, 0.25), transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 }));
+    const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: (o.els || [])[0] === 'ice' ? 0x9fb6c4 : o.style === 'wave' || (o.els || [])[0] === 'water' ? 0xe8f0f4 : dustOf(col, 0.25), transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 }));
     mesh.position.set(from.x, this.gy(from.x, from.z) + 0.3, from.z); this.scene.add(mesh);
     if (o.shake) this.g.shake(o.shake);
-    this.waves.push({ o, from, dir, arc, phi, col, mesh, r: 0.5, hitSet: new Set(), spikeAcc: 0, ownGeo: geo, ownMat: mesh.material });
+    const w = { o, from, dir, arc, phi, col, mesh, r: 0.5, hitSet: new Set(), spikeAcc: 0, ownGeo: geo, ownMat: mesh.material };
+    // Water stands up: a curling wall of green-blue water with a foaming crest rolls outwards, not a pale ring.
+    const el0 = (o.els || [])[0], wet = el0 === 'water' || (o.style === 'wave' && el0 !== 'ice');
+    if (wet) {
+      const full = arc >= Math.PI * 2 - 1e-3;
+      const wg = new THREE.CylinderGeometry(1, 1, 1, full ? 96 : 48, 6, true, full ? 0 : Math.PI / 2 - phi - arc / 2, full ? Math.PI * 2 : arc).translate(0, 0.5, 0);
+      const wall = new THREE.Mesh(wg, waterWallMat());
+      wall.position.copy(mesh.position).y -= 0.45; wall.renderOrder = 2; this.scene.add(wall);
+      w.extra = wall; w.wallGeo = wg; w.ownMat = [mesh.material, wall.material]; w.wallH = Math.min(2.6, 1.1 + (o.width || 1.3) * 0.5);
+      mesh.material.color.setHex(0x6c8c98);
+    }
+    this.waves.push(w);
   }
   updateWaves(dt) {
     for (let i = this.waves.length - 1; i >= 0; i--) {
       const w = this.waves[i], o = w.o;
       w.r += (o.speed || 14) * dt;
       const full = w.arc >= Math.PI * 2 - 1e-3, width = o.width || 1.3;
-      w.mesh.scale.set(w.r, 1, w.r); w.mesh.material.opacity = Math.max(0, 1 - w.r / o.range) * 0.22;
+      const left = Math.max(0, 1 - w.r / o.range);
+      w.mesh.scale.set(w.r, 1, w.r); w.mesh.material.opacity = left * (w.extra ? 0.1 : (o.els || [])[0] === 'ice' ? 0.12 : 0.22);
+      if (w.extra) {
+        // The wall rises in its first metres, then sinks and thins as it spends itself.
+        const h = w.wallH * Math.min(1, w.r / 2.5) * (0.35 + 0.65 * Math.sqrt(left));
+        w.extra.scale.set(w.r, h, w.r); const u = w.extra.material.uniforms; u.uO.value = Math.min(1, left * 2.2); u.uT.value += dt;
+      }
       for (const e of this.g.enemies) {
         if (!e.alive || w.hitSet.has(e)) continue;
         const dx = e.pos.x - w.from.x, dz = e.pos.z - w.from.z, d = Math.hypot(dx, dz);
@@ -807,16 +852,16 @@ export class Combat {
       }
       // The front is made of its own stuff: a wall of water throwing spray, a slop of mud, dust and grit, a line of
       // flame, ice splinters and frost mist, sparks, torn leaves.
-      const kind = o.style === 'wave' ? 'water' : o.style === 'mud' ? 'mud' : o.style === 'dust' || o.style === 'spikes' ? 'earth' : (o.els || [])[0] || 'earth';
+      const kind = o.style === 'wave' && (o.els || [])[0] !== 'ice' ? 'water' : o.style === 'mud' ? 'mud' : o.style === 'dust' || o.style === 'spikes' ? 'earth' : (o.els || [])[0] || 'earth';
       const n = Math.ceil(w.r * (full ? 1.6 : 1) * w.arc / Math.PI), P = this.pfx, St = P.streaks, Ch = P.chunks || St, S = this.g.smoke;
       for (let k = 0; k < n; k++) {
         const a = (full ? Math.random() * Math.PI * 2 : w.phi + (Math.random() - 0.5) * w.arc), ca = Math.cos(a), sa = Math.sin(a), x = w.from.x + ca * w.r, z = w.from.z + sa * w.r, g0 = this.gy(x, z);
         const smoke = (c, sz, life) => { if (S && Math.random() < 0.3 && this.fx.take(1)) S.emit(x, g0 + 0.3, z, ca * 3, 0.8, sa * 3, c, sz, life, 1.6, 0.1, 2); };
         switch (kind) {
-          case 'water': St?.emit(x, g0 + 0.2, z, ca * rnd(2, 5), rnd(3, 7), sa * rnd(2, 5), Math.random() < 0.6 ? 0xeaf6ff : 0x9fcde8, 0.1, rnd(0.5, 0.9), -14, 0.2); smoke(0xf0f4f6, 1, 1); break;
+          case 'water': St?.emit(x, g0 + 0.3 + (w.extra ? w.extra.scale.y * 0.8 : 0), z, ca * rnd(2, 5), rnd(2, 5), sa * rnd(2, 5), Math.random() < 0.6 ? 0xdcecf2 : 0x8ab8cc, 0.09, rnd(0.5, 0.9), -14, 0.2); if (Math.random() < 0.25) smoke(0xb4c4ca, 0.9, 0.9); break;
           case 'mud': Ch.emit(x, g0 + 0.3, z, ca * rnd(2, 4), rnd(3, 6), sa * rnd(2, 4), Math.random() < 0.5 ? 0x3a2a18 : 0x55402a, 0.16, 0.7, -16, 0.3); smoke(0x5a4a38, 0.9, 1); break;
           case 'fire': P.emit(x, g0 + 0.2, z, ca * 2, rnd(1.5, 3), sa * 2, FLAME(), rnd(0.5, 0.8), rnd(0.35, 0.5), 1, 1.5, 0.3, KIND.flame); smoke(0x3a3432, 0.9, 1.6); break;
-          case 'ice': St?.emit(x, g0 + 0.3, z, ca * rnd(2, 5), rnd(2, 5), sa * rnd(2, 5), Math.random() < 0.5 ? 0xe8f6ff : 0xa8d8f0, 0.1, rnd(0.4, 0.7), -16, 0.3); smoke(0xe6eef4, 1, 1.4); break;
+          case 'ice': St?.emit(x, g0 + 0.3, z, ca * rnd(2, 5), rnd(2, 5), sa * rnd(2, 5), Math.random() < 0.5 ? 0xe8f6ff : 0xa8d8f0, 0.1, rnd(0.4, 0.7), -16, 0.3); if (Math.random() < 0.3) smoke(0xb8c8d2, 0.9, 1.2); break;
           case 'metal': St?.emit(x, g0 + 0.4, z, ca * rnd(4, 8), rnd(2, 5), sa * rnd(4, 8), Math.random() < 0.5 ? 0xffd9a0 : 0xffffff, 0.08, rnd(0.2, 0.4), -14, 0.4); smoke(0x9a8c74, 0.9, 1); break;
           case 'wood': Ch.emit(x, g0 + 0.5, z, ca * rnd(2, 4), rnd(1, 3), sa * rnd(2, 4), Math.random() < 0.6 ? 0x3e6a26 : 0x6a5034, 0.16, rnd(0.8, 1.4), -3, 2); smoke(0x9a8c74, 0.8, 1); break;
           case 'thunder': St?.emit(x, g0 + 0.3, z, ca * rnd(5, 9), rnd(1, 4), sa * rnd(5, 9), Math.random() < 0.5 ? 0xd8d0ff : 0xffffff, 0.06, rnd(0.1, 0.25), -6, 0.6); smoke(0x8a8478, 0.8, 0.8); break;
@@ -839,7 +884,7 @@ export class Combat {
         w.spikeAcc += dt;
         if (w.spikeAcc > 0.05) { w.spikeAcc = 0; const m = Math.ceil(w.r * 1.1); for (let k = 0; k < m; k++) { const a = k / m * Math.PI * 2 + Math.random() * 0.2; this.fx.spike({ x: w.from.x + Math.cos(a) * w.r, z: w.from.z + Math.sin(a) * w.r }, 0x8a6a44, 1.2 + Math.random() * 0.8, 0.35, 0.7); } }
       }
-      if (w.r >= o.range) { this.dropMesh(w); w.ownGeo.dispose(); this.waves.splice(i, 1); }
+      if (w.r >= o.range) { this.dropMesh(w); w.ownGeo.dispose(); w.wallGeo?.dispose(); this.waves.splice(i, 1); }
     }
   }
 
@@ -907,8 +952,17 @@ export class Combat {
 
   dash(o) {
     const pl = this.g.player, dir = norm(o.dir || pl.aim);
-    pl.dash = { o, dir, speed: o.dist / o.duration, t: o.duration, hitSet: new Set(), trailAcc: 0 };
+    endDash(pl); pl.dash = { o, dir, speed: o.dist / o.duration, t: o.duration, hitSet: new Set(), trailAcc: 0 };
     pl.invuln = Math.max(pl.invuln, o.duration + 0.15);
+    // A charge of fire is a comet: flame pouring back off the body and a tail of fire behind it, the ground lit orange
+    // as it passes, and smoke rolling up in its wake.
+    const R = this.pfx.ribbons;
+    if (o.style === 'flame' && R && pl.mesh) {
+      const anchor = new THREE.Object3D(); anchor.position.y = 1.1; pl.mesh.add(anchor); pl.dash.anchor = anchor;
+      pl.dash.ribs = [R.follow(anchor, { color: 0xff6a1c, width: 1.5, length: 9, glow: true, k: 0.75, opacity: 0.7, rise: 1.4, fade: 0.35, wobble: 0.3 }),
+        R.follow(anchor, { color: 0xffc060, width: 0.5, length: 5, glow: true, k: 0.9, opacity: 0.8, rise: 0.8, fade: 0.25 })];
+      this.g.schoolfx?.light(pl.pos, 0xff7a30, 90, 12, o.duration + 0.3, 2);
+    }
   }
   updateDash(dt) {
     const pl = this.g.player, d = pl.dash; if (!d) return;
@@ -923,8 +977,10 @@ export class Combat {
     if (this.fx.take(1)) this.g.smoke.emit(pl.pos.x - d.dir.x * 0.6, g0 + 0.2, pl.pos.z - d.dir.z * 0.6, -d.dir.x * 2 + rnd(-1, 1), 0.6, -d.dir.z * 2 + rnd(-1, 1), 0x9a8c74, 0.8, 1.1, 1.3, 0.1, 2);
     if (St) for (let k = 0; k < 3; k++) St.emit(pl.pos.x + rnd(-0.6, 0.6), pl.pos.y + rnd(0.2, 1.9), pl.pos.z + rnd(-0.6, 0.6), -d.dir.x * 16, 0, -d.dir.z * 16, 0xe8eef2, 0.03, 0.1, 0, 0);
     this.puff(pl.pos.x, pl.pos.y + rnd(0.4, 1.6), pl.pos.z, d.o.els, d.o.color ?? elColor(d.o.els), 0.35);
+    if (d.anchor && this.fx.take(1)) this.g.smoke.emit(pl.pos.x - d.dir.x * 1.2, pl.pos.y + 1.2, pl.pos.z - d.dir.z * 1.2, rnd(-0.5, 0.5), 1.6, rnd(-0.5, 0.5), 0x2e2a28, 1.1, 1.6, 1.4, 0.15, 2);
+    if (d.anchor) for (let k = 0; k < 8; k++) this.pfx.emit(pl.pos.x + rnd(-0.5, 0.5), pl.pos.y + rnd(0.3, 1.8), pl.pos.z + rnd(-0.5, 0.5), -d.dir.x * rnd(4, 9), rnd(0.5, 2.5), -d.dir.z * rnd(4, 9), FLAME(), rnd(0.5, 0.9), rnd(0.25, 0.45), 1, 1.5, 0.3, KIND.flame);
     if (d.o.trail && d.trailAcc > 0.06) { d.trailAcc = 0; this.zone({ ...d.o.trail, pos: v2(pl.pos.x, pl.pos.z) }); }
-    if (d.t <= 0) pl.dash = null;
+    if (d.t <= 0) endDash(pl);
   }
 
   // Step from where you are to a point at once (shadow steps, swaps, gates): a burst where you left and where you land.
@@ -935,7 +991,7 @@ export class Combat {
     const col = o.color ?? elColor(o.els);
     // Gone in a rush of displaced air: dust blown out along the ground where you were and where you land.
     for (const p of [from, to]) { this.fx.shockwave(p, col, 2.2, 0.35); this.pfx.dust(p, 1.1, { count: 8, life: 1 }); this.puff(p.x, this.gy(p.x, p.z) + 1, p.z, o.els, col, 0.8); }
-    pl.pos.x = to.x; pl.pos.z = to.z; pl.pos.y = this.gy(to.x, to.z) + 0.05; pl.vel?.set?.(0, 0, 0); pl.dash = null;
+    pl.pos.x = to.x; pl.pos.z = to.z; pl.pos.y = this.gy(to.x, to.z) + 0.05; pl.vel?.set?.(0, 0, 0); endDash(pl);
     pl.invuln = Math.max(pl.invuln, o.invuln ?? 0.3);
     return from;
   }

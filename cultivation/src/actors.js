@@ -5,6 +5,7 @@ import { GEO, glowMat, formationTexture, hdr, KIND, shellMat } from './vfx.js';
 import { creatureTexture, clothTexture } from './textures.js';
 import { tickStatus, statusVisuals, has, amtOf, helpless } from './status.js';
 import { CREATURE } from './creatures.js';
+const WHITE = new THREE.Color(0xffffff);
 
 export const ARENA_RADIUS = 80; // the walkable valley (see world.js LIMIT)
 
@@ -483,10 +484,19 @@ export function updateEnemy(e, dt, game, camera) {
   e.hop = Math.max(0, e.hop - dt);
   e.mesh.position.y = e.floor + (e.hop > 0 ? Math.sin(e.hop / 0.25 * Math.PI) * 0.4 : 0) + (e.stunned > 0 ? Math.abs(Math.sin(game.time * 10)) * 0.15 : 0);
   e.flash = Math.max(0, e.flash - dt);
-  // A blow brightens the hide only a little (no white flash); a charged beast flickers faintly violet.
+  // A blow lights the hide for a moment in the colour of what struck it (fire orange, water blue, qi gold), and the
+  // body gives under it: squashed down and out, springing back. A charged beast flickers faintly violet.
   const zap = e.marks.thunder && Math.random() < 0.3;
-  e.skin.emissive.setHex(e.flash > 0 ? 0x3a3430 : zap ? 0x2a1a60 : 0x000000);
-  e.skin.emissiveIntensity = e.flash > 0 ? e.flash / 0.12 : 1;
+  if (e.flash > 0) {
+    // A blow lights the hide in the colour of what struck it. Pale colours (wind, frost, steel) would bleach the
+    // beast white at full strength, so the brighter and greyer the colour, the weaker the glow.
+    const f = (e.flash / 0.14) ** 1.5, c = e.skin.emissive.setHex(e.flashCol ?? 0xfff0d8);
+    const mx = Math.max(c.r, c.g, c.b), sat = mx > 0 ? (mx - Math.min(c.r, c.g, c.b)) / mx : 0;
+    c.lerp(WHITE, 0.1); e.skin.emissiveIntensity = (0.16 + 0.5 * sat) * f;
+  }
+  else { e.skin.emissive.setHex(zap ? 0x2a1a60 : 0x000000); e.skin.emissiveIntensity = 1; }
+  e.recoil = Math.max(0, (e.recoil || 0) - dt);
+  { const r = e.recoil > 0 ? Math.sin((1 - e.recoil / 0.2) * Math.PI) * e.recoil / 0.2 : 0; e.mesh.scale.set(1 + 0.09 * r, 1 - 0.12 * r, 1 + 0.09 * r); }
   statusLook(e, dt, game);
   statusVisuals(game, e, dt);
   e.fg.scale.x = Math.max(0.001, e.hp / e.maxHp); e.fg.position.x = -(1 - e.fg.scale.x) / 2;

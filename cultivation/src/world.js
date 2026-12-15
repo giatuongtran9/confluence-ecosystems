@@ -196,7 +196,10 @@ function terrainMaterial(S) {
         tt = hblend(tt, tdi, vMix.x);
         tt = hblend(tt, tro, rockW);
         tt.rgb = mix(tt.rgb, tt.rgb * 0.10 + vec3(0.022, 0.019, 0.017), vFx.x * 0.92);
-        tt.rgb = mix(tt.rgb, vec3(0.80, 0.88, 0.94), vFx.y * 0.78);
+        // vFx.y: 1 is hoar frost (a grey-blue rime that keeps the ground's grain), about 0.4 is ground soaked dark.
+        float frost = smoothstep(0.6, 0.95, vFx.y), wet = smoothstep(0.1, 0.4, vFx.y) * (1.0 - frost);
+        tt.rgb *= 1.0 - 0.42 * wet;
+        tt.rgb = mix(tt.rgb, tt.rgb * 0.5 + vec3(0.17, 0.2, 0.23), frost * 0.85);
         diffuseColor.rgb *= tt.rgb;`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         float dFade = clamp(1.0 - length(vViewPosition) / 75.0, 0.0, 1.0);
@@ -207,7 +210,7 @@ function terrainMaterial(S) {
         vec3 nFlat = normalize(wn + baseOff * dFade);
         vec3 nRock = triNormalObj(vWPos * ${f(S.scale[L.rock])}, wn, ${f(L.rock)}, 0.85 * dFade);
         normal = normalize(mat3(viewMatrix) * normalize(mix(nFlat, nRock, rockW))) * faceDirection;`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(mix(0.95, 0.82, vMix.x), 0.32, vFx.y);');
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(mix(mix(0.95, 0.82, vMix.x), 0.38, smoothstep(0.1, 0.4, vFx.y)), 0.62, smoothstep(0.6, 0.95, vFx.y));');
   };
   return m;
 }
@@ -507,7 +510,8 @@ export class World {
       const b = ch.blades[i], t = b.tone;
       if (c.state === 1) col.setRGB(1.4, 0.45 + t * 0.35, 0.08);
       else if (c.state === 2) col.setRGB(0.05, 0.045, 0.04);
-      else if (c.state === 3) col.setRGB(0.82, 0.9, 0.95);
+      else if (c.state === 3 && c.wet) col.setRGB(0.15 + t * 0.12, 0.28 + t * 0.1, 0.09 + t * 0.03); // soaked: dark and green
+      else if (c.state === 3) col.setRGB(0.3 + t * 0.1, 0.36 + t * 0.08, 0.39 + t * 0.06); // rimed: grey-blue, not snow
       else if (c.state === 5 && t > 0.72) col.setRGB(t > 0.86 ? 1.0 : 1.0, t > 0.86 ? 0.55 : 0.88, t > 0.86 ? 0.7 : 0.35);
       else col.setRGB(0.27 + t * 0.2, 0.42 + t * 0.14, 0.13 + t * 0.04);
       ch.mesh.setColorAt(i, col);
@@ -521,7 +525,7 @@ export class World {
     const iz0 = Math.max(0, Math.floor((c.z - CELL * 0.6 + HALF) / STEP)), iz1 = Math.min(SEG, Math.ceil((c.z + CELL * 0.6 + HALF) / STEP));
     for (let iz = iz0; iz <= iz1; iz++) for (let ix = ix0; ix <= ix1; ix++) {
       const i = iz * (SEG + 1) + ix, sc = fx.getX(i);
-      fx.setXY(i, state === 2 ? Math.max(sc, 0.75 + Math.random() * 0.25) : state === 0 || state === 5 ? 0 : sc, state === 3 ? 1 : 0);
+      fx.setXY(i, state === 2 ? Math.max(sc, 0.75 + Math.random() * 0.25) : state === 0 || state === 5 ? 0 : sc, state === 3 ? (c.wet ? Math.max(0.4, fx.getY(i) > 0.9 ? 1 : 0.4) : 1) : 0);
     }
     this.fxDirty = true;
   }
@@ -550,7 +554,8 @@ export class World {
     this.forCells(x, z, r, c => {
       if (!c.ok) return;
       if (water && wood) { if (c.state !== 0) this.setCell(c, 5, 20); }
-      else if (water) { if (c.state === 1 || c.state === 0 || c.state === 5) this.setCell(c, 3, 8 + power * 2); }
+      // Plain water soaks the ground; only ice (or water on ground already rimed) leaves frost.
+      else if (water) { if (c.state === 1 || c.state === 0 || c.state === 5) { c.wet = !els.includes('ice'); this.setCell(c, 3, 8 + power * 2); } else if (c.state === 3 && els.includes('ice') && c.wet) { c.wet = false; this.setCell(c, 3, 8 + power * 2); } }
       else if (fire) { if (c.state === 0 || c.state === 5) this.setCell(c, 1, 2.2 + Math.random()); else if (c.state === 3) this.setCell(c, 0); }
       else if (wood) { if (c.state === 2 || c.state === 3 || c.state === 4 || (c.state === 0 && Math.random() < 0.5)) this.setCell(c, 5, 20); }
     });

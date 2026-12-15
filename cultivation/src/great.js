@@ -167,13 +167,15 @@ export class Great {
     // The blade: a long diamond section of light, edge down, lying along the line. Local +z runs along it.
     const blade = new THREE.CylinderGeometry(0, 1, 1, 4, 1).rotateX(Math.PI / 2).translate(0, 0, 0.5).scale(0.18, 2.6, 1);
     blade.rotateZ(0); // the diamond's points are its top edge and its cutting edge
-    const core = new THREE.Mesh(blade, new THREE.MeshBasicMaterial({ color: hdr(col, 3.2).lerp(new THREE.Color(3, 3, 3), 0.5), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-    const glow = new THREE.Mesh(blade, rimMaterial(col, 1.2, 1.6)); glow.scale.set(3, 1.4, 1.02);
+    // The core is drawn solid, not added: seen end-on from behind the caster, seventy metres of added light would pile
+    // up into one white blot. The glow round it is a thin rim only.
+    const core = new THREE.Mesh(blade, new THREE.MeshBasicMaterial({ color: hdr(col, 1.5).lerp(new THREE.Color(1.6, 1.6, 1.6), 0.3), transparent: true, depthWrite: false }));
+    const glow = new THREE.Mesh(blade, rimMaterial(col, 2.2, 0.7)); glow.scale.set(2.2, 1.25, 1.02);
     core.userData.ownGeo = true;
     it.sword = this.addObj(it, add(new THREE.Group(), core, glow));
     it.sword.rotation.y = Math.atan2(d.x, d.z);
     it.col = col; it.cut = new Set();
-    this.g.ui.flash(0xf4ecd0, 0.1);
+    this.g.ui.flash(0xf4ecd0, 0.05);
   }
   cleaveUpdate(it, dt) {
     const o = it.o, SW = 0.32, RUN = 0.32, L = it.len;
@@ -184,7 +186,7 @@ export class Great {
     it.sword.scale.set(Math.min(1, it.t * 8) * fade, Math.min(1, it.t * 8) * (0.4 + 0.6 * fade), L);
     it.sword.children.forEach(m => { if (m.material.uniforms) m.material.uniforms.uO.value = fade; else m.material.opacity = fade; });
     if (it.t < SW) return true;
-    if (!it.hit) { it.hit = true; this.g.shake(1.2); this.g.ui.flash(0xffffff, 0.22); }
+    if (!it.hit) { it.hit = true; this.g.shake(1.2); this.g.ui.flash(0xfff4e0, 0.1); }
     // The cut runs out along the line.
     const to = Math.min(L, (it.t - SW) / RUN * L), from = it.done;
     if (to > from) {
@@ -207,10 +209,10 @@ export class Great {
           it.cut.add(p); this.W.split(p, it.a, it.n, 2.2);
         }
         for (const e of this.C.enemiesIn({ x: cx, z: cz }, w + 0.6)) if (!it.cut.has(e)) { it.cut.add(e); this.C.hit(e, { dmg: o.dmg, els: ['metal'], big: true, src: { x: cx - it.n.x, z: cz - it.n.z }, kb: 4 }); }
-        if (Math.random() < 0.7) for (let k2 = 0; k2 < 6; k2++) { const sg = Math.random() < 0.5 ? -1 : 1; this.P.emit(cx, this.gy(cx, cz) + 0.3, cz, it.n.x * sg * (4 + Math.random() * 8), 3 + Math.random() * 6, it.n.z * sg * (4 + Math.random() * 8), Math.random() < 0.5 ? it.col : 0xffffff, 0.35, 0.5, -14); }
+        if (Math.random() < 0.7) for (let k2 = 0; k2 < 6; k2++) { const sg = Math.random() < 0.5 ? -1 : 1; this.P.emit(cx, this.gy(cx, cz) + 0.3, cz, it.n.x * sg * (4 + Math.random() * 8), 3 + Math.random() * 6, it.n.z * sg * (4 + Math.random() * 8), Math.random() < 0.5 ? it.col : 0xffd9a0, 0.25, 0.5, -14); }
         if (Math.random() < 0.5) this.dust(cx, cz, 1.2, 1, 0x9a8a70, 2, 3);
       }
-      this.seam(new THREE.Vector3(A.x, this.gy(A.x, A.z), A.z), new THREE.Vector3(B.x, this.gy(B.x, B.z), B.z), it.col, 0.5, 1.6);
+      this.seam(new THREE.Vector3(A.x, this.gy(A.x, A.z), A.z), new THREE.Vector3(B.x, this.gy(B.x, B.z), B.z), 0xffb060, 0.4, 1.6);
     }
     return it.t < SW + RUN + 0.8;
   }
@@ -321,7 +323,8 @@ export class Great {
     const mk = (rt, rb, a, c) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, H, 48, 24, true).translate(0, H / 2, 0), funnelMaterial(c, a)); m.userData.ownGeo = true; return m; };
     // A waterspout, or with look 'wind' a tornado of dust and torn grass.
     it.wind = o.look === 'wind';
-    it.inner = mk(6, 1.3, it.wind ? 0.7 : 0.85, it.wind ? 0xb8ae9a : 0xdcefff); it.outer = mk(10, 2.6, it.wind ? 0.45 : 0.4, it.wind ? 0x8a8272 : 0xa8cde0);
+    // Water seen against the sky is grey-green spray, not a column of light.
+    it.inner = mk(6, 1.3, it.wind ? 0.7 : 0.75, it.wind ? 0xb8ae9a : 0x8aa6b0); it.outer = mk(10, 2.6, it.wind ? 0.45 : 0.32, it.wind ? 0x8a8272 : 0x5e7c88);
     it.group = this.addObj(it, add(new THREE.Group(), it.inner, it.outer));
     it.cloud = 0;
   }
@@ -522,7 +525,7 @@ export class Great {
     disc.rotation.x = -Math.PI / 2 + 0.3; hole.userData.ownGeo = rim.userData.ownGeo = disc.userData.ownGeo = true;
     it.hole = this.addObj(it, add(new THREE.Group(), hole, rim, disc)); it.hole.position.copy(it.core); it.hole.scale.setScalar(0.001); it.disc = disc;
     it.onEnd = () => this.g.dim(it, 1);
-    this.g.ui.flash(0xffffff, 0.25);
+    this.g.ui.flash(0xf0e8ff, 0.12);
   }
   chaosUpdate(it, dt) {
     const o = it.o, c = it.c, R = it.R, W = this.W, LIFT = [0.4, 3.0], PULL = 3.6, BURST = 4.3;
@@ -580,11 +583,11 @@ export class Great {
       W.crater(c.x, c.z, R * 0.42, 6.5);
       this.hitArea(c, R, { dmg: o.dmg, els: [], kb: 18, stun: 1.5 }, 0.4);
       const cols = Object.values(ELEMENTS).map(e => e.color);
-      this.fx.shockwave(c, 0xffffff, R * 1.3, 0.9); this.fx.shockwave(c, 0xffffff, R * 0.7, 0.5);
-      this.dome(it.core, 0xffffff, R * 0.9, 0.7, 3); this.dome(c, 0xb08aff, R * 1.2, 1.1, 2);
+      this.fx.shockwave(c, 0xe8e0f0, R * 1.3, 0.9); this.fx.shockwave(c, 0xe8e0f0, R * 0.7, 0.5);
+      this.dome(it.core, 0xfff0e0, R * 0.9, 0.7, 1.5); this.dome(c, 0xb08aff, R * 1.2, 1.1, 2);
       this.P.burst({ x: it.core.x, z: it.core.z }, [...cols, 0xffffff, 0xffffff], 260, R * 1.6, { y: it.core.y - this.gy(it.core.x, it.core.z), up: 0.4, size: 0.16, life: 1.6, grav: -9 });
       this.dust(c.x, c.z, R, 110, 0x5a5460, 4, 8);
-      this.g.shake(2.4); this.g.ui.flash(0xffffff, 0.7);
+      this.g.shake(2.4); this.g.ui.flash(0xfff0e0, 0.3);
     }
     return it.t < BURST + 1.4;
   }

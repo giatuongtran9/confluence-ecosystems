@@ -399,8 +399,8 @@ export class SchoolFX {
   // A mark left on the ground: scorched earth, hoar frost or wet mud, fading over some seconds.
   scar(p, r, kind = 'scorch', life = 10) {
     if (this.scarCount > 36 || r < 0.6) return;
-    const frost = kind === 'frost', mat = new THREE.MeshBasicMaterial({ map: frost ? frostTex() : scorchTex(), color: frost ? 0xeef8ff : kind === 'wet' ? 0x2a1e14 : 0x000000, transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
-    const peak = frost ? 0.9 : 0.8; this.scarCount++;
+    const frost = kind === 'frost', mat = new THREE.MeshBasicMaterial({ map: frost ? frostTex() : scorchTex(), color: frost ? 0x98acb8 : kind === 'wet' ? 0x2a1e14 : 0x000000, transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+    const peak = frost ? 0.45 : 0.8; this.scarCount++;
     this.addDecal(mat, r, p, life, (k, d) => { d.material.opacity = peak * Math.min(1, k * 25) * (k > 0.7 ? (1 - k) / 0.3 : 1); });
     this.fx.add(new THREE.Group(), life, null, { end: () => this.scarCount-- });
   }
@@ -419,8 +419,8 @@ export class SchoolFX {
     const g = new THREE.Group(), parts = [];
     for (let i = 0; i < Math.min(10, n); i++) { const m = new THREE.Mesh(CRYSTAL, iceMat()), s = rnd(0.12, 0.3) * size; m.scale.set(s * 0.5, s, s * 0.5); m.position.copy(p); m.userData.v = new V3(rnd(-5, 5), rnd(2, 7), rnd(-5, 5)); m.userData.w = new V3(rnd(-9, 9), rnd(-9, 9), rnd(-9, 9)); g.add(m); parts.push(m); }
     this.fx.add(g, 0.9, (k, o, dt) => { for (const m of parts) { m.userData.v.y -= 22 * dt; m.position.addScaledVector(m.userData.v, dt); m.rotation.x += m.userData.w.x * dt; m.rotation.z += m.userData.w.z * dt; const gy = this.gy(m.position.x, m.position.z); if (m.position.y < gy) { m.position.y = gy; m.userData.v.multiplyScalar(0.3); } if (k > 0.7) m.scale.multiplyScalar(0.9); } });
-    for (let i = 0; i < n; i++) this.emit(p, new V3(rnd(-6, 6), rnd(1, 6), rnd(-6, 6)), i % 2 ? 0xffffff : 0xbfe8ff, 0.16, 0.6, KIND.spark, -14, 0.5);
-    for (let i = 0; i < 4; i++) this.smoke(p, new V3(rnd(-1.5, 1.5), 0.3, rnd(-1.5, 1.5)), 0xe6eef4, 1.2 * size, 1.4, 1.5, 0.2, 1.4);
+    for (let i = 0; i < n; i++) this.emit(p, new V3(rnd(-6, 6), rnd(1, 6), rnd(-6, 6)), i % 3 ? 0xa8d4ec : 0xe8f6ff, 0.12, 0.6, KIND.spark, -14, 0.5);
+    for (let i = 0; i < 2; i++) this.smoke(p, new V3(rnd(-1.5, 1.5), 0.3, rnd(-1.5, 1.5)), 0xa8bac6, 1.1 * size, 1.2, 1.5, 0.2, 1.4);
   }
 
   // --- Thunder -------------------------------------------------------------------------------------------------------
@@ -769,8 +769,10 @@ export class SchoolFX {
   }
   // Space itself cut along a line: a white seam opens into a black gap and closes. o: { from, dir, length, delay }.
   fx_cut(o) {
-    const from = this.at(o.from || this.me), d = new V3(o.dir.x, 0, o.dir.z).normalize(), L = o.length || 30, life = 0.9, delay = o.delay || 0;
-    const grp = new THREE.Group(), seam = new THREE.Mesh(BOX, glow(0xffffff, 3, 1)), gap = new THREE.Mesh(BOX, shade(0x000000, 0.95)), haze = new THREE.Mesh(BOX, glow(0xa0b8ff, 1.4, 0.4));
+    // The seam opens a few paces ahead of the caster: begun at their feet, the camera behind them would look straight
+    // down its length and see seventy metres of light piled into one white column.
+    const d = new V3(o.dir.x, 0, o.dir.z).normalize(), from = this.at(o.from || this.me).addScaledVector(d, 5), L = Math.max(4, (o.length || 30) - 5), life = 0.9, delay = o.delay || 0;
+    const grp = new THREE.Group(), seam = new THREE.Mesh(BOX, glow(0xfff4e0, 1.7, 1)), gap = new THREE.Mesh(BOX, shade(0x000000, 0.95)), haze = new THREE.Mesh(BOX, glow(0xa0b8ff, 0.7, 0.3));
     grp.add(haze, gap, seam); grp.position.copy(from).addScaledVector(d, L / 2).add(new V3(0, 1.6, 0)); grp.lookAt(grp.position.clone().add(d));
     this.add(grp, life + delay, (k, g) => { const t = (k * (life + delay) - delay) / life; g.visible = t > 0; if (t <= 0) return;
       const draw = ease(t / 0.2), open = t < 0.35 ? 0 : Math.sin(clamp01((t - 0.35) / 0.65) * Math.PI);

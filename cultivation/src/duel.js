@@ -152,7 +152,7 @@ export class DuelManager {
 
     // Reset player with Duel HP & Qi at south courtyard facing north toward rival.
     p.maxHp = DUEL_HP; p.hp = DUEL_HP; p.maxQi = 100; p.qi = 100; p.qiRegen = 12 * (g.passive.qiRegen || 1);
-    p.shield = 0; p.shieldT = 0; p.invuln = 0; p.dead = false; p.dash = null; p.moveDash = null;
+    p.shield = 0; p.shieldT = 0; p.invuln = 0; p.dead = false; p.dash?.ribs?.forEach(r => { r.stop = true; }); p.dash?.anchor?.removeFromParent(); p.dash = null; p.moveDash = null;
     p.guarding = false; p.parryWindow = 0; p.guardBreakT = 0; p.stunT = 0; p.mesh.visible = true;
     const py = g.world.floorAt(0, 11);
     p.pos.set(0, py, 11); p.lastPos.copy(p.pos); p.vel.set(0, 0, 0);
