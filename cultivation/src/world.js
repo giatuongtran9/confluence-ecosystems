@@ -191,7 +191,7 @@ function buildMountains(scene) {
     const k = j * (NA + 1) + i;
     return (arr[k] * (1 - u) + arr[k + 1] * u) * (1 - v) + (arr[k + NA + 1] * (1 - u) + arr[k + NA + 2] * u) * v;
   };
-  const MAX = 30000, trees = new THREE.InstancedMesh(coniferGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92 }), MAX);
+  const MAX = 30000, trees = new THREE.InstancedMesh(coniferGeometry(), coniferMaterial(), MAX);
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), P = new THREE.Vector3(), C = new THREE.Color(), up = new THREE.Vector3(0, 1, 0);
   let n = 0;
   for (let tries = 0; tries < 400000 && n < MAX; tries++) {
@@ -202,22 +202,55 @@ function buildMountains(scene) {
     Q.setFromAxisAngle(up, Math.random() * 6.28); S.set(w, h, w);
     trees.setMatrixAt(n, M.compose(P, Q, S));
     const g2 = Math.random();
-    trees.setColorAt(n++, C.setRGB(0.07 + g2 * 0.05, 0.12 + g2 * 0.06 + Math.random() * 0.02, 0.07 + g2 * 0.03, THREE.SRGBColorSpace));
+    trees.setColorAt(n++, C.setRGB(0.09 + g2 * 0.06, 0.155 + g2 * 0.075 + Math.random() * 0.025, 0.085 + g2 * 0.04, THREE.SRGBColorSpace));
   }
   trees.count = n; trees.instanceMatrix.needsUpdate = true; trees.instanceColor.needsUpdate = true;
   trees.computeBoundingSphere(); trees.userData.noAO = true; scene.add(trees);
 }
 
-// A distant conifer as two stacked cones, a metre tall and scaled per tree: at a few hundred metres that is all a
-// spruce is, a dark spire lit on one side.
+// A distant conifer as three stacked cones, a metre tall and scaled per tree: at a few hundred metres that is all a
+// spruce is, a dark spire lit on one side. aShade darkens each tier toward its skirt, where the tier above shades it,
+// and the lower tiers as a whole, which sit in the shade of the crown.
 function coniferGeometry() {
-  const parts = [[0.25, 0.72, 0.39], [0.17, 0.48, 0.76]].map(([r, h, y]) => new THREE.ConeGeometry(r, h, 6, 1, true).translate(0, y, 0).toNonIndexed());
-  const count = parts.reduce((s, p) => s + p.attributes.position.count, 0), P = new Float32Array(count * 3), N = new Float32Array(count * 3);
+  const tiers = [[0.27, 0.5, 0.3, 0.72], [0.21, 0.42, 0.6, 0.86], [0.14, 0.34, 0.83, 1]];
+  const parts = tiers.map(([r, h, y]) => new THREE.ConeGeometry(r, h, 6, 1, true).translate(0, y, 0).toNonIndexed());
+  const count = parts.reduce((s, p) => s + p.attributes.position.count, 0), P = new Float32Array(count * 3), N = new Float32Array(count * 3), A = new Float32Array(count);
   let o = 0;
-  for (const p of parts) { P.set(p.attributes.position.array, o * 3); N.set(p.attributes.normal.array, o * 3); o += p.attributes.position.count; p.dispose(); }
+  parts.forEach((p, t) => {
+    const [, h, y, tierShade] = tiers[t], pa = p.attributes.position;
+    P.set(pa.array, o * 3); N.set(p.attributes.normal.array, o * 3);
+    for (let v = 0; v < pa.count; v++) A[o + v] = tierShade * (0.32 + 0.68 * ((pa.getY(v) - (y - h / 2)) / h));
+    o += pa.count; p.dispose();
+  });
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3));
+  g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3)); g.setAttribute('aShade', new THREE.BufferAttribute(A, 1));
   return g;
+}
+
+// The far conifers' look: skirt shade from aShade, darker bands under each whorl of branches and ragged needle
+// streaks round the trunk (both offset per tree), and sun glowing through the needles at the edges when you look
+// toward it.
+function coniferMaterial() {
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92 });
+  mat.onBeforeCompile = sh => {
+    sh.uniforms.uSun = { value: SUN_DIR };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aShade; varying float vShade; varying vec3 vLoc; varying float vSeed;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n vShade = aShade; vLoc = position; vSeed = fract(sin(float(gl_InstanceID) * 12.9898) * 43758.5453);');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 uSun; varying float vShade; varying vec3 vLoc; varying float vSeed;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        float whorl = fract(vLoc.y * 9.0 + vSeed * 3.0);
+        float streak = 0.5 + 0.5 * sin(atan(vLoc.z, vLoc.x) * 9.0 + vSeed * 40.0 + vLoc.y * 6.0);
+        diffuseColor.rgb *= vShade * mix(0.68, 1.0, smoothstep(0.0, 0.55, whorl)) * (0.84 + 0.22 * streak);`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        {
+          vec3 toFrag = normalize(-vViewPosition), sunV = normalize((viewMatrix * vec4(uSun, 0.0)).xyz);
+          float rim = 1.0 - abs(dot(normalize(vNormal), -toFrag));
+          totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.86, 0.55) * 3.0 * pow(max(dot(toFrag, sunV), 0.0), 5.0) * rim * rim;
+        }`);
+  };
+  return mat;
 }
 
 // --- materials ----------------------------------------------------------------------------------------------------
