@@ -63,13 +63,13 @@ class Game {
     this.gtao.updateGtaoMaterial({ radius: 0.45, distanceExponent: 1.5, thickness: 1.4, scale: 1.0, samples: 12, distanceFallOff: 0.9 });
     // GTAO draws the scene again for its depth and normals. Left to itself it draws see-through things too (ground
     // decals, glows, smoke, a fading circle), and the ground under an invisible plane went dark in a hard square.
-    // Only solid, depth-writing surfaces may occlude.
+    // Only solid, depth-writing surfaces may occlude, and not the far ranges (at that depth it only adds banding).
     this.gtao._overrideVisibility = function () {
       const cache = this._visibilityCache;
       this.scene.traverse(o => {
         if (!o.visible) return;
         const m = o.material, clear = m && (Array.isArray(m) ? m.every(x => x.transparent || !x.depthWrite) : m.transparent || !m.depthWrite);
-        if (o.isPoints || o.isLine || o.isLine2 || o.isSprite || (o.isMesh && clear)) { o.visible = false; cache.push(o); }
+        if (o.isPoints || o.isLine || o.isLine2 || o.isSprite || o.userData.noAO || (o.isMesh && clear)) { o.visible = false; cache.push(o); }
       });
     };
     this.composer.addPass(this.gtao);

@@ -79,55 +79,101 @@ export function skyMaterial() {
   });
 }
 
-// Ranges beyond the valley: ridged noise rising with distance, forested low and craggy rock & snow up high.
-function buildMountains(scene, S) {
-  const NA = 640, NR = 130, pos = [], col = [], idx = [], c = new THREE.Color();
-  const ridged = (x, z) => { let s = 0, a = 0.55, f = 1; for (let o = 0; o < 5; o++) { const n = vnoise(x * f, z * f, 1 << 20, 60 + o); s += a * (1 - Math.abs(n * 2 - 1)) ** (o < 2 ? 1.6 : 1.2); a *= 0.42; f *= 2.05; } return s; };
+// Ranges beyond the valley. Two ranges: forested foothills close in, and behind them a high range of bare rock and
+// snow. Heights are ridged noise through a domain warp, so crests are sharp and wander and the flanks are cut by
+// gullies. Each vertex keeps how far it stands above or sinks below its neighbours (ridge or gully), and the shader
+// paints the surface from that, the height and the slope: forest on the gentle lower flanks, alpine meadow above it,
+// scree under the cliffs, layered rock on the steep faces, snow on the high ground that is not too steep to hold it
+// and lying longer in the gullies. Fine relief is added per pixel and fades with distance so it never shimmers.
+function buildMountains(scene) {
+  const NA = 1024, NR = 200, pos = new Float32Array((NA + 1) * (NR + 1) * 3), H = new Float32Array((NA + 1) * (NR + 1)), idx = [];
+  // Octaves finer than the mesh can carry (wavelength under about three vertex spacings) are faded out: left in, they
+  // alias into steps from one ring of vertices to the next and show as contour stripes.
+  const ridged = (x, z, minWave) => { let s = 0, a = 0.55, f = 1; for (let o = 0; o < 6; o++) { const keep = smooth(minWave, minWave * 1.6, 170 / f); if (keep <= 0) break;
+    const n = vnoise(x * f, z * f, 1 << 20, 60 + o); s += a * keep * (1 - Math.abs(n * 2 - 1)) ** (o < 2 ? 1.8 : 1.25); a *= o < 2 ? 0.45 : 0.4; f *= 2.07; } return s; };
   for (let j = 0; j <= NR; j++) {
-    const t = j / NR, R = 96 + t ** 1.7 * 820;
+    const t = j / NR, R = 96 + t ** 1.8 * 860, spacing = Math.max(1.8 * Math.max(t, 0.02) ** 0.8 * 860 / NR, R * Math.PI * 2 / NA), minWave = spacing * 3;
     for (let i = 0; i <= NA; i++) {
       const a = i / NA * Math.PI * 2, x = Math.cos(a) * R, z = Math.sin(a) * R;
-      const amp = smooth(96, 260, R) * 135 + smooth(400, 900, R) * 45;
-      let y = ridged(x / 160 + 50, z / 160 + 50) * amp + 8;
+      // Warp the domain so ridges bend and branch instead of running in straight bands.
+      const wx = (vnoise(x / 260 + 11, z / 260 + 3, 1 << 20, 90) - 0.5) * 170, wz = (vnoise(x / 260 + 5, z / 260 + 17, 1 << 20, 91) - 0.5) * 170;
+      const foot = smooth(96, 260, R) * 120, high = smooth(330, 720, R) * (150 + 110 * vnoise(x / 400, z / 400, 1 << 20, 92));
+      let y = ridged((x + wx) / 170 + 50, (z + wz) / 170 + 50, minWave) * (foot + high) + 8;
       const base = baseHeight(x, z) - 0.6;
       y = R < 150 ? Math.max(base, y * smooth(100, 150, R) + base * (1 - smooth(100, 150, R))) : y;
-      pos.push(x, y, z);
-      // Colour by height and a little noise: forest, rock, snow.
-      const n = vnoise(x / 30, z / 30, 1 << 20, 70);
-      c.setHex(0x32452b).lerp(new THREE.Color(0x47563a), n);
-      c.lerp(new THREE.Color(0x5e6058), smooth(85, 165, y + n * 20));
-      c.lerp(new THREE.Color(0xe3eaf0), smooth(172, 202, y + n * 15));
-      col.push(c.r, c.g, c.b);
-      if (i < NA && j < NR) { const k = j * (NA + 1) + i; idx.push(k, k + 1, k + NA + 1, k + 1, k + NA + 2, k + NA + 1); }
+      const k = j * (NA + 1) + i; pos[k * 3] = x; pos[k * 3 + 1] = y; pos[k * 3 + 2] = z; H[k] = y;
+      if (i < NA && j < NR) idx.push(k, k + 1, k + NA + 1, k + 1, k + NA + 2, k + NA + 1);
     }
   }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  g.setIndex(idx); g.computeVertexNormals();
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, metalness: 0 });
-  if (S) {
-    const L = LAYER, f = v => Number(v).toFixed(4);
-    mat.onBeforeCompile = sh => {
-      sh.uniforms.uSurf = { value: S.tex }; sh.uniforms.uNorm = { value: S.norm };
-      sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vMWPos; varying vec3 vMWNor;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\n vMWPos = (modelMatrix * vec4(transformed, 1.0)).xyz; vMWNor = normal;');
-      sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', `#include <common>\n${TRIPLANAR_GLSL}\nvarying vec3 vMWPos; varying vec3 vMWNor;`)
-        .replace('#include <map_fragment>', `
-          vec3 mn = normalize(vMWNor);
-          vec4 mr = triSample(vMWPos * 0.032, mn, ${f(L.rock)});
-          vec4 mg = texture(uSurf, vec3(vMWPos.xz * 0.045, ${f(L.grassGround)}));
-          float rocky = clamp(smoothstep(0.18, 0.45, 1.0 - mn.y) + smoothstep(55.0, 140.0, vMWPos.y), 0.0, 1.0);
-          vec3 det = mix(mg.rgb, mr.rgb, rocky);
-          diffuseColor.rgb *= mix(vec3(1.0), det * 1.45, 0.58 * clamp(1.0 - length(vViewPosition) / 680.0, 0.12, 1.0));`)
-        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-          vec3 mnW = triNormalObj(vMWPos * 0.032, normalize(vMWNor), ${f(L.rock)}, 0.72 * clamp(1.0 - length(vViewPosition) / 480.0, 0.0, 1.0));
-          normal = normalize(mat3(viewMatrix) * mnW) * faceDirection;`);
-    };
+  // Ridge (+) or gully (-): height against the mean of the ground round it, in metres, measured both close and over a
+  // wider ring so the big spurs and ravines read from across the valley, not only the crests.
+  const cav = new Float32Array(H.length), at = (j, i) => H[Math.min(NR, Math.max(0, j)) * (NA + 1) + ((i % NA) + NA) % NA];
+  for (let j = 0; j <= NR; j++) for (let i = 0; i <= NA; i++) {
+    const h = at(j, i), near = 0.25 * (at(j, i - 1) + at(j, i + 1) + at(j - 1, i) + at(j + 1, i));
+    let wide = 0; for (const [dj, di] of [[0, -6], [0, 6], [-4, 0], [4, 0], [-3, -4], [3, 4], [-3, 4], [3, -4]]) wide += at(j + dj, i + di);
+    cav[j * (NA + 1) + i] = (h - near) * 0.6 + (h - wide / 8) * 0.35;
   }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('aCav', new THREE.BufferAttribute(cav, 1));
+  g.setIndex(idx); g.computeVertexNormals();
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, metalness: 0 });
+  mat.onBeforeCompile = sh => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float aCav; varying vec3 vMW; varying vec3 vMN; varying float vCav;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n vMW = (modelMatrix * vec4(transformed, 1.0)).xyz; vMN = normal; vCav = aCav;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec3 vMW; varying vec3 vMN; varying float vCav;
+        float mh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float mn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(mh(i), mh(i + vec2(1, 0)), f.x), mix(mh(i + vec2(0, 1)), mh(i + vec2(1, 1)), f.x), f.y); }
+        // Fractal noise whose finer octaves fade out once they are smaller than a pixel at this distance.
+        float mfbm(vec2 p, float freq, float dist){ float s = 0.0, a = 0.5, w = 0.0;
+          for (int o = 0; o < 5; o++) { float fade = 1.0 - smoothstep(0.004, 0.012, freq * dist / 900.0);
+            s += a * mn(p) * fade; w += a * fade; p = p * 2.03 + vec2(1.7, 9.2); freq *= 2.03; a *= 0.5; }
+          return w > 0.0 ? s / w : 0.5; }
+        float mSlope; float mSnow; float mRock; float mForest; vec3 mN;`)
+      .replace('#include <map_fragment>', `
+        float md = length(vViewPosition);
+        vec3 gn = normalize(vMN);
+        // Fine relief: gullies and ribs running down the fall line, and strata on the steep faces.
+        vec2 e = vec2(1.5, 0.0);
+        float b0 = mfbm(vMW.xz * 0.045, 0.045, md), bx = mfbm((vMW.xz + e.xy) * 0.045, 0.045, md), bz = mfbm((vMW.xz + e.yx) * 0.045, 0.045, md);
+        float relief = 7.0 * (1.0 - smoothstep(500.0, 1100.0, md));
+        mN = normalize(gn - vec3(bx - b0, 0.0, bz - b0) / e.x * relief);
+        mSlope = 1.0 - mN.y;
+        float y = vMW.y, nBig = mfbm(vMW.xz * 0.006 + 3.0, 0.006, md), nMid = mfbm(vMW.xz * 0.03 + 7.0, 0.03, md);
+        float cv = clamp(vCav / 7.0, -1.0, 1.0);
+        float treeLine = 118.0 + nBig * 44.0 - cv * 10.0, snowLine = 168.0 + nBig * 46.0 + cv * 18.0;
+        mRock = clamp(smoothstep(0.5, 0.72, mSlope + nMid * 0.14) + smoothstep(0.35, 0.85, cv) * smoothstep(50.0, 90.0, y) * 0.8 + smoothstep(treeLine + 30.0, treeLine + 70.0, y) * (0.55 + 0.45 * smoothstep(0.12, 0.3, mSlope)), 0.0, 1.0);
+        // Forest clings to all but the sheerest faces, thinning in patches and on the ridges.
+        mForest = (1.0 - smoothstep(treeLine - 14.0, treeLine + 8.0, y)) * (1.0 - smoothstep(0.55, 0.75, mSlope)) * smoothstep(0.2, 0.42, nMid + 0.12 - max(cv, 0.0) * 0.15)
+          * smoothstep(0.32, 0.5, mfbm(vMW.xz * 0.011 + 5.0, 0.011, md) + 0.08 - max(cv, 0.0) * 0.1);
+        mSnow = smoothstep(snowLine - 10.0, snowLine + 14.0, y + nMid * 22.0) * (1.0 - smoothstep(0.5, 0.72, mSlope - cv * 0.12));
+        // The palette (sRGB values decoded to linear).
+        vec3 forest = pow(mix(vec3(0.11, 0.17, 0.1), vec3(0.16, 0.22, 0.12), nBig), vec3(2.2)) * (0.6 + 0.8 * mfbm(vMW.xz * 0.35, 0.35, md));
+        vec3 meadow = pow(mix(vec3(0.33, 0.38, 0.2), vec3(0.42, 0.4, 0.26), nMid), vec3(2.2));
+        // Bedding in the rock: broken ledges on the sheer faces only, gone well before the distance at which a regular
+        // band in height would read as contour lines across the whole range.
+        float strata = 1.0 + 0.12 * sin(y * 2.3 + mfbm(vMW.xz * 0.05, 0.05, md) * 14.0) * smoothstep(0.45, 0.75, mn(vMW.xz * 0.08))
+          * smoothstep(0.55, 0.8, mSlope) * (1.0 - smoothstep(120.0, 260.0, md));
+        vec3 rock = pow(mix(vec3(0.33, 0.32, 0.3), vec3(0.44, 0.4, 0.35), nBig * 0.6 + nMid * 0.4), vec3(2.2)) * strata;
+        vec3 scree = pow(vec3(0.44, 0.42, 0.38), vec3(2.2));
+        vec3 snow = pow(vec3(0.9, 0.93, 0.96), vec3(2.2));
+        vec3 alb = mix(meadow, scree, smoothstep(0.18, 0.34, mSlope) * smoothstep(treeLine, treeLine + 40.0, y));
+        alb = mix(alb, forest, mForest);
+        alb = mix(alb, rock, mRock);
+        alb = mix(alb, snow, mSnow);
+        // Gullies hold shade, ridges catch the light.
+        alb *= 0.6 + 0.55 * smoothstep(-1.0, 1.0, cv);
+        diffuseColor.rgb = alb;`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        normal = normalize(mat3(viewMatrix) * mN) * faceDirection;`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        roughnessFactor = mix(0.95, 0.62, mSnow);`);
+  };
   const m = new THREE.Mesh(g, mat);
-  m.receiveShadow = false; scene.add(m);
+  m.receiveShadow = false; m.userData.noAO = true; scene.add(m);
 }
 
 // --- materials ----------------------------------------------------------------------------------------------------
@@ -274,7 +320,7 @@ export class World {
     upgradeSurfaceArrayWithPBR(this.surf, '../assets/cultivation/tex');
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(1500, 48, 24), skyMaterial()); this.sky.frustumCulled = false;
     scene.add(this.sky);
-    buildMountains(scene, this.surf);
+    buildMountains(scene);
     this.buildTerrain();
     this.waterNormals = waterNormals();
     const water = new Water(new THREE.CircleGeometry(LAKE.r * 1.6, 64), {

@@ -213,8 +213,9 @@ export class CameraPass extends Pass {
       vertexShader: VS,
       fragmentShader: `uniform sampler2D tDiffuse, tDepth; uniform mat4 uInvProj, uCamWorld, uPrev, uCur; uniform float uNear, uFar, uShutter, uBlur, uDof, uFocus; uniform vec2 uRes; varying vec2 vUv;
         float lin(float d){ float z = d * 2.0 - 1.0; return 2.0 * uNear * uFar / (uFar + uNear - z * (uFar - uNear)); }
-        // Circle of confusion in pixels: sharp across the fighting ground, soft far off, very soft right at the lens.
-        float coc(float z){ float far = smoothstep(uFocus * 3.5, uFocus * 14.0, z) * 5.0, near = (1.0 - smoothstep(0.6, 1.8, z)) * 7.0; return (far + near) * uDof * uRes.y / 1080.0; }
+        // Circle of confusion in pixels: sharp across the fighting ground, only a breath soft far off (the ranges keep
+        // their detail, as they would through a lens stopped down for a landscape), very soft right at the lens.
+        float coc(float z){ float far = smoothstep(uFocus * 5.0, uFocus * 24.0, z) * 1.6, near = (1.0 - smoothstep(0.6, 1.8, z)) * 7.0; return (far + near) * uDof * uRes.y / 1080.0; }
         const vec2 DISC[12] = vec2[12](vec2(0.0,1.0),vec2(0.866,0.5),vec2(0.866,-0.5),vec2(0.0,-1.0),vec2(-0.866,-0.5),vec2(-0.866,0.5),
           vec2(0.0,0.5),vec2(0.433,0.25),vec2(0.433,-0.25),vec2(0.0,-0.5),vec2(-0.433,-0.25),vec2(-0.433,0.25));
         void main(){
