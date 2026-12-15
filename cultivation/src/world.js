@@ -116,20 +116,31 @@ function buildMountains(scene) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('aCav', new THREE.BufferAttribute(cav, 1));
   g.setIndex(idx); g.computeVertexNormals();
+  // Forest cover, decided once here so the dark forest floor the shader paints and the trees standing on it agree:
+  // below a ragged treeline, off the steep faces, thinner on the crests, in stands broken by clearings.
+  const nrm = g.attributes.normal.array, forest = new Float32Array(H.length);
+  for (let k = 0; k < H.length; k++) {
+    const x = pos[k * 3], z = pos[k * 3 + 2], cv = Math.max(-1, Math.min(1, cav[k] / 7));
+    const treeLine = 118 + vnoise(x / 170 + 3, z / 170 + 3, 1 << 20, 93) * 44 - cv * 10;
+    const stands = vnoise(x / 90 + 5, z / 90 + 5, 1 << 20, 94) * 0.7 + vnoise(x / 28, z / 28, 1 << 20, 95) * 0.3;
+    forest[k] = (1 - smooth(treeLine - 14, treeLine + 8, H[k])) * (1 - smooth(0.4, 0.6, 1 - nrm[k * 3 + 1]))
+      * smooth(0.36, 0.5, stands + 0.06 - Math.max(cv, 0) * 0.1) * smooth(118, 150, Math.hypot(x, z));
+  }
+  g.setAttribute('aFor', new THREE.BufferAttribute(forest, 1));
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, metalness: 0 });
   mat.onBeforeCompile = sh => {
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aCav; varying vec3 vMW; varying vec3 vMN; varying float vCav;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n vMW = (modelMatrix * vec4(transformed, 1.0)).xyz; vMN = normal; vCav = aCav;');
+      .replace('#include <common>', '#include <common>\nattribute float aCav; attribute float aFor; varying vec3 vMW; varying vec3 vMN; varying float vCav; varying float vFor;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n vMW = (modelMatrix * vec4(transformed, 1.0)).xyz; vMN = normal; vCav = aCav; vFor = aFor;');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-        varying vec3 vMW; varying vec3 vMN; varying float vCav;
+        varying vec3 vMW; varying vec3 vMN; varying float vCav; varying float vFor;
         float mh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float mn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           return mix(mix(mh(i), mh(i + vec2(1, 0)), f.x), mix(mh(i + vec2(0, 1)), mh(i + vec2(1, 1)), f.x), f.y); }
-        // Fractal noise whose finer octaves fade out once they are smaller than a pixel at this distance.
+        // Fractal noise whose finer octaves fade out once a wave of them spans only a few pixels at this distance.
         float mfbm(vec2 p, float freq, float dist){ float s = 0.0, a = 0.5, w = 0.0;
-          for (int o = 0; o < 5; o++) { float fade = 1.0 - smoothstep(0.004, 0.012, freq * dist / 900.0);
+          for (int o = 0; o < 5; o++) { float fade = 1.0 - smoothstep(0.03, 0.09, freq * dist / 900.0);
             s += a * mn(p) * fade; w += a * fade; p = p * 2.03 + vec2(1.7, 9.2); freq *= 2.03; a *= 0.5; }
           return w > 0.0 ? s / w : 0.5; }
         float mSlope; float mSnow; float mRock; float mForest; vec3 mN;`)
@@ -146,12 +157,11 @@ function buildMountains(scene) {
         float cv = clamp(vCav / 7.0, -1.0, 1.0);
         float treeLine = 118.0 + nBig * 44.0 - cv * 10.0, snowLine = 168.0 + nBig * 46.0 + cv * 18.0;
         mRock = clamp(smoothstep(0.5, 0.72, mSlope + nMid * 0.14) + smoothstep(0.35, 0.85, cv) * smoothstep(50.0, 90.0, y) * 0.8 + smoothstep(treeLine + 30.0, treeLine + 70.0, y) * (0.55 + 0.45 * smoothstep(0.12, 0.3, mSlope)), 0.0, 1.0);
-        // Forest clings to all but the sheerest faces, thinning in patches and on the ridges.
-        mForest = (1.0 - smoothstep(treeLine - 14.0, treeLine + 8.0, y)) * (1.0 - smoothstep(0.55, 0.75, mSlope)) * smoothstep(0.2, 0.42, nMid + 0.12 - max(cv, 0.0) * 0.15)
-          * smoothstep(0.32, 0.5, mfbm(vMW.xz * 0.011 + 5.0, 0.011, md) + 0.08 - max(cv, 0.0) * 0.1);
+        // The forest floor under the stands of trees (see aFor), kept off faces too steep to hold soil.
+        mForest = vFor * (1.0 - smoothstep(0.6, 0.8, mSlope));
         mSnow = smoothstep(snowLine - 10.0, snowLine + 14.0, y + nMid * 22.0) * (1.0 - smoothstep(0.5, 0.72, mSlope - cv * 0.12));
         // The palette (sRGB values decoded to linear).
-        vec3 forest = pow(mix(vec3(0.11, 0.17, 0.1), vec3(0.16, 0.22, 0.12), nBig), vec3(2.2)) * (0.6 + 0.8 * mfbm(vMW.xz * 0.35, 0.35, md));
+        vec3 forest = pow(mix(vec3(0.11, 0.17, 0.1), vec3(0.16, 0.22, 0.12), nBig), vec3(2.2)) * (0.55 + 0.9 * mfbm(vMW.xz * 0.09, 0.09, md));
         vec3 meadow = pow(mix(vec3(0.33, 0.38, 0.2), vec3(0.42, 0.4, 0.26), nMid), vec3(2.2));
         // Bedding in the rock: broken ledges on the sheer faces only, gone well before the distance at which a regular
         // band in height would read as contour lines across the whole range.
@@ -174,6 +184,40 @@ function buildMountains(scene) {
   };
   const m = new THREE.Mesh(g, mat);
   m.receiveShadow = false; m.userData.noAO = true; scene.add(m);
+  // Stands of conifers on the forested slopes. Placement is uniform in distance, so stands thin out with range, and
+  // each tree grows with distance to make up for it: near slopes show single spires, far ones a textured canopy.
+  const sample = (arr, R, a) => {
+    const fj = Math.min(NR - 1e-3, ((R - 96) / 860) ** (1 / 1.8) * NR), fi = a / (Math.PI * 2) * NA, j = Math.floor(fj), i = Math.floor(fi), u = fi - i, v = fj - j;
+    const k = j * (NA + 1) + i;
+    return (arr[k] * (1 - u) + arr[k + 1] * u) * (1 - v) + (arr[k + NA + 1] * (1 - u) + arr[k + NA + 2] * u) * v;
+  };
+  const MAX = 30000, trees = new THREE.InstancedMesh(coniferGeometry(), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92 }), MAX);
+  const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), P = new THREE.Vector3(), C = new THREE.Color(), up = new THREE.Vector3(0, 1, 0);
+  let n = 0;
+  for (let tries = 0; tries < 400000 && n < MAX; tries++) {
+    const R = 150 + Math.random() * 620, a = Math.random() * Math.PI * 2;
+    if (Math.random() > sample(forest, R, a) ** 1.4) continue;
+    const h = (4.5 + Math.random() * 3) * (R / 150) ** 0.6, w = h * (0.75 + Math.random() * 0.4);
+    P.set(Math.cos(a) * R, sample(H, R, a) - h * 0.08, Math.sin(a) * R);
+    Q.setFromAxisAngle(up, Math.random() * 6.28); S.set(w, h, w);
+    trees.setMatrixAt(n, M.compose(P, Q, S));
+    const g2 = Math.random();
+    trees.setColorAt(n++, C.setRGB(0.07 + g2 * 0.05, 0.12 + g2 * 0.06 + Math.random() * 0.02, 0.07 + g2 * 0.03, THREE.SRGBColorSpace));
+  }
+  trees.count = n; trees.instanceMatrix.needsUpdate = true; trees.instanceColor.needsUpdate = true;
+  trees.computeBoundingSphere(); trees.userData.noAO = true; scene.add(trees);
+}
+
+// A distant conifer as two stacked cones, a metre tall and scaled per tree: at a few hundred metres that is all a
+// spruce is, a dark spire lit on one side.
+function coniferGeometry() {
+  const parts = [[0.25, 0.72, 0.39], [0.17, 0.48, 0.76]].map(([r, h, y]) => new THREE.ConeGeometry(r, h, 6, 1, true).translate(0, y, 0).toNonIndexed());
+  const count = parts.reduce((s, p) => s + p.attributes.position.count, 0), P = new Float32Array(count * 3), N = new Float32Array(count * 3);
+  let o = 0;
+  for (const p of parts) { P.set(p.attributes.position.array, o * 3); N.set(p.attributes.normal.array, o * 3); o += p.attributes.position.count; p.dispose(); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3));
+  return g;
 }
 
 // --- materials ----------------------------------------------------------------------------------------------------
