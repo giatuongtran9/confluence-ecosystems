@@ -15,6 +15,7 @@ const FLAME = () => (Math.random() < 0.4 ? 0xffb040 : Math.random() < 0.6 ? 0xff
 // Things that fly as themselves (steel, stone, water, ice, wood, paper): they leave no trail of light behind them.
 // The streak each kind of shot leaves through the air (Ribbons in vfx.js): light for fire, lightning and qi, matter for
 // spray, dust and the air a blade cuts. A function of the shot's colour; sizes are for a shot of size 1.
+const warm = c => { const k = new THREE.Color(c); return k.r > k.g * 1.2; };
 const AIR = { color: 0xdfe8f0, width: 0.09, length: 5, glow: true, k: 0.32, opacity: 0.5 };
 const TRAILS = {
   fireball: c => [{ color: 0xff6a1c, width: 0.42, length: 5, glow: true, k: 1.15, opacity: 0.7, rise: 0.8 }, { color: 0x2a2420, width: 0.55, length: 7.5, opacity: 0.32, rise: 1.3, taper: 0.2, fade: 0.8 }],
@@ -23,13 +24,13 @@ const TRAILS = {
   moltenSword: c => [{ color: 0xff6a20, width: 0.1, length: 3.5, glow: true, k: 1.1, opacity: 0.7 }, { color: 0x3a3430, width: 0.22, length: 4, opacity: 0.3, rise: 0.8, fade: 0.7 }],
   droplet: c => [{ color: 0xeaf6ff, width: 0.24, length: 4.5, opacity: 0.7, fade: 0.25 }, { color: 0x9fd0ee, width: 0.08, length: 3.5, glow: true, k: 0.5, opacity: 0.6 }, { color: 0xf0f6fa, width: 0.5, length: 2.6, opacity: 0.16, taper: 0.3, fade: 0.5 }],
   waterShark: c => [{ color: 0xcfe6f4, width: 0.6, length: 6, opacity: 0.4, taper: 0.5, fade: 0.5 }],
-  sword: c => [AIR, { color: c, width: 0.09, length: 6, glow: true, k: 1.0, opacity: 0.85 }],
+  sword: c => [AIR, { color: c, width: 0.12, length: 7, glow: true, k: 1.3, opacity: 0.95 }, { color: c, width: 0.32, length: 3, glow: true, k: 0.45, opacity: 0.35 }],
   leafBlade: c => [AIR, { color: 0x9ae07a, width: 0.05, length: 3, glow: true, k: 0.7, opacity: 0.5, wobble: 0.08 }],
   kunai: c => [AIR], shard: c => [AIR, { color: c, width: 0.04, length: 3, glow: true, k: 0.7, opacity: 0.45 }],
   shuriken: c => [{ ...AIR, width: 0.12, length: 3 }], giantShuriken: c => [{ ...AIR, width: 0.5, length: 6, opacity: 0.3 }],
   icicle: c => [{ color: 0xcfeaff, width: 0.08, length: 4, glow: true, k: 0.65, opacity: 0.55 }, { color: 0xe6f2f8, width: 0.3, length: 2.5, opacity: 0.18, fade: 0.6 }],
   iceSword: c => [{ color: 0xcfeaff, width: 0.06, length: 4, glow: true, k: 0.65, opacity: 0.55 }],
-  leaf: c => [{ color: 0x8ae070, width: 0.1, length: 3.2, glow: true, k: 0.75, opacity: 0.6, wobble: 0.14 }],
+  leaf: c => { const w = warm(c); return [{ color: w ? 0xff8a30 : 0x8ae070, width: 0.14, length: 4.5, glow: true, k: 1.05, opacity: 0.8, wobble: 0.16 }, { color: w ? 0xc8401a : 0x5ab84a, width: 0.3, length: 2.5, glow: true, k: 0.4, opacity: 0.35, wobble: 0.1 }]; },
   seed: c => [{ color: 0x9ae080, width: 0.1, length: 2.6, glow: true, k: 0.8, opacity: 0.6, wobble: 0.1 }],
   thorn: c => [{ color: 0x6a5a3a, width: 0.08, length: 3, opacity: 0.4 }],
   rock: c => [{ color: 0x8a7a62, width: 0.42, length: 3.5, opacity: 0.32, rise: 0.4, taper: 0.4, fade: 0.7 }],
@@ -47,6 +48,8 @@ TRAILS.default = TRAILS.orb;
 const HALO = { fireball: 0xff7a2a, ember: 0xff7a2a, moltenSword: 0xff7a2a, droplet: 0x8fd0ff, leaf: 0x7ae070, leafBlade: 0x9ae07a, seed: 0x8ae070, thorn: 0x9ac060,
   icicle: 0xa8dcff, iceSword: 0xa8dcff, ballLightning: 0xb8a8ff, windBlade: 0xd8f4ec, windStar: 0xd8f4ec };
 const NO_HALO = new Set(['fireball', 'rock', 'lava', 'clayBird', 'kunai', 'shuriken', 'giantShuriken', 'hound', 'beastOrb', 'waterShark']);
+const ghostMats = new Map();
+function ghostMat(c) { if (!ghostMats.has(c)) ghostMats.set(c, new THREE.MeshBasicMaterial({ color: hdr(c, 0.7), transparent: true, opacity: 0.4, depthWrite: false, blending: THREE.AdditiveBlending })); return ghostMats.get(c); }
 const haloMats = new Map(); let haloTex = null;
 // A glow with no edge: brightest at the heart and falling smoothly away to nothing.
 function haloTexture() {
@@ -266,7 +269,7 @@ export class Combat {
     if (basic) {
       // (Leaves were already drawn larger, and a fireball is big and bright enough as it is.)
       if (o.style !== 'leaf' && o.style !== 'leafBlade' && o.style !== 'fireball') mesh.scale.multiplyScalar(1.5);
-      if (!NO_HALO.has(o.style)) { const h = new THREE.Sprite(haloMat(HALO[o.style] ?? color)); h.scale.setScalar((o.style === 'fireball' ? 1.6 : 1.25) * sz / mesh.scale.x); h.renderOrder = 6; h.userData.s0 = h.scale.x; mesh.add(h); p.halo = h; }
+      if (!NO_HALO.has(o.style)) { const h = new THREE.Sprite(haloMat(o.style === 'leaf' && warm(color) ? 0xff8a30 : HALO[o.style] ?? color)); h.scale.setScalar((o.style === 'fireball' ? 1.6 : 1.25) * sz / mesh.scale.x); h.renderOrder = 6; h.userData.s0 = h.scale.x; mesh.add(h); p.halo = h; }
       // The shot leaves the hand with a little burst of its own stuff.
       if (!o.from && !p.delay) this.puff(p.x, p.y, p.z, o.els, color, 0.7);
     }
@@ -312,7 +315,8 @@ export class Combat {
       if (o.wobble) { const w = o.wobble, s = Math.sin(p.t * w.freq + w.phase) * w.amp * Math.min(1, p.t * 6); rx += -p.dir.z * s; rz += p.dir.x * s; }
       p.mesh.position.set(rx, p.y, rz);
       if (!p.lob) { p.mesh.rotation.y = Math.atan2(p.dir.x, p.dir.z); p.mesh.rotation.x = -Math.asin(Math.max(-1, Math.min(1, p.dir.y))); }
-      if (o.style === 'leaf' || o.style === 'leafBlade') p.mesh.children[0].rotation.y += dt * 18;
+      // Leaves flutter about their length as they fly, and the small ones swirl round them.
+      if (o.style === 'leaf' || o.style === 'leafBlade') for (const c of p.mesh.children) { if (c.userData.flutter) c.rotation.z = Math.sin(p.t * 16 + p.x) * 0.7; else if (c.userData.swirl) c.rotation.z += dt * 11; }
       if (o.style === 'rock') p.mesh.children[0].rotation.x += dt * 10;
       if (o.style === 'ballLightning') { p.mesh.children.forEach((m, k) => { if (k > 1) { m.rotation.x += dt * (9 + k * 3); m.rotation.y += dt * 7; m.visible = Math.random() < 0.7; } }); p.mesh.children[1].scale.setScalar(0.28 + Math.random() * 0.1); }
       // Ninja tools: stars spin flat, clay birds flap, tags flutter, the black orb's colours wind round it.
@@ -353,6 +357,14 @@ export class Combat {
   }
   trail(p, x, z, dt) {
     const s = p.o.style, P = this.pfx, r = () => (Math.random() - 0.5);
+    p.fxAcc = (p.fxAcc || 0) + dt;
+    if (s === 'sword' && p.fxAcc > 0.04) { p.fxAcc = 0; // the eye keeps a fading copy of a blade that fast
+      const S = p.mesh.scale.x, m = new THREE.Mesh(GEO.box, ghostMat(p.color)); m.position.copy(p.mesh.position); m.rotation.copy(p.mesh.rotation);
+      m.translateZ(0.15 * S); m.scale.set(0.11 * S, 0.03 * S, 1.2 * S);
+      this.fx.add(m, 0.2, (k, o) => { o.scale.x = 0.11 * S * (1 - k); o.scale.y = 0.03 * S * (1 - k * 0.5); }); }
+    if ((s === 'leaf' || s === 'leafBlade') && p.fxAcc > 0.03) { p.fxAcc = 0;
+      if (P.chunks && Math.random() < 0.6) P.chunks.emit(x + r() * 0.4, p.y + r() * 0.4, z + r() * 0.4, r() * 2, r() + 0.5, r() * 2, warm(p.color) ? (Math.random() < 0.5 ? 0x3a1a0c : 0x8a3a12) : Math.random() < 0.5 ? 0x4a9a32 : 0x7ac04a, 0.09, rnd(0.8, 1.4), -1.5, 2.5);
+      P.emit(x + r() * 0.5, p.y + r() * 0.5, z + r() * 0.5, r(), 0.6, r(), warm(p.color) ? 0xffa040 : 0xb0ff90, 0.09, 0.6, 0, 1, 0, KIND.spark); }
     p.trailAcc = (p.trailAcc || 0) + dt;
     const every = s === 'fireball' || s === 'chaos' || s === 'lava' ? 0.012 : 0.025;
     while (p.trailAcc > every) {

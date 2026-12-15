@@ -1164,6 +1164,17 @@ export class Transients {
 }
 
 // --- projectile meshes ----------------------------------------------------------------------------------------------
+// A leaf one unit long lying in the xz plane, pointing +z: a pointed oval with a raised midrib and edges curling up.
+let LEAF_GEO = null, FIRE_LEAF = null;
+const fireLeafMat = () => FIRE_LEAF || (FIRE_LEAF = new THREE.MeshStandardMaterial({ color: 0x8a3a12, roughness: 0.6, side: THREE.DoubleSide, emissive: 0xff5a10, emissiveIntensity: 0.9 }));
+function leafGeo() {
+  if (LEAF_GEO) return LEAF_GEO;
+  const s = new THREE.Shape(); s.moveTo(0, -0.5);
+  s.bezierCurveTo(0.34, -0.3, 0.3, 0.2, 0, 0.5); s.bezierCurveTo(-0.3, 0.2, -0.34, -0.3, 0, -0.5);
+  const g = new THREE.ShapeGeometry(s, 10); g.rotateX(-Math.PI / 2);
+  const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i); p.setY(i, 0.05 * (1 - Math.abs(x) / 0.3) * (Math.abs(x) < 0.03 ? 1 : 0.3) + 0.5 * x * x - 0.06 * z * z); p.setZ(i, -z); }
+  g.computeVertexNormals(); LEAF_GEO = g; return g;
+}
 export function projectileMesh(style, color, size = 1) {
   const grp = new THREE.Group(); let core;
   const add = (geo, mat, sx, sy, sz, z = 0, y = 0) => { const m = new THREE.Mesh(geo, mat); m.scale.set(sx, sy, sz); m.position.set(0, y, z); grp.add(m); return m; };
@@ -1173,7 +1184,8 @@ export function projectileMesh(style, color, size = 1) {
       const R = realMats();
       core = add(G.box, R.steel, 0.1, 0.028, 1.15, 0.15); core.castShadow = true;
       add(G.oct, R.steel, 0.05, 0.016, 0.22, 0.78);
-      add(G.box, glowMat(color, 0.6, 0.1), 0.12, 0.008, 1.2, 0.2);
+      for (const s of [-1, 1]) add(G.box, glowMat(color, 1.6, 0.85), 0.014, 0.03, 1.12, 0.15).position.x = s * 0.054;
+      add(G.oct, glowMat(0xfff2d0, 2.4), 0.03, 0.03, 0.09, 0.9);
       add(G.box, R.gold, 0.42, 0.06, 0.07, -0.45);
       add(G.cyl, R.grip, 0.035, 0.3, 0.035, -0.64).rotation.x = Math.PI / 2;
       add(G.sphere, R.gold, 0.045, 0.045, 0.045, -0.81);
@@ -1195,7 +1207,16 @@ export function projectileMesh(style, color, size = 1) {
       add(G.box, realMats().grip, 0.06, 0.06, 0.32, -0.65);
       break;
     }
-    case 'leaf': case 'leafBlade': core = add(G.sphere, realMats().leaf, 0.34, 0.04, 0.66); core.castShadow = true; if (style === 'leafBlade') add(G.box, realMats().steel, 0.025, 0.02, 0.9); break;
+    case 'leaf': case 'leafBlade': {
+      const hot = new THREE.Color(color), burning = hot.r > hot.g * 1.2; // the flame spirit's leaves burn orange
+      const L = burning ? fireLeafMat() : realMats().leaf, rib = glowMat(burning ? 0xffc070 : 0xb8ff9a, 1.5, 0.85);
+      core = add(leafGeo(), L, 0.6, 1, 0.82); core.castShadow = true; core.userData.flutter = true;
+      add(G.box, rib, 0.012, 0.012, 0.7, 0.02, 0.03).userData.flutter = true;
+      if (style === 'leafBlade') add(G.box, realMats().steel, 0.025, 0.02, 0.9);
+      const swirl = new THREE.Group(); swirl.userData.swirl = true; grp.add(swirl);
+      for (let i = 0; i < 2; i++) { const m = new THREE.Mesh(leafGeo(), L), a = i * Math.PI; m.scale.set(0.3, 1, 0.42); m.position.set(Math.cos(a) * 0.34, Math.sin(a) * 0.34, -0.25 - i * 0.15); m.rotation.set(0.4, a, 0.6); swirl.add(m); }
+      break;
+    }
     case 'thorn': core = add(G.cone, matterMat(0x5a4a2a, 0.7), 0.1, 0.7, 0.1); core.rotation.x = Math.PI / 2; core.castShadow = true; break;
     case 'droplet': core = add(G.sphere, realMats().water, 0.26, 0.26, 0.38); break;
     case 'orb': core = add(G.sphere, auraMat(0xffffff, 2.2, 1, { pow: 2.5 }), 0.12, 0.12, 0.12); add(G.sphere, auraMat(color, 1.8, 1, { pow: 1.3 }), 0.38, 0.38, 0.38); break;
