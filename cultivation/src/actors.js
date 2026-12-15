@@ -333,7 +333,7 @@ const STATUS_GLSL = `
 `;
 function statusSkin(mat) {
   const u = { uFrost: { value: 0 }, uWet: { value: 0 }, uChar: { value: 0 }, uBurn: { value: 0 }, uMud: { value: 0 }, uFloor: { value: 0 }, uStT: { value: 0 }, uPale: { value: 0 }, uSick: { value: 0 }, uWound: { value: 0 }, uDust: { value: 0 }, uDustH: { value: 2 }, uHead: { value: new THREE.Vector3() } };
-  mat.userData.st = u; mat.customProgramCacheKey = () => 'status-skin-3';
+  mat.userData.st = u; mat.customProgramCacheKey = () => 'status-skin-4';
   mat.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, u);
     sh.vertexShader = 'varying vec3 vStW; varying vec3 vStN;\n' + sh.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
@@ -379,6 +379,9 @@ function statusSkin(mat) {
         roughnessFactor = mix(roughnessFactor, 0.97, stDs);
         roughnessFactor = mix(roughnessFactor, mix(0.08, 0.75, stRime / max(uFrost, 1e-3)), uFrost * 0.9);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        // A blow's light (and a charge's flicker) sits on the rim of the body, not flooded over it: the hide keeps its
+        // shading and colour face-on while the outline flares in the colour of what struck it.
+        { float stRim = 1.0 - abs(dot(normal, normalize(vViewPosition))); totalEmissiveRadiance *= 0.2 + 2.4 * stRim * stRim; }
         // While it burns, the char splits along cracks that glow and pulse; hoar frost catches the light in specks.
         float stCr = 1.0 - smoothstep(0.0, 0.045, abs(stF(vStW * 3.1 + 11.0) - 0.5));
         float stFl = 0.65 + 0.35 * sin(uStT * 9.0 + stn * 20.0);
@@ -492,7 +495,7 @@ export function updateEnemy(e, dt, game, camera) {
     // beast white at full strength, so the brighter and greyer the colour, the weaker the glow.
     const f = (e.flash / 0.14) ** 1.5, c = e.skin.emissive.setHex(e.flashCol ?? 0xfff0d8);
     const mx = Math.max(c.r, c.g, c.b), sat = mx > 0 ? (mx - Math.min(c.r, c.g, c.b)) / mx : 0;
-    c.lerp(WHITE, 0.1); e.skin.emissiveIntensity = (0.16 + 0.5 * sat) * f;
+    c.lerp(WHITE, 0.1); e.skin.emissiveIntensity = (0.22 + 0.62 * sat) * f;
   }
   else { e.skin.emissive.setHex(zap ? 0x2a1a60 : 0x000000); e.skin.emissiveIntensity = 1; }
   e.recoil = Math.max(0, (e.recoil || 0) - dt);

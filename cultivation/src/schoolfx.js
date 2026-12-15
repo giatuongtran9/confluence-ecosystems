@@ -14,7 +14,7 @@
 // Spells reach these through combat's api.vfx(kind, options); the cast signature comes from main.js.
 import * as THREE from 'three';
 import { CREATURE } from './creatures.js';
-import { hdr, groundDecal, softTexture, spiralTexture, flameMaterial, flameMesh, pyroMaterial, KIND, tagTexture, soften } from './vfx.js';
+import { hdr, groundDecal, softTexture, spiralTexture, flameMaterial, flameMesh, pyroMaterial, KIND, tagTexture, soften, beamMat, GEO } from './vfx.js';
 import { ELEMENTS } from './elements.js';
 import { sigil } from './circles.js';
 
@@ -324,9 +324,10 @@ export class SchoolFX {
         // No circle: darkness wells up out of the ground round the caster and spirals up the body.
         const mat = new THREE.MeshBasicMaterial({ map: spiralTexture(), color: 0x1a0828, transparent: true, opacity: 0, depthWrite: false, side: DS });
         this.addDecal(mat, 2.6 * big, this.me, 0.8, (k, o) => { o.material.opacity = Math.sin(k * Math.PI) * 0.85; o.rotation.y -= 0.12; });
-                const p = this.me.clone(), n = 40;
-        for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 6, r = 1.1;
-          this.emit(new V3(p.x + Math.cos(a) * r, p.y + 0.1 + i * 0.05, p.z + Math.sin(a) * r), new V3(-Math.sin(a) * 2, 1.6, Math.cos(a) * 2), i % 4 ? 0x241c26 : 0x3a3036, i % 4 ? 0.9 : 0.6, 0.9, KIND.smoke, 0.5, 1); }
+        // Thin wisps of it, not clouds: a dark vapour you can see the meadow through.
+        const p = this.me.clone(), n = 28;
+        for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 6, r = 1.0;
+          this.emit(new V3(p.x + Math.cos(a) * r, p.y + 0.1 + i * 0.065, p.z + Math.sin(a) * r), new V3(-Math.sin(a) * 2, 1.6, Math.cos(a) * 2), i % 4 ? 0x3a3044 : 0x524658, i % 4 ? 0.5 : 0.36, 0.75, KIND.smoke, 0.5, 0.55); }
         break;
       }
       case 'rite': {
@@ -634,7 +635,7 @@ export class SchoolFX {
     this.movers(list, 0.7, (m, t, dt, k) => { m.position.addScaledVector(m.userData.v, dt); m.scale.setScalar(0.6 * s * (1 - k)); }); }
   acc_lensFlare(p, d, c, s) { const at = p.clone().add(new V3(0, 1.5, 0)), core = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTexture(), color: hdr(0xffffff, 3), transparent: true, blending: ADD, depthWrite: false })), bar = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTexture(), color: hdr(c, 2), transparent: true, blending: ADD, depthWrite: false }));
     core.position.copy(at); bar.position.copy(at); this.add(core, 0.35, (k, o) => { o.scale.setScalar(3 * s * (1 - k)); }); this.add(bar, 0.35, (k, o) => { o.scale.set(9 * s * (1 - k * 0.5), 0.25 * s, 1); o.material.opacity = 1 - k; }); this.light(p, c, 60, 12, 0.3, 1.5); }
-  acc_softPillar(p, d, c, s) { const m = new THREE.Mesh(CYL, sglow(c, 1.2, 0.3)); m.position.copy(p).add(new V3(0, 7, 0)); this.add(m, 1.1, (k, o) => { o.scale.set(0.9 * s * (1 - k * 0.6), 14, 0.9 * s * (1 - k * 0.6)); o.material.opacity = 0.3 * (1 - k); }); this.light(p, c, 40, 10, 0.8, 2); }
+  acc_softPillar(p, d, c, s) { const m = new THREE.Mesh(GEO.beam, beamMat(c, 1.4, 2)); m.position.copy(p).add(new V3(0, 7, 0)); this.add(m, 1.1, (k, o) => { o.scale.set(0.9 * s * (1 - k * 0.6), 14, 0.9 * s * (1 - k * 0.6)); o.material.uniforms.uOpacity.value = 0.45 * (1 - k); o.material.uniforms.uTime.value += 0.016; }, () => m.material.dispose()); this.light(p, c, 40, 10, 0.8, 2); }
   // --- Schools ---
   acc_shadowTendrils(p, d, c, s) { const mat = new THREE.MeshBasicMaterial({ color: 0x07040c }), list = [];
     for (let j = 0; j < 5; j++) { const a = j / 5 * 6.28, pts = []; for (let i = 0; i <= 12; i++) { const t = i / 12; pts.push(new V3(p.x + Math.cos(a) * (0.8 + Math.sin(t * 5 + j) * 0.4) * s, p.y + t * 2.6 * s, p.z + Math.sin(a) * (0.8 + Math.cos(t * 4 + j) * 0.4) * s)); }
@@ -992,9 +993,9 @@ export class SchoolFX {
   }
   // A change of armour: a column of light round you and a ring that runs up the body. o: { color }.
   fx_requip(o) {
-    const col = o.color || 0xffe080, grp = new THREE.Group(), col1 = new THREE.Mesh(CYL, sglow(0xfff4d0, 2, 0.5)), r = airRing(this.g.haze, 2); r.rotation.x = Math.PI / 2;
+    const col = o.color || 0xffe080, grp = new THREE.Group(), col1 = new THREE.Mesh(GEO.beam, beamMat(0xfff4d0, 2.2, 1.6)), r = airRing(this.g.haze, 2); r.rotation.x = Math.PI / 2;
     grp.add(col1, r);
-    this.add(grp, 0.55, (k, g) => { const p = this.me; g.position.set(p.x, p.y, p.z); col1.scale.set(0.9 * (1 - k * 0.5), 4.5, 0.9 * (1 - k * 0.5)); col1.position.y = 2.25; col1.material.opacity = 0.5 * (1 - k); r.position.y = 0.1 + ease(k) * 2.4; r.scale.setScalar(1.1 - k * 0.4); r.material.opacity = 1 - k; });
+    this.add(grp, 0.55, (k, g) => { const p = this.me; g.position.set(p.x, p.y, p.z); col1.scale.set(0.9 * (1 - k * 0.5), 5.5, 0.9 * (1 - k * 0.5)); col1.position.y = 2.6; col1.material.uniforms.uOpacity.value = 0.75 * (1 - k) ** 1.5; col1.material.uniforms.uTime.value += 0.016; r.position.y = 0.1 + ease(k) * 2.4; r.scale.setScalar(1.1 - k * 0.4); r.material.opacity = 1 - k; });
     this.P.burst(this.me, [col, 0xffffff], 30, 4, { abs: true, y: this.me.y + 1, up: 0.8, size: 0.12 });
   }
   // Wings of flame from the shoulders, beating once. o: { color, duration }.

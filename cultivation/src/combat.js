@@ -75,9 +75,9 @@ TRAILS.default = TRAILS.orb;
 // element round them (not for stones, tools and beasts, which are seen by their shape) and a heavier trail.
 const HALO = { fireball: 0xff7a2a, ember: 0xff7a2a, moltenSword: 0xff7a2a, droplet: 0x8fd0ff, leaf: 0x7ae070, leafBlade: 0x9ae07a, seed: 0x8ae070, thorn: 0x9ac060,
   icicle: 0xa8dcff, iceSword: 0xa8dcff, ballLightning: 0xb8a8ff, windBlade: 0xd8f4ec, windStar: 0xd8f4ec };
-const NO_HALO = new Set(['fireball', 'rock', 'lava', 'clayBird', 'kunai', 'shuriken', 'giantShuriken', 'hound', 'beastOrb', 'waterShark']);
+const NO_HALO = new Set(['fireball', 'droplet', 'waterShark', 'rock', 'lava', 'clayBird', 'kunai', 'shuriken', 'giantShuriken', 'hound', 'beastOrb']);
 const ghostMats = new Map();
-function ghostMat(c) { if (!ghostMats.has(c)) ghostMats.set(c, new THREE.MeshBasicMaterial({ color: hdr(c, 0.7), transparent: true, opacity: 0.4, depthWrite: false, blending: THREE.AdditiveBlending })); return ghostMats.get(c); }
+function ghostMat(c) { if (!ghostMats.has(c)) ghostMats.set(c, new THREE.MeshBasicMaterial({ color: hdr(new THREE.Color(c).lerp(new THREE.Color(0xffffff), 0.6).getHex(), 0.9), transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending })); return ghostMats.get(c); }
 const haloMats = new Map(); let haloTex = null;
 // A glow with no edge: brightest at the heart and falling smoothly away to nothing.
 function haloTexture() {
@@ -301,6 +301,9 @@ export class Combat {
       // The shot leaves the hand with a little burst of its own stuff.
       if (!o.from && !p.delay) this.puff(p.x, p.y, p.z, o.els, color, 0.7);
     }
+    // A sword leaves with its hilt at the hand, not its middle: a long blade centred on the hand reaches back past the
+    // caster's shoulder, into the camera.
+    if (o.style === 'sword' && !o.lob && !o.from) { const back = 0.82 * mesh.scale.x; p.x += dir.x * back; p.y += dir.y * back; p.z += dir.z * back; mesh.position.set(p.x, p.y, p.z); }
     if (R && tr) { const s = Math.min(3, sz), b = !basic ? 1 : o.style === 'fireball' ? 1.15 : 1.8; for (const t of tr(color)) R.follow(mesh, { ...t, width: t.width * s * b, length: t.length * Math.sqrt(s) * (basic ? 1.35 : 1), opacity: Math.min(1, (t.opacity ?? 0.8) * (basic ? 1.25 : 1)) }); }
     return p;
   }
@@ -342,6 +345,9 @@ export class Combat {
       let rx = p.x, rz = p.z;
       if (o.wobble) { const w = o.wobble, s = Math.sin(p.t * w.freq + w.phase) * w.amp * Math.min(1, p.t * 6); rx += -p.dir.z * s; rz += p.dir.x * s; }
       p.mesh.position.set(rx, p.y, rz);
+      // Nothing flies through the lens: a shot within its own length of the camera is not drawn (its trail still is).
+      { const c = g.camera.position, reach = 0.9 * p.mesh.scale.x * (o.style === 'sword' ? 1.1 : 0.6) + 0.5;
+        p.mesh.visible = (c.x - rx) ** 2 + (c.y - p.y) ** 2 + (c.z - rz) ** 2 > reach * reach; }
       if (!p.lob) { p.mesh.rotation.y = Math.atan2(p.dir.x, p.dir.z); p.mesh.rotation.x = -Math.asin(Math.max(-1, Math.min(1, p.dir.y))); }
       // Leaves flutter about their length as they fly, and the small ones swirl round them.
       if (o.style === 'leaf' || o.style === 'leafBlade') for (const c of p.mesh.children) { if (c.userData.flutter) c.rotation.z = Math.sin(p.t * 16 + p.x) * 0.7; else if (c.userData.swirl) c.rotation.z += dt * 11; }
@@ -386,10 +392,11 @@ export class Combat {
   trail(p, x, z, dt) {
     const s = p.o.style, P = this.pfx, r = () => (Math.random() - 0.5);
     p.fxAcc = (p.fxAcc || 0) + dt;
-    if (s === 'sword' && p.fxAcc > 0.04) { p.fxAcc = 0; // the eye keeps a fading copy of a blade that fast
+    if (s === 'sword' && p.fxAcc > 0.04 && p.mesh.visible) { p.fxAcc = 0; // the eye keeps a fading glint of a blade that fast
+      // Only the bright edge persists, not a copy of the whole blade: a slab of flat colour reads as cardboard.
       const S = p.mesh.scale.x, m = new THREE.Mesh(GEO.box, ghostMat(p.color)); m.position.copy(p.mesh.position); m.rotation.copy(p.mesh.rotation);
-      m.translateZ(0.15 * S); m.scale.set(0.11 * S, 0.03 * S, 1.2 * S);
-      this.fx.add(m, 0.2, (k, o) => { o.scale.x = 0.11 * S * (1 - k); o.scale.y = 0.03 * S * (1 - k * 0.5); }); }
+      m.translateZ(0.2 * S); m.scale.set(0.035 * S, 0.012 * S, 0.95 * S);
+      this.fx.add(m, 0.14, (k, o) => { o.scale.x = 0.035 * S * (1 - k); o.scale.z = 0.95 * S * (1 - k * 0.4); }); }
     if ((s === 'leaf' || s === 'leafBlade') && p.fxAcc > 0.03) { p.fxAcc = 0;
       if (P.chunks && Math.random() < 0.6) P.chunks.emit(x + r() * 0.4, p.y + r() * 0.4, z + r() * 0.4, r() * 2, r() + 0.5, r() * 2, warm(p.color) ? (Math.random() < 0.5 ? 0x3a1a0c : 0x8a3a12) : Math.random() < 0.5 ? 0x4a9a32 : 0x7ac04a, 0.09, rnd(0.8, 1.4), -1.5, 2.5);
       P.emit(x + r() * 0.5, p.y + r() * 0.5, z + r() * 0.5, r(), 0.6, r(), warm(p.color) ? 0xffa040 : 0xb0ff90, 0.09, 0.6, 0, 1, 0, KIND.spark); }

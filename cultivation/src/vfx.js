@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { rockTextures } from './textures.js';
 import { boulderGeometry } from './shapes.js';
+import { SUN_DIR } from './world.js';
 
 const tmpColor = new THREE.Color();
 export const hdr = (hex, k = 2.2) => new THREE.Color(hex).multiplyScalar(k);
@@ -631,6 +632,9 @@ function auraMaterial(hex, k, opacity, { rim = false, beam = false, pow = 1.6 } 
   return new THREE.ShaderMaterial({ uniforms: { uColor: { value: hdr(hex, k) }, uOpacity: { value: opacity }, uTime: { value: 0 } }, defines, vertexShader: AURA_VS, fragmentShader: AURA_FS,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: rim ? THREE.DoubleSide : THREE.FrontSide });
 }
+// A column of light of its own (not shared, so it can fade on its own): soft round flanks, fading out along its
+// length, on the round open beam geometry rather than a prism, so no edge or cap ever shows.
+export function beamMat(hex, k = 2, pow = 1.8) { return auraMaterial(hex, k, 1, { beam: true, pow }); }
 export function auraMat(hex, k = 1.6, opacity = 1, o = {}) {
   const key = `a${hex}|${k}|${opacity}|${o.rim ? 1 : 0}|${o.pow || 1.6}`;
   if (!matCache.has(key)) matCache.set(key, auraMaterial(hex, k, opacity, o));
@@ -728,6 +732,20 @@ const PYRO_GLSL = `${NOISE_GLSL}
   }`;
 
 // 3D volumetric cauliflower pyro explosion material (NormalBlending: dark sunlit carbon soot cracking open with searing blackbody fire inside).
+// Clear water as a body of it looks: you see through the middle, where the light passes straight through and picks
+// up only a little of the deep teal water takes on in depth, while toward the edges it reflects the sky more and more
+// (Fresnel) and grows opaque. It gives off no light of its own: what makes it read is the sky in it and the glint.
+function clearWater() {
+  const m = new THREE.MeshPhysicalMaterial({ color: 0x3f8fae, metalness: 0, roughness: 0.02, clearcoat: 1, clearcoatRoughness: 0.03, transparent: true, opacity: 1, envMapIntensity: 2.6, specularIntensity: 1 });
+  m.customProgramCacheKey = () => 'clear-water-1';
+  m.onBeforeCompile = sh => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `#include <opaque_fragment>
+      { float fr = pow(1.0 - abs(dot(normalize(normal), normalize(vViewPosition))), 2.2);
+        gl_FragColor.a = mix(0.22, 0.95, fr); gl_FragColor.rgb += vec3(0.06, 0.1, 0.12) * fr; }`);
+  };
+  return m;
+}
+
 export function pyroMaterial({ mode = 0, scale = 2.4, seed = 0, roll = 0, opacity = 1 } = {}) {
   return new THREE.ShaderMaterial({
     uniforms: {
@@ -738,7 +756,7 @@ export function pyroMaterial({ mode = 0, scale = 2.4, seed = 0, roll = 0, opacit
       uSeed: { value: seed },
       uRoll: { value: roll },
       uOp: { value: opacity },
-      uSun: { value: new THREE.Vector3(0.55, 0.76, 0.35).normalize() },
+      uSun: { value: SUN_DIR },
     },
     vertexShader: `${PYRO_GLSL}
       uniform float uTime, uProg, uScale, uSeed, uRoll;
@@ -753,7 +771,7 @@ export function pyroMaterial({ mode = 0, scale = 2.4, seed = 0, roll = 0, opacit
         float fine = fbm3(sp * 1.9 + vec3(0.0, -uTime * 1.6, 0.0));
         float disp = billow * 0.72 + fine * 0.28;
         // Swell cauliflower lobes smoothly outward without jagged polygon edges.
-        float amp = mix(0.18, 0.36, smoothstep(0.0, 0.6, uProg));
+        float amp = mix(0.26, 0.5, smoothstep(0.0, 0.6, uProg));
         vec3 displaced = p + nrm * ((disp - 0.42) * amp);
         // Buoyant upward stretch of the top crown.
         displaced.y += smoothstep(-0.3, 1.0, p.y) * uProg * 0.22;
@@ -789,7 +807,7 @@ export function pyroMaterial({ mode = 0, scale = 2.4, seed = 0, roll = 0, opacit
         float sunL = clamp(dot(N, uSun) * 0.5 + 0.5, 0.0, 1.0);
         float rim = pow(max(0.0, 1.0 - ndv), 2.4);
         vec3 sootDark = uMode > 0.5 ? vec3(0.012, 0.007, 0.022) : vec3(0.032, 0.026, 0.024);
-        vec3 sootLit  = uMode > 0.5 ? vec3(0.08, 0.03, 0.13)    : vec3(0.21, 0.175, 0.15);
+        vec3 sootLit  = uMode > 0.5 ? vec3(0.08, 0.03, 0.13)    : vec3(0.135, 0.125, 0.118);
         vec3 soot = mix(sootDark, sootLit, pow(sunL, 1.5) * (0.62 + 0.38 * fine)) + sootLit * rim * 0.28;
         vec3 fireCol = uMode > 0.5 ? darkFirePalette(heat) : pyroBlackbody(heat);
         // Crisp transition so dark billowing soot frames the incandescent magma/plasma cracks dramatically.
@@ -800,10 +818,13 @@ export function pyroMaterial({ mode = 0, scale = 2.4, seed = 0, roll = 0, opacit
         col += bounceTint * smoothstep(0.18, 0.55, heat) * (1.0 - fireMask) * 0.68 * (1.0 - uProg * 0.55);
         // Organic turbulent erosion at end of life.
         float erode = smoothstep(0.58, 1.0, uProg);
-        float edgeSoft = smoothstep(0.02, 0.30, ndv + (turb - 0.5) * 0.35);
+        // The silhouette thins into wisps instead of ending in a hard outline: a billow is thin at its edge.
+        float edgeSoft = smoothstep(0.1, 0.62, ndv + (turb - 0.5) * 0.45);
         float alpha = smoothstep(erode * 1.15 - 0.12, erode * 1.15 + 0.34, vDisp * 0.65 + fine * 0.55) * edgeSoft;
         alpha *= smoothstep(0.0, 0.04, uProg) * (1.0 - smoothstep(0.86, 1.0, uProg));
         if (!(alpha >= 0.008)) discard;
+        // Smoke lets some light through; the fire in it does not.
+        alpha *= mix(0.82, 1.0, fireMask);
         gl_FragColor = vec4(col, clamp(alpha * 0.97 * uOp, 0.0, 0.98));
       }`,
     transparent: true,
@@ -948,7 +969,7 @@ function realMats() {
     steel: new THREE.MeshStandardMaterial({ color: 0xa9b0b8, metalness: 1, roughness: 0.27, envMapIntensity: 0.95 }),
     gold: new THREE.MeshStandardMaterial({ color: 0xc9a04e, metalness: 1, roughness: 0.32 }),
     grip: new THREE.MeshStandardMaterial({ color: 0x2c1a12, roughness: 0.85 }),
-    water: new THREE.MeshPhysicalMaterial({ color: 0x9ad6ff, metalness: 0, roughness: 0.03, clearcoat: 1, clearcoatRoughness: 0.05, transparent: true, opacity: 0.78, envMapIntensity: 2.2, emissive: 0x1d5f9a, emissiveIntensity: 0.55 }),
+    water: clearWater(),
     ice: new THREE.MeshPhysicalMaterial({ color: 0xd8f0ff, metalness: 0.05, roughness: 0.08, clearcoat: 1, transparent: true, opacity: 0.85, flatShading: true, envMapIntensity: 2, emissive: 0x3a8ad0, emissiveIntensity: 0.35 }),
     leaf: new THREE.MeshStandardMaterial({ color: 0x5cb04a, roughness: 0.55, side: THREE.DoubleSide, emissive: 0x2f8a3a, emissiveIntensity: 0.45 }),
     blued: new THREE.MeshStandardMaterial({ color: 0x4a5058, metalness: 1, roughness: 0.28, envMapIntensity: 1.4 }),
