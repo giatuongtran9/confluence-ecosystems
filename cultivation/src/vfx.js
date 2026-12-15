@@ -1356,10 +1356,11 @@ export function projectileMesh(style, color, size = 1) {
       break;
     }
     case 'ballLightning': {
-      // A ball of lightning: a white-hot heart in a violet glow, crawling with arcs.
-      core = add(G.sphere, glowMat(0xffffff, 3.2), 0.14, 0.14, 0.14);
-      add(G.sphere, auraMat(color, 2, 1, { pow: 1.3 }), 0.4, 0.4, 0.4);
-      for (let i = 0; i < 3; i++) { const t = add(G.arcRing, glowMat(0xe8e0ff, 2.6, 0.8), 0.36, 0.36, 0.36); t.rotation.set(Math.random() * 3, Math.random() * 3, 0); }
+      // A ball of lightning: a small white-hot heart in a thin violet skin, crawling with arcs. The arcs carry it; a
+      // big soft glow round it only blooms into a white blot that hides them.
+      core = add(G.sphere, glowMat(0xffffff, 2.4), 0.1, 0.1, 0.1);
+      add(G.sphere, auraMat(color, 1.1, 0.8, { pow: 2.2 }), 0.4, 0.4, 0.4);
+      for (let i = 0; i < 5; i++) { const t = add(G.arcRing, glowMat(0xece6ff, 2.2, 0.85), 0.3 + 0.08 * Math.random(), 0.3 + 0.08 * Math.random(), 0.3 + 0.08 * Math.random()); t.rotation.set(Math.random() * 3, Math.random() * 3, 0); }
       break;
     }
     case 'chaos': core = add(G.sphere, auraMat(0xffffff, 2.6, 1, { pow: 2.2 }), 0.22, 0.22, 0.22); add(G.sphere, auraMat(0x9a7aff, 1.6, 1, { pow: 1.2 }), 0.62, 0.62, 0.62); break;

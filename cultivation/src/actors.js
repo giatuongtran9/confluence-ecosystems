@@ -489,15 +489,15 @@ export function updateEnemy(e, dt, game, camera) {
   e.flash = Math.max(0, e.flash - dt);
   // A blow lights the hide for a moment in the colour of what struck it (fire orange, water blue, qi gold), and the
   // body gives under it: squashed down and out, springing back. A charged beast flickers faintly violet.
-  const zap = e.marks.thunder && Math.random() < 0.3;
+  const zap = e.marks.thunder && Math.random() < 0.2;
   if (e.flash > 0) {
     // A blow lights the hide in the colour of what struck it. Pale colours (wind, frost, steel) would bleach the
     // beast white at full strength, so the brighter and greyer the colour, the weaker the glow.
     const f = (e.flash / 0.14) ** 1.5, c = e.skin.emissive.setHex(e.flashCol ?? 0xfff0d8);
     const mx = Math.max(c.r, c.g, c.b), sat = mx > 0 ? (mx - Math.min(c.r, c.g, c.b)) / mx : 0;
-    c.lerp(WHITE, 0.1); e.skin.emissiveIntensity = (0.22 + 0.62 * sat) * f;
+    c.lerp(WHITE, 0.1); e.skin.emissiveIntensity = (0.22 + 0.62 * sat) * f * (e.flashK ?? 1);
   }
-  else { e.skin.emissive.setHex(zap ? 0x2a1a60 : 0x000000); e.skin.emissiveIntensity = 1; }
+  else { e.skin.emissive.setHex(zap ? 0x120a2c : 0x000000); e.skin.emissiveIntensity = 1; }
   e.recoil = Math.max(0, (e.recoil || 0) - dt);
   { const r = e.recoil > 0 ? Math.sin((1 - e.recoil / 0.2) * Math.PI) * e.recoil / 0.2 : 0; e.mesh.scale.set(1 + 0.09 * r, 1 - 0.12 * r, 1 + 0.09 * r); }
   statusLook(e, dt, game);

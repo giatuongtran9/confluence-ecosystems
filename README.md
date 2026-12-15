@@ -163,6 +163,11 @@ A second, separate game lives in `cultivation/`: a third-person cultivation sand
       - *Vines that curl.* The World-Tree's vines rise as dark, tapering, curling tendrils with hooked thorns instead of bright green cones.
       - *Frost follows the ground.* The frost that ice leaves on the land is broken up by the ground's own grain and takes its texture as pale rime, so it no longer ends in hard-edged triangles of flat grey.
       - *A blade you can see.* The Wind Blade bends the light along its edge, draws thin lines of moving air from its tips, and tears up dust and cut grass beneath it as it passes low.
+    - **Thunder, and light that does not bleach** (`cultivation/src/vfx.js`, `combat.js`, `actors.js`, `schoolfx.js`):
+      - *Arc Bolt is arcs.* The ball of lightning is a small white-hot heart in a thin violet skin with five arcs crawling over it, instead of a soft glow that bloomed into a white blot.
+      - *A blow glows as hard as it lands.* The flush on a struck beast scales with the blow: a burn's tick or a graze barely warms the hide, so a beast standing in fire no longer turns peach and a charged beast flickers only faintly violet.
+      - *Lamps stand in the flame, not at its foot.* Lights carried by fires sit in the body of the flame and every effect light is paler than its glow, so nothing lights a beast's legs from inches away; lightning lights the scene near-white and briefly.
+      - *Nothing grows across your view.* Crystals and glaciers leave the line between the camera and you clear, so Eternal Winter no longer fills the screen with ice; its frost lies thinner, showing the ground's grain.
     - **The whole frame, not just the techniques** (`cultivation/src/realism.js`, `world.js`, `shapes.js`):
       - *Air with height.* The haze lies low in the valley and thins with altitude, so a mountain's foot sinks into it while its crest stands clear; distant ranges turn bluer than near ones, the haze glows warm toward the sun, and the first few tens of metres stay clear.
       - *Dust in the light.* Fine dust and pollen drift round you, nearly invisible in shade and glinting when you look toward the sun.

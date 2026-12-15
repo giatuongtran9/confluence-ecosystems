@@ -341,8 +341,9 @@ function terrainMaterial(S) {
         tt.rgb *= 1.0 - 0.42 * wet;
         // Rime grows on the raised grain and leaves the hollows darker, so the ground's texture still shows through it.
         float tLum = clamp(dot(tt.rgb, vec3(0.3, 0.59, 0.11)) * 4.0, 0.0, 1.0);
-        vec3 rime = vec3(0.5, 0.56, 0.62) * (0.45 + 0.75 * tLum) * (0.75 + 0.5 * smoothstep(0.3, 0.8, tg.a));
-        tt.rgb = mix(tt.rgb, rime, frost * 0.8);
+        float raised = smoothstep(0.3, 0.8, tg.a);
+        vec3 rime = vec3(0.43, 0.48, 0.54) * (0.45 + 0.75 * tLum) * (0.75 + 0.5 * raised);
+        tt.rgb = mix(tt.rgb, rime, frost * (0.5 + 0.35 * raised));
         diffuseColor.rgb *= tt.rgb;`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         float dFade = clamp(1.0 - length(vViewPosition) / 75.0, 0.0, 1.0);

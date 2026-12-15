@@ -208,7 +208,7 @@ export class Combat {
     if (kb && h.src && !e.T.dummy) { const dx = e.pos.x - h.src.x, dz = e.pos.z - h.src.z, d = Math.hypot(dx, dz) || 1; e.kb.x += dx / d * kb * 2.2 / e.mass; e.kb.y += dz / d * kb * 2.2 / e.mass; }
     if (h.heal && dmg) this.g.healPlayer(dmg * h.heal);
     if (dmg > 0) this.dealRaw(e, dmg, ELEMENTS[els[0]]?.css || '#ffffff', false, h.big);
-    e.flash = 0.14; e.flashCol = elColor(els, 0xfff0d8); e.recoil = Math.min(0.2, 0.1 + (h.dmg || 0) * 0.002 + (h.big ? 0.06 : 0));
+    e.flash = 0.14; e.flashCol = elColor(els, 0xfff0d8); e.flashK = Math.min(1, 0.3 + (h.dmg || 0) / 35 + (h.big ? 0.4 : 0)); // a burn's tick or a graze glows less than a real blow e.recoil = Math.min(0.2, 0.1 + (h.dmg || 0) * 0.002 + (h.big ? 0.06 : 0));
     // Thunder on a Charged beast arcs on to the nearest others (two with a thunder root, one otherwise).
     if (charged && els.includes('thunder') && h.dmg && !h.arc) {
       const near = this.nearestN(e.pos, 7, (P.arcs || 1) + 1).filter(o => o !== e).slice(0, P.arcs || 1);
@@ -297,7 +297,7 @@ export class Combat {
     if (basic) {
       // (Leaves were already drawn larger, and a fireball is big and bright enough as it is.)
       if (o.style !== 'leaf' && o.style !== 'leafBlade' && o.style !== 'fireball') mesh.scale.multiplyScalar(1.5);
-      if (!NO_HALO.has(o.style)) { const h = new THREE.Sprite(haloMat(o.style === 'leaf' && warm(color) ? 0xff8a30 : HALO[o.style] ?? color)); h.scale.setScalar((o.style === 'fireball' ? 1.6 : 1.25) * sz / mesh.scale.x); h.renderOrder = 6; h.userData.s0 = h.scale.x; mesh.add(h); p.halo = h; }
+      if (!NO_HALO.has(o.style)) { const h = new THREE.Sprite(haloMat(o.style === 'leaf' && warm(color) ? 0xff8a30 : HALO[o.style] ?? color)); h.scale.setScalar((o.style === 'fireball' ? 1.6 : o.style === 'ballLightning' ? 0.8 : 1.25) * sz / mesh.scale.x); h.renderOrder = 6; h.userData.s0 = h.scale.x; mesh.add(h); p.halo = h; }
       // The shot leaves the hand with a little burst of its own stuff.
       if (!o.from && !p.delay) this.puff(p.x, p.y, p.z, o.els, color, 0.7);
     }

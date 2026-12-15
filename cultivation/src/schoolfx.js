@@ -32,6 +32,7 @@ const glow = (hex, k = 2, op = 1, side = DS) => new THREE.MeshBasicMaterial({ co
 // lamp: when an effect carrying one is shown, it lights the ground and bodies round it.
 const sglow = (hex, k = 2, op = 1) => { const m = soften(glow(hex, k, op), 1.4); if (k >= 2.5 && op >= 0.9) m.userData.lamp = hex; return m; };
 const inScene = o => { while (o.parent) o = o.parent; return !!o.isScene; };
+const PALE = new THREE.Color(0xfff6ec);
 // A ring of pushed air, not of light: it keeps whatever motion its effect gives it but draws nothing itself; while it is
 // on screen it bends the picture along its circle (heat haze), as strongly as its opacity says.
 const NOAIR = new THREE.MeshBasicMaterial({ visible: false });
@@ -269,12 +270,20 @@ export class SchoolFX {
   }
   update() {
     for (const L of this.riders) { const o = L.userData.obj;
-      // A rider follows its object wherever it is in the scene, dimming as the object fades or hides.
-      if (o && inScene(o)) { o.getWorldPosition(L.position); L.intensity = o.visible ? L.userData.power * (0.85 + Math.random() * 0.3) * (o.material?.opacity ?? 1) : 0; }
+      // A rider follows its object wherever it is in the scene, dimming as the object fades or hides. It stands in the
+      // body of the flame, not at its foot: a lamp at ground level lights a beast's legs from inches away and bleaches them.
+      if (o && inScene(o)) { o.getWorldPosition(L.position); L.position.y += 0.9; L.intensity = o.visible ? L.userData.power * (0.85 + Math.random() * 0.3) * (o.material?.opacity ?? 1) : 0; }
       else if (L.intensity) { L.intensity = 0; L.userData.obj = null; } }
   }
   gy(x, z) { return this.g.world.floorAt(x, z); }
   get me() { return this.g.player.pos; }
+  // How far a point on the ground is from the line of sight between the camera and you: anything grown inside this
+  // corridor would fill the screen, so effects that raise solid things leave it clear.
+  sightGap(x, z) {
+    const c = this.g.camera.position, m = this.me, dx = m.x - c.x, dz = m.z - c.z, L2 = dx * dx + dz * dz || 1;
+    const t = Math.max(0, Math.min(1.15, ((x - c.x) * dx + (z - c.z) * dz) / L2));
+    return Math.hypot(x - (c.x + dx * t), z - (c.z + dz * t));
+  }
   get face() { const a = this.g.aim3, l = Math.hypot(a.x, a.z) || 1; return new V3(a.x / l, 0, a.z / l); }
   at(p, y = 0) { return new V3(p.x, (p.y !== undefined && p.abs ? p.y : this.gy(p.x, p.z)) + y, p.z); }
   add(obj, life, update, end) {
@@ -392,7 +401,7 @@ export class SchoolFX {
   // Light from a blast or a bolt, falling away fast. p may carry abs: true for a height of its own.
   light(p, col, power = 300, range = 30, life = 0.35, y = 2) {
     const L = this.lights.reduce((a, b) => (b.intensity < a.intensity ? b : a)), id = (L.userData.id = (L.userData.id || 0) + 1);
-    L.position.set(p.x, (p.abs ? p.y : this.gy(p.x, p.z)) + y, p.z); L.color.set(col); L.distance = range; L.intensity = power;
+    L.position.set(p.x, (p.abs ? p.y : this.gy(p.x, p.z)) + y, p.z); L.color.set(col).lerp(PALE, 0.3); // light from fire or lightning is paler than its glow L.distance = range; L.intensity = power;
     this.fx.add(new THREE.Group(), life, k => { if (L.userData.id === id) L.intensity = power * (1 - k) * (1 - k); }, { end: () => { if (L.userData.id === id) L.intensity = 0; } });
   }
   // The drawn ground marks, for fields that lie on the ground as long as they last.
@@ -400,8 +409,8 @@ export class SchoolFX {
   // A mark left on the ground: scorched earth, hoar frost or wet mud, fading over some seconds.
   scar(p, r, kind = 'scorch', life = 10) {
     if (this.scarCount > 36 || r < 0.6) return;
-    const frost = kind === 'frost', mat = new THREE.MeshBasicMaterial({ map: frost ? frostTex() : scorchTex(), color: frost ? 0x98acb8 : kind === 'wet' ? 0x2a1e14 : 0x000000, transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
-    const peak = frost ? 0.45 : 0.8; this.scarCount++;
+    const frost = kind === 'frost', mat = new THREE.MeshBasicMaterial({ map: frost ? frostTex() : scorchTex(), color: frost ? 0x8a9eac : kind === 'wet' ? 0x2a1e14 : 0x000000, transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+    const peak = frost ? 0.3 : 0.8; this.scarCount++;
     this.addDecal(mat, r, p, life, (k, d) => { d.material.opacity = peak * Math.min(1, k * 25) * (k > 0.7 ? (1 - k) / 0.3 : 1); });
     this.fx.add(new THREE.Group(), life, null, { end: () => this.scarCount-- });
   }
@@ -409,7 +418,9 @@ export class SchoolFX {
   crystals(p, { n = 5, size = 1.6, spread = 0.5, life = 2, grow = 0.15, shatter = true, y = 0 } = {}) {
     const at = p.abs ? new V3(p.x, p.y, p.z) : this.at(p, y), g = new THREE.Group();
     for (let i = 0; i < n; i++) { const m = new THREE.Mesh(CRYSTAL, iceMat()), h = size * rnd(0.55, 1.35), w = h * rnd(0.16, 0.28);
-      m.scale.set(w, h, w); m.position.set(rnd(-spread, spread), -0.05, rnd(-spread, spread)); m.rotation.set(rnd(-0.55, 0.55), Math.random() * 6, rnd(-0.55, 0.55)); m.castShadow = true; g.add(m); }
+      m.scale.set(w, h, w); m.position.set(rnd(-spread, spread), -0.05, rnd(-spread, spread));
+      if (this.sightGap(at.x + m.position.x, at.z + m.position.z) < 1.2 + w) continue; // never grown across your view
+      m.rotation.set(rnd(-0.55, 0.55), Math.random() * 6, rnd(-0.55, 0.55)); m.castShadow = true; g.add(m); }
     g.position.copy(at);
     this.fx.add(g, life, (k, o) => { const t = k * life, up = ease(t / grow), down = shatter ? 1 : t > life - 0.4 ? (life - t) / 0.4 : 1; o.scale.set(1, Math.max(0.001, up * down), 1); },
       { end: () => { if (shatter) this.shards(at.clone().add(new V3(0, size * 0.4, 0)), Math.round(6 + n * 2), size); } });
@@ -450,7 +461,7 @@ export class SchoolFX {
       core.opacity = 1 - k * 0.5; halo.opacity = (small ? 0.26 : 0.36) * (1 - k); wide.opacity = 0.05 * (1 - k); },
       { dispose: true, end: g => g.traverse(m => m.geometry?.dispose()) });
     if (small) { this.light({ ...to, abs: true }, col, 12, 8, 0.15, 0.5); return; }
-    this.light(to, 0xd8d0ff, o.big ? 420 : 110, o.big ? 70 : 40, 0.4, o.big ? 9 : 7);
+    this.light(to, 0xe4e0ff, o.big ? 300 : 60, o.big ? 70 : 40, 0.3, o.big ? 9 : 7);
     if (o.big) this.g.ui?.flash?.(0xd8d8ff, 0.05);
     this.scar(to, o.big ? 3.2 : 1.8, 'scorch', 14);
     for (let i = 0; i < (o.big ? 40 : 18); i++) this.emit(to.clone().add(new V3(0, 0.2, 0)), new V3(rnd(-7, 7), rnd(2, 9), rnd(-7, 7)), i % 3 ? 0xffffff : 0xd8d0ff, 0.14, 0.5, KIND.spark, -20, 0.5);
@@ -475,7 +486,7 @@ export class SchoolFX {
     this.scar(c, R * 1.15, 'frost', life + 8);
     for (let ring = 0; ring < 3; ring++) { const r = R * (0.25 + ring * 0.33), n = 5 + ring * 4;
       for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2 + ring, p = { x: c.x + Math.cos(a) * r, z: c.z + Math.sin(a) * r }, d = 0.15 + ring * 0.2 + Math.random() * 0.1;
-        if (Math.hypot(p.x - this.me.x, p.z - this.me.z) < 3.5) continue; // the glacier parts round you
+        if (Math.hypot(p.x - this.me.x, p.z - this.me.z) < 3.5 || this.sightGap(p.x, p.z) < 2.6) continue; // the glacier parts round you and your view
         this.fx.add(new THREE.Group(), d, null, { end: () => this.crystals(p, { n: 4 + Math.floor(Math.random() * 3), size: rnd(1.8, 3.2) * (1.2 - ring * 0.2), spread: 0.7, life: life - d, grow: 0.2 }) }); } }
     this.crystals(c, { n: 7, size: 4, spread: 0.9, life, grow: 0.3 });
     this.fx_snow({ pos: c, radius: R * 1.3, duration: life });
