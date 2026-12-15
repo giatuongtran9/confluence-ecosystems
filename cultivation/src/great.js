@@ -4,6 +4,9 @@
 // world's own pieces and height field, so what they break stays broken until the valley is mended.
 import * as THREE from 'three';
 import { ELEMENTS } from './elements.js';
+import { vnoise, rockTextures } from './textures.js';
+
+let UNDER = null; // the Floating Hill's underside rock, shared by every cast
 import { hdr, projectileMesh, softTexture, flameMaterial, flameMesh, solarMaterial, NOISE_GLSL } from './vfx.js';
 
 const V = new THREE.Vector3(), V2 = new THREE.Vector3(), Q = new THREE.Quaternion(), UP = new THREE.Vector3(0, 1, 0);
@@ -236,14 +239,22 @@ export class Great {
       const i1 = (i + 1) % NA, a = 1 + (j - 1) * NA + i, b = 1 + (j - 1) * NA + i1, cc = 1 + j * NA + i, d = 1 + j * NA + i1;
       idx.push(a, b, cc, b, d, cc);
     }
-    // Underside: jagged rings narrowing to a point.
+    // Underside: torn rock and soil narrowing to a ragged point, in crags and buttresses (coherent noise round the
+    // ring and down it; independent jitter per vertex only smooths out into a dark cone). It has a rock material of its
+    // own, lit from below as well: hanging over the valley it catches the light the sunlit ground throws up, which the
+    // sky light alone does not give it, and without that it is a black cone.
+    const topCount = idx.length;
     let prev = Array.from({ length: NA }, (_, i) => 1 + (NR - 1) * NA + i);
-    const DR = 6;
+    const DR = 12, sd = Math.random() * 50;
     for (let j = 1; j <= DR; j++) {
       const t = j / DR, cur = [];
       for (let i = 0; i < NA; i++) {
-        const a = i / NA * Math.PI * 2, r = R * (1 - t) ** 0.8 * (0.85 + 0.3 * Math.random()) * (j === DR ? 0 : 1);
-        const p = pos.length / 3; pos.push(Math.cos(a) * r, -it.D * t * (0.85 + 0.3 * Math.random()) - 0.5, Math.sin(a) * r); col.push(0.85, 0.82, 0.78); mix.push(0.3, 1, 0); cur.push(p);
+        const a = i / NA * Math.PI * 2, cx = Math.cos(a), sz = Math.sin(a);
+        const crag = vnoise(cx * 2.6 + sd, sz * 2.6 + t * 3.2, 1 << 20, 71), fine = vnoise(cx * 7 + sd, sz * 7 + t * 9, 1 << 20, 72);
+        const r = R * (1 - t) ** 0.72 * (0.7 + 0.45 * crag + 0.16 * fine) * (j === DR ? 0 : 1);
+        const y = -it.D * t * (0.75 + 0.5 * vnoise(cx * 1.8 + sd + 9, sz * 1.8, 1 << 20, 73)) - 0.5 - (j === 1 ? 0.6 * fine : 0);
+        const soil = 1 - Math.min(1, t / 0.3), b = 0.85 + 0.3 * fine;
+        const p = pos.length / 3; pos.push(cx * r, y, sz * r); col.push(b * (1 + 0.1 * soil), b * (0.97 + 0.02 * soil), b * (0.92 - 0.08 * soil)); mix.push(0.3 + 0.5 * soil, 1 - 0.5 * soil, 0); cur.push(p);
       }
       for (let i = 0; i < NA; i++) { const i1 = (i + 1) % NA; idx.push(prev[i], prev[i1], cur[i], prev[i1], cur[i1], cur[i]); }
       prev = cur;
@@ -253,8 +264,21 @@ export class Great {
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     g.setAttribute('aMix', new THREE.Float32BufferAttribute(mix, 3)); g.setAttribute('aFx', new THREE.Float32BufferAttribute(fx, 2));
     g.setIndex(idx); g.computeVertexNormals();
-    it.chunk = this.addObj(it, new THREE.Mesh(g, W.terrain.material), false); it.chunk.userData.ownGeo = true;
+    const uv = []; for (let i = 0; i < pos.length; i += 3) uv.push(Math.atan2(pos[i + 2], pos[i]) / (Math.PI * 2) * R * 0.45, pos[i + 1] * 0.3);
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.addGroup(0, topCount, 0); g.addGroup(topCount, idx.length - topCount, 1);
+    if (!UNDER) { const rock = rockTextures().map; UNDER = new THREE.MeshStandardMaterial({ map: rock, color: 0xb8a690, vertexColors: true, roughness: 0.95, emissive: 0x5a4c3e, emissiveMap: rock, flatShading: true }); }
+    it.chunk = this.addObj(it, new THREE.Mesh(g, [W.terrain.material, UNDER]), false); it.chunk.userData.ownGeo = true;
     it.chunk.castShadow = it.chunk.receiveShadow = true; it.chunk.position.copy(it.c0);
+    // Roots torn out with it hang from the soil under the rim, swinging as it moves.
+    const rootGeo = new THREE.ConeGeometry(0.09, 1, 5).translate(0, -0.5, 0), rootMat = new THREE.MeshStandardMaterial({ color: 0x4a3626, roughness: 0.95 });
+    it.roots = [];
+    for (let i = 0; i < 22; i++) {
+      const a = Math.random() * 6.28, r = R * (0.62 + Math.random() * 0.3), m = new THREE.Mesh(rootGeo, rootMat), L = 1.2 + Math.random() * 3.2;
+      m.position.set(Math.cos(a) * r, -0.6 - Math.random() * 1.2, Math.sin(a) * r); m.scale.set(0.6 + Math.random() * 1.2, L, 0.6 + Math.random() * 1.2);
+      m.rotation.set((Math.random() - 0.5) * 0.5, 0, (Math.random() - 0.5) * 0.5); m.userData.ph = Math.random() * 6; m.castShadow = true;
+      it.chunk.add(m); it.roots.push(m);
+    }
     // Everything standing on it comes along.
     it.held = [];
     for (const p of W.piecesNear(c.x, c.z, R)) {
@@ -290,6 +314,7 @@ export class Great {
       if (k >= 1) { this.upliftLand(it); return false; }
     }
     ch.quaternion.copy(it.quat);
+    for (const m of it.roots || []) { m.rotation.x = Math.sin(it.t * 2.3 + m.userData.ph) * 0.12; m.rotation.z = Math.cos(it.t * 1.9 + m.userData.ph) * 0.12; }
     for (const h of it.held) {
       h.p.pos.copy(h.rel).applyQuaternion(it.quat).add(ch.position); h.p.quat.copy(it.quat).multiply(h.q); this.W.writePiece(h.p);
     }

@@ -746,6 +746,30 @@ function clearWater() {
   return m;
 }
 
+// A thorned vine tendril, a unit tall and centred like G.cone so it can stand in for one: it tapers from a thick base
+// to a fine tip, curls as it climbs, and carries hooked thorns. A few variants, so a row of them is not a row of clones.
+const TENDRILS = [];
+export function tendrilGeometry(v = Math.floor(Math.random() * 4)) {
+  if (TENDRILS[v]) return TENDRILS[v];
+  const N = 12, S = 7, pos = [], idx = [], ph = v * 1.7 + 0.4, A = 1.6 + v * 0.35;
+  const C = t => [Math.sin(Math.PI * t * 1.3 + ph) * A * t * t, t - 0.5, Math.cos(Math.PI * t * 0.9 + ph) * A * 0.6 * t * t];
+  for (let j = 0; j <= N; j++) {
+    const t = j / N, [cx, cy, cz] = C(t), r = 1.05 * (1 - t) ** 0.85 + 0.03;
+    for (let i = 0; i < S; i++) { const a = i / S * Math.PI * 2; pos.push(cx + Math.cos(a) * r, cy, cz + Math.sin(a) * r); }
+  }
+  for (let j = 0; j < N; j++) for (let i = 0; i < S; i++) { const a = j * S + i, b = j * S + (i + 1) % S, c = a + S, d = b + S; idx.push(a, c, b, b, c, d); }
+  // Thorns: little hooked tetrahedra standing out of the stem, on alternate sides.
+  for (let j = 2; j < N - 1; j += 1) {
+    const t = j / N, [cx, cy, cz] = C(t), r = 1.05 * (1 - t) ** 0.85 + 0.03, a = j * 2.4 + v, o = pos.length / 3, L = r * 1.9 + 0.25;
+    const ux = Math.cos(a), uz = Math.sin(a);
+    pos.push(cx + ux * r * 0.8 - uz * r * 0.4, cy - 0.025, cz + uz * r * 0.8 + ux * r * 0.4, cx + ux * r * 0.8 + uz * r * 0.4, cy - 0.025, cz + uz * r * 0.8 - ux * r * 0.4,
+      cx + ux * r * 0.8, cy + 0.035, cz + uz * r * 0.8, cx + ux * L, cy + 0.03, cz + uz * L);
+    idx.push(o, o + 1, o + 3, o + 1, o + 2, o + 3, o + 2, o, o + 3);
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+  return (TENDRILS[v] = g);
+}
+
 export function pyroMaterial({ mode = 0, scale = 2.4, seed = 0, roll = 0, opacity = 1 } = {}) {
   return new THREE.ShaderMaterial({
     uniforms: {
@@ -1327,7 +1351,7 @@ export function projectileMesh(style, color, size = 1) {
     }
     case 'windBlade': {
       // A crescent of moving air, barely there: a pale edge and a faint shimmer behind it.
-      core = add(G.crescent, glowMat(0xeafff4, 0.9, 0.3), 1.1, 1.1, 1.1); core.rotation.x = -Math.PI / 2;
+      core = add(G.crescent, glowMat(0xeafff4, 0.9, 0.42), 1.1, 1.1, 1.1); core.rotation.x = -Math.PI / 2;
       add(G.crescent, glowMat(color, 0.5, 0.1), 1.35, 1.35, 1.6, -0.15).rotation.x = -Math.PI / 2;
       break;
     }

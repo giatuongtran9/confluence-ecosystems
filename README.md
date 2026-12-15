@@ -158,6 +158,11 @@ A second, separate game lives in `cultivation/`: a third-person cultivation sand
       - *Nothing flies through the lens.* A shot that comes within its own length of the camera is not drawn (its trail still is); swords leave with the hilt at the hand, so a long blade no longer reaches back past your shoulder; the fading copy a fast sword leaves is now only a glint along its edge, not a flat slab.
       - *Water looks like water.* Bullets and sharks of water are clear in the middle and reflect the sky toward their edges (no glow of their own, no halo), instead of a pale blue balloon.
       - *Light in columns, not prisms.* The light of a change of armour and the soft pillars rise as round, shimmering beams that fade up their length, not six-sided frosted blocks; the dark that wells up round a beast-school caster is thin vapour, not black blobs.
+    - **The other elements, held to the same look** (`cultivation/src/great.js`, `combat.js`, `vfx.js`, `world.js`):
+      - *The Floating Hill shows its roots.* The torn-out underside is rock in crags and buttresses, cracked and lit from below by the sunlit valley, with roots hanging from the soil under its rim and swinging as it flies; it no longer reads as a black cone.
+      - *Vines that curl.* The World-Tree's vines rise as dark, tapering, curling tendrils with hooked thorns instead of bright green cones.
+      - *Frost follows the ground.* The frost that ice leaves on the land is broken up by the ground's own grain and takes its texture as pale rime, so it no longer ends in hard-edged triangles of flat grey.
+      - *A blade you can see.* The Wind Blade bends the light along its edge, draws thin lines of moving air from its tips, and tears up dust and cut grass beneath it as it passes low.
     - **The whole frame, not just the techniques** (`cultivation/src/realism.js`, `world.js`, `shapes.js`):
       - *Air with height.* The haze lies low in the valley and thins with altitude, so a mountain's foot sinks into it while its crest stands clear; distant ranges turn bluer than near ones, the haze glows warm toward the sun, and the first few tens of metres stay clear.
       - *Dust in the light.* Fine dust and pollen drift round you, nearly invisible in shade and glinting when you look toward the sun.

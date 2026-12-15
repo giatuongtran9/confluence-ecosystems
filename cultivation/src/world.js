@@ -334,9 +334,15 @@ function terrainMaterial(S) {
         tt = hblend(tt, tro, rockW);
         tt.rgb = mix(tt.rgb, tt.rgb * 0.10 + vec3(0.022, 0.019, 0.017), vFx.x * 0.92);
         // vFx.y: 1 is hoar frost (a grey-blue rime that keeps the ground's grain), about 0.4 is ground soaked dark.
-        float frost = smoothstep(0.6, 0.95, vFx.y), wet = smoothstep(0.1, 0.4, vFx.y) * (1.0 - frost);
+        // The mark is stored per ground vertex, so its edge is broken up by the ground's own grain (the texture's
+        // height) rather than cut along the triangles: frost settles raggedly and a soaked patch bleeds out unevenly.
+        float grain = (tg.a - 0.5) * 0.55 + (tdi.a - 0.5) * 0.3;
+        float frost = smoothstep(0.5, 0.85, vFx.y + grain), wet = smoothstep(0.1, 0.4, vFx.y + grain * 0.6) * (1.0 - frost);
         tt.rgb *= 1.0 - 0.42 * wet;
-        tt.rgb = mix(tt.rgb, tt.rgb * 0.5 + vec3(0.17, 0.2, 0.23), frost * 0.85);
+        // Rime grows on the raised grain and leaves the hollows darker, so the ground's texture still shows through it.
+        float tLum = clamp(dot(tt.rgb, vec3(0.3, 0.59, 0.11)) * 4.0, 0.0, 1.0);
+        vec3 rime = vec3(0.5, 0.56, 0.62) * (0.45 + 0.75 * tLum) * (0.75 + 0.5 * smoothstep(0.3, 0.8, tg.a));
+        tt.rgb = mix(tt.rgb, rime, frost * 0.8);
         diffuseColor.rgb *= tt.rgb;`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         float dFade = clamp(1.0 - length(vViewPosition) / 75.0, 0.0, 1.0);
@@ -347,7 +353,7 @@ function terrainMaterial(S) {
         vec3 nFlat = normalize(wn + baseOff * dFade);
         vec3 nRock = triNormalObj(vWPos * ${f(S.scale[L.rock])}, wn, ${f(L.rock)}, 0.85 * dFade);
         normal = normalize(mat3(viewMatrix) * normalize(mix(nFlat, nRock, rockW))) * faceDirection;`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(mix(mix(0.95, 0.82, vMix.x), 0.38, smoothstep(0.1, 0.4, vFx.y)), 0.62, smoothstep(0.6, 0.95, vFx.y));');
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(mix(mix(0.95, 0.82, vMix.x), 0.38, smoothstep(0.1, 0.4, vFx.y)), 0.62, smoothstep(0.5, 0.85, vFx.y));');
   };
   return m;
 }

@@ -1,7 +1,7 @@
 // Combat: the primitives that kits call through `api`, hit resolution, element marks and the ten reactions.
 import * as THREE from 'three';
 import { ELEMENTS, reactionOf } from './elements.js';
-import { GEO, glowMat, solidMat, hdr, projectileMesh, strikeMesh, formationTexture, taijiTexture, softTexture, spiralTexture, groundDecal, spinTexture, KIND, matterMat, dustOf } from './vfx.js';
+import { GEO, glowMat, solidMat, hdr, tendrilGeometry, projectileMesh, strikeMesh, formationTexture, taijiTexture, softTexture, spiralTexture, groundDecal, spinTexture, KIND, matterMat, dustOf } from './vfx.js';
 import { markDuration, ARENA_RADIUS, createPlayer } from './actors.js';
 import { applyStatus, clearStatus, takenMul, dealtMul, has } from './status.js';
 
@@ -400,6 +400,16 @@ export class Combat {
     if ((s === 'leaf' || s === 'leafBlade') && p.fxAcc > 0.03) { p.fxAcc = 0;
       if (P.chunks && Math.random() < 0.6) P.chunks.emit(x + r() * 0.4, p.y + r() * 0.4, z + r() * 0.4, r() * 2, r() + 0.5, r() * 2, warm(p.color) ? (Math.random() < 0.5 ? 0x3a1a0c : 0x8a3a12) : Math.random() < 0.5 ? 0x4a9a32 : 0x7ac04a, 0.09, rnd(0.8, 1.4), -1.5, 2.5);
       P.emit(x + r() * 0.5, p.y + r() * 0.5, z + r() * 0.5, r(), 0.6, r(), warm(p.color) ? 0xffa040 : 0xb0ff90, 0.09, 0.6, 0, 1, 0, KIND.spark); }
+    // A blade of cut air is seen by what it does to things: the light bends along its edge, its tips draw thin lines
+    // of moving air, and low over the ground it tears up dust and cut grass in a wake beneath it.
+    if (s === 'windBlade' && p.fxAcc > 0.03) { p.fxAcc = 0;
+      const S = p.mesh.scale.x, px = -p.dir.z, pz = p.dir.x, sg = Math.random() < 0.5 ? -1 : 1, gy = this.gy(x, z);
+      if (Math.random() < 0.55) this.g.haze?.heat(x + px * sg * 0.45 * S, p.y, z + pz * sg * 0.45 * S, 0.55 * S, 0.22, 2.4);
+      if (P.streaks) for (const t of [-1, 1]) P.streaks.emit(x + px * t * 0.62 * S - p.dir.x * 0.3 * S, p.y, z + pz * t * 0.62 * S - p.dir.z * 0.3 * S, -p.dir.x * 5 + px * t, r() * 0.4, -p.dir.z * 5 + pz * t, 0xeef8f2, 0.035, 0.22, 0, 1.5);
+      if (p.y - gy < 2.4) {
+        this.g.smoke.emit(x + r() * 0.6 * S, gy + 0.15, z + r() * 0.6 * S, px * sg * 2.5 - p.dir.x, 0.9, pz * sg * 2.5 - p.dir.z, 0xb4a88e, 0.35 + 0.2 * Math.random(), 0.8, 0.5, 0.75, 1.2);
+        if (P.chunks && Math.random() < 0.7) P.chunks.emit(x + r() * 0.5 * S, gy + 0.1, z + r() * 0.5 * S, px * sg * rnd(1.5, 4), rnd(2, 4.5), pz * sg * rnd(1.5, 4), Math.random() < 0.6 ? 0x5e7e34 : 0x8a9a4a, 0.06, rnd(0.6, 1.1), -9, 0.5);
+      } }
     p.trailAcc = (p.trailAcc || 0) + dt;
     const every = s === 'fireball' || s === 'chaos' || s === 'lava' ? 0.012 : 0.025;
     while (p.trailAcc > every) {
@@ -946,13 +956,15 @@ export class Combat {
   // A row of eruptions along a direction (vines, bamboo, spikes).
   line(o) {
     const from = { ...(o.from || this.api.pos) }, dir = norm(o.dir || this.g.player.aim), step = o.length / o.count;
-    const look = { vine: [0x3a8a3a, 0x58e27a], bamboo: [0x6aa04a, 0x9adf6a], ironSpike: [0x8a8070, 0xf3e2a6], spike: [0x7a5a3a, 0xd8a157] }[o.style] || [0x888888, elColor(o.els)];
+    const look = { vine: [0x2e4a22, 0x58e27a], bamboo: [0x6aa04a, 0x9adf6a], ironSpike: [0x8a8070, 0xf3e2a6], spike: [0x7a5a3a, 0xd8a157] }[o.style] || [0x888888, elColor(o.els)];
     for (let i = 0; i < o.count; i++) this.timers.push({ t: i * o.interval, fn: () => {
       const at = { x: from.x + dir.x * (1.4 + step * i), z: from.z + dir.z * (1.4 + step * i) };
       this.explode({ ...o, pos: at, radius: o.radius, style: 'quiet' });
       if (o.style === 'crystal' && this.g.schoolfx) { this.g.schoolfx.crystals(at, { n: 5, size: 2 + Math.random(), spread: 0.6, life: o.life || 3, grow: 0.12 }); this.g.schoolfx.scar(at, 1.4, 'frost', 8); this.matter(at, this.gy(at.x, at.z), 0.8, ['ice'], 0xbfe8ff); return; }
       const mat = matterMat(look[0], 0.8);
-      for (let k = 0; k < 3; k++) this.fx.spike(at, look[0], o.style === 'bamboo' ? 2.4 : 1.6 + Math.random() * 0.6, o.style === 'bamboo' ? 0.16 : 0.28, 0.9, mat, o.style === 'bamboo' ? GEO.cyl : GEO.cone);
+      // Vines come up as curling, thorned tendrils, not cones.
+      for (let k = 0; k < 3; k++) this.fx.spike(at, look[0], o.style === 'bamboo' ? 2.4 : o.style === 'vine' ? 1.8 + Math.random() * 0.9 : 1.6 + Math.random() * 0.6, o.style === 'bamboo' ? 0.16 : o.style === 'vine' ? 0.16 : 0.28, 0.9, mat,
+        o.style === 'bamboo' ? GEO.cyl : o.style === 'vine' ? tendrilGeometry() : GEO.cone);
       this.matter(at, this.gy(at.x, at.z), 0.8, [{ vine: 'wood', bamboo: 'wood', ironSpike: 'metal', spike: 'earth' }[o.style] || (o.els || [])[0] || 'earth'], look[1]);
     } });
   }
