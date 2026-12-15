@@ -85,7 +85,7 @@ export function skyMaterial() {
 // paints the surface from that, the height and the slope: forest on the gentle lower flanks, alpine meadow above it,
 // scree under the cliffs, layered rock on the steep faces, snow on the high ground that is not too steep to hold it
 // and lying longer in the gullies. Fine relief is added per pixel and fades with distance so it never shimmers.
-function buildMountains(scene) {
+function buildMountains(scene, wind) {
   const NA = 1024, NR = 200, pos = new Float32Array((NA + 1) * (NR + 1) * 3), H = new Float32Array((NA + 1) * (NR + 1)), idx = [];
   // Octaves finer than the mesh can carry (wavelength under about three vertex spacings) are faded out: left in, they
   // alias into steps from one ring of vertices to the next and show as contour stripes.
@@ -191,7 +191,7 @@ function buildMountains(scene) {
     const k = j * (NA + 1) + i;
     return (arr[k] * (1 - u) + arr[k + 1] * u) * (1 - v) + (arr[k + NA + 1] * (1 - u) + arr[k + NA + 2] * u) * v;
   };
-  const MAX = 30000, trees = new THREE.InstancedMesh(coniferGeometry(), coniferMaterial(), MAX);
+  const MAX = 30000, trees = new THREE.InstancedMesh(coniferGeometry(), coniferMaterial(wind), MAX);
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), P = new THREE.Vector3(), C = new THREE.Color(), up = new THREE.Vector3(0, 1, 0);
   let n = 0;
   for (let tries = 0; tries < 400000 && n < MAX; tries++) {
@@ -229,20 +229,32 @@ function coniferGeometry() {
 
 // The far conifers' look: skirt shade from aShade, darker bands under each whorl of branches and ragged needle
 // streaks round the trunk (both offset per tree), and sun glowing through the needles at the edges when you look
-// toward it.
-function coniferMaterial() {
+// toward it. Wind bends them from the root, more at the tip, each on its own beat; gusts roll across the slopes as
+// broad waves in which the trees lean further and the canopy pales as the bent crowns show more sky-lit needles.
+function coniferMaterial(wind) {
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92 });
   mat.onBeforeCompile = sh => {
-    sh.uniforms.uSun = { value: SUN_DIR };
+    sh.uniforms.uSun = { value: SUN_DIR }; sh.uniforms.uTime = wind;
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aShade; varying float vShade; varying vec3 vLoc; varying float vSeed;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n vShade = aShade; vLoc = position; vSeed = fract(sin(float(gl_InstanceID) * 12.9898) * 43758.5453);');
+      .replace('#include <common>', '#include <common>\nattribute float aShade; uniform float uTime; varying float vShade; varying vec3 vLoc; varying float vSeed; varying float vGust;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n vShade = aShade; vLoc = position; vSeed = fract(sin(float(gl_InstanceID) * 12.9898) * 43758.5453);')
+      .replace('#include <project_vertex>', THREE.ShaderChunk.project_vertex.replace('mvPosition = modelViewMatrix * mvPosition;', `{
+          // Instance space is world space here (the mesh sits at the origin), so the sway is in metres.
+          vec3 root = instanceMatrix[3].xyz; float tall = length(instanceMatrix[1].xyz);
+          vec2 dir = normalize(vec2(1.0, 0.7));
+          float gust = smoothstep(0.35, 1.0, 0.5 + 0.5 * sin(dot(root.xz, dir) * 0.03 - uTime * 0.45 + sin(dot(root.xz, vec2(-0.7, 1.0)) * 0.011) * 2.5));
+          float beat = sin(uTime * (1.05 + vSeed * 0.5) + vSeed * 6.28) * 0.5 + 0.5;
+          float bend = position.y * position.y * tall * (0.012 + 0.03 * beat + 0.07 * gust);
+          mvPosition.xz += dir * bend; mvPosition.y -= bend * bend / max(tall, 1.0) * 0.5;
+          vGust = gust;
+        }
+        mvPosition = modelViewMatrix * mvPosition;`));
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec3 uSun; varying float vShade; varying vec3 vLoc; varying float vSeed;')
+      .replace('#include <common>', '#include <common>\nuniform vec3 uSun; varying float vShade; varying vec3 vLoc; varying float vSeed; varying float vGust;')
       .replace('#include <map_fragment>', `#include <map_fragment>
         float whorl = fract(vLoc.y * 9.0 + vSeed * 3.0);
         float streak = 0.5 + 0.5 * sin(atan(vLoc.z, vLoc.x) * 9.0 + vSeed * 40.0 + vLoc.y * 6.0);
-        diffuseColor.rgb *= vShade * mix(0.68, 1.0, smoothstep(0.0, 0.55, whorl)) * (0.84 + 0.22 * streak);`)
+        diffuseColor.rgb *= vShade * mix(0.68, 1.0, smoothstep(0.0, 0.55, whorl)) * (0.84 + 0.22 * streak) * (1.0 + 0.14 * vGust);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         {
           vec3 toFrag = normalize(-vViewPosition), sunV = normalize((viewMatrix * vec4(uSun, 0.0)).xyz);
@@ -397,7 +409,8 @@ export class World {
     upgradeSurfaceArrayWithPBR(this.surf, '../assets/cultivation/tex');
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(1500, 48, 24), skyMaterial()); this.sky.frustumCulled = false;
     scene.add(this.sky);
-    buildMountains(scene);
+    this.wind = { value: 0 };
+    buildMountains(scene, this.wind);
     this.buildTerrain();
     this.waterNormals = waterNormals();
     const water = new Water(new THREE.CircleGeometry(LAKE.r * 1.6, 64), {
@@ -409,7 +422,7 @@ export class World {
     this.water = water;
     this.geoCache = {};
     this.pieceMat = pieceMaterial(this.surf);
-    this.wind = { value: 0 }; this.grassTime = { value: 0 }; this.grassFar = { value: 92 };
+    this.grassTime = { value: 0 }; this.grassFar = { value: 92 };
     this.foliageMat = foliageMaterial(foliageAtlas(), this.wind);
     this.grassMat = grassMaterial(this.grassTime, this.grassFar); this.bladeGeo = bladeGeometry();
     this.time = 0; this.normalsDirty = false;
